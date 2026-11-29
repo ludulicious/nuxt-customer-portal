@@ -4,7 +4,9 @@ import {
   checkoutAnswerSchema,
   checkoutFormId,
   checkoutFormSchema,
-  checkoutFormSchemaFor
+  checkoutFormSchemaFor,
+  checkoutFormSubmissionSchema,
+  type PublicCheckoutForm
 } from '../shared/checkout-forms'
 import { effectivePricing } from '../shared/offers'
 import type { Product } from '../shared/types'
@@ -85,4 +87,79 @@ test('checkout forms require translated text only for enabled store languages', 
   const bilingual = checkoutFormSchemaFor(['en', 'nl']).safeParse(draft)
   assert.equal(bilingual.success, false)
   assert.deepEqual(bilingual.error?.issues[0]?.path, ['questions', 0, 'label', 'nl'])
+})
+
+test('required checkboxes must be checked and optional checkboxes retain a false response', () => {
+  const question = { id, type: 'checkbox' as const, label: 'Do you want help?', required: true }
+  const schema = checkoutAnswerSchema({ ...form, questions: [question] })
+  assert.equal(schema.safeParse({}).success, false)
+  assert.equal(schema.safeParse({ [id]: false }).success, false)
+  assert.equal(schema.safeParse({ [id]: 'true' }).success, false)
+  assert.deepEqual(schema.parse({ [id]: true }), { [id]: true })
+  assert.deepEqual(checkoutAnswerSchema({ ...form, questions: [{ ...question, required: false }] }).parse({}), {
+    [id]: false
+  })
+})
+
+test('sliders accept only explicit values in their configured range and step', () => {
+  const question = {
+    id,
+    type: 'slider' as const,
+    label: 'How confident are you?',
+    required: true,
+    scale: { min: 0, max: 10, step: 2 }
+  }
+  const schema = checkoutAnswerSchema({ ...form, questions: [question] })
+  assert.equal(schema.safeParse({}).success, false)
+  for (const value of [-2, 1, 2.5, 11, '4']) {
+    assert.equal(schema.safeParse({ [id]: value }).success, false)
+  }
+  assert.deepEqual(schema.parse({ [id]: 0 }), { [id]: 0 })
+  assert.deepEqual(schema.parse({ [id]: 10 }), { [id]: 10 })
+  assert.equal(
+    checkoutAnswerSchema({ ...form, questions: [{ ...question, required: false }] }).parse({})[id],
+    undefined
+  )
+
+  const input = { name: 'Scale', marketing: null, questions: [{ ...question, label: { en: 'Score', nl: 'Score' } }] }
+  assert.equal(checkoutFormSchemaFor(['en', 'nl']).safeParse(input).success, true)
+  for (const scale of [
+    { min: 10, max: 0, step: 1 },
+    { min: 0, max: 10, step: 3 },
+    { min: 0, max: 10, step: 0 }
+  ]) {
+    assert.equal(
+      checkoutFormSchema.safeParse({ ...input, questions: [{ ...input.questions[0], scale }] }).success,
+      false
+    )
+  }
+})
+
+test('multiple select rejects duplicates and unknown options and accepts more than one selection', () => {
+  const other = '6cae74d6-745a-4df4-8275-9b7053a69f30'
+  const question: PublicCheckoutForm['questions'][number] = {
+    id,
+    type: 'multiple',
+    label: 'Choose your interests',
+    required: true,
+    options: [
+      { id: option, label: 'One' },
+      { id: other, label: 'Two' }
+    ]
+  }
+  const schema = checkoutAnswerSchema({ ...form, questions: [question] })
+  for (const values of [[], option, [option, option], [id]]) {
+    assert.equal(schema.safeParse({ [id]: values }).success, false)
+  }
+  assert.deepEqual(schema.parse({ [id]: [other, option] }), { [id]: [other, option] })
+  assert.deepEqual(checkoutAnswerSchema({ ...form, questions: [{ ...question, required: false }] }).parse({}), {
+    [id]: []
+  })
+
+  const submission = {
+    revision: form.revision,
+    optIn: false,
+    answers: { [id]: [option, other], [option]: false, [other]: 0 }
+  }
+  assert.deepEqual(checkoutFormSubmissionSchema.parse(submission), submission)
 })

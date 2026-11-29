@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { formatAppointmentRange } from '@nuxt-customer-portal/core/shared/appointment-time'
 import { authClient } from '@nuxt-customer-portal/core/app/utils/auth-client'
 import type { AuthSessionResponse } from '@nuxt-customer-portal/core/app/utils/auth-client'
-import { checkoutAnswerSchema } from '../../../shared/checkout-forms'
+import { checkoutAnswerSchema, type CheckoutAnswer } from '../../../shared/checkout-forms'
 import { billingSchema } from '../../../shared/validation'
 import { resolveCheckoutQuery, resolveCheckoutReturnUrl, resolveProductReturnUrl } from '../../../shared/checkout-query'
 import { formatMoney } from '../../../shared/money'
@@ -189,7 +189,7 @@ function toggleBuyerType() {
 }
 const clients = ref<Array<{ id: string; name: string }>>([])
 const state = reactive({
-  answers: {} as Record<string, string>,
+  answers: {} as Partial<Record<string, CheckoutAnswer>>,
   optIn: false,
   paymentMethod: 'online' as 'online' | 'invoice',
   priceId: '',
@@ -706,26 +706,13 @@ async function refreshCheckoutForm() {
               {{ t('products.finalTax') }}
             </p>
             <template v-if="customForm">
-              <UFormField
+              <ProductsCheckoutQuestion
                 v-for="question in customForm.questions"
                 :key="question.id"
-                :name="`answers.${question.id}`"
-                :label="question.label"
-                :required="question.required"
-              >
-                <UTextarea v-if="question.type === 'long'" v-model="state.answers[question.id]" class="w-full" />
-                <USelect
-                  v-else-if="question.type === 'choice'"
-                  :model-value="state.answers[question.id] || 'no-answer'"
-                  :items="[
-                    { value: 'no-answer', label: t('products.checkoutForms.selectAnswer') },
-                    ...(question.options ?? []).map((option) => ({ label: option.label, value: option.id }))
-                  ]"
-                  class="w-full"
-                  @update:model-value="state.answers[question.id] = $event === 'no-answer' ? '' : $event"
-                />
-                <UInput v-else v-model="state.answers[question.id]" class="w-full" />
-              </UFormField>
+                v-model="state.answers[question.id]"
+                :question="question"
+                :theme="product.markdownStyle"
+              />
               <UFormField v-if="customForm.optInWording" name="optIn">
                 <UCheckbox v-model="state.optIn" :label="customForm.optInWording" />
               </UFormField>

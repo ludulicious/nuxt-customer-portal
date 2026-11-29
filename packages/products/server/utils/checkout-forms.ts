@@ -8,6 +8,7 @@ import {
   checkoutFormListSchema,
   checkoutFormSchema,
   checkoutFormSchemaFor,
+  type CheckoutAnswer,
   defaultCheckoutFormSchema,
   type CheckoutForm,
   type CheckoutFormInput,
@@ -15,11 +16,13 @@ import {
   type CheckoutFormSnapshot,
   type CheckoutFormSubmission,
   type CheckoutMarketingOptions,
-  type PublicCheckoutForm
+  type PublicCheckoutForm,
+  type PublicCheckoutQuestion
 } from '../../shared/checkout-forms'
 import type { Locale, Page, Product } from '../../shared/types'
 import { rows, transaction } from './database'
 import { parseInput } from './validation'
+import { renderDescription } from './markdown'
 
 interface CheckoutMarketing {
   options(storeId: string): Promise<CheckoutMarketingOptions | null>
@@ -202,16 +205,21 @@ export async function resolveCheckoutForm(
       : undefined
   const publicForm: PublicCheckoutForm = {
     revision: `${form.id}:${form.revision}:${locale}:${optInWording ? 1 : 0}`,
-    questions: form.questions.map((question) => ({
-      id: question.id,
-      type: question.type,
-      label: copy(question.label),
-      required: question.required,
-      options:
-        question.type === 'choice'
-          ? question.options.map((item) => ({ id: item.id, label: copy(item.label) }))
-          : undefined
-    })),
+    questions: form.questions.map((question) => {
+      const label = copy(question.label)
+      const base = { id: question.id, label, labelHtml: renderDescription(label), required: question.required }
+      if (question.type === 'choice' || question.type === 'multiple') {
+        return {
+          ...base,
+          type: question.type,
+          options: question.options.map((item) => ({ id: item.id, label: copy(item.label) }))
+        }
+      }
+      if (question.type === 'slider') {
+        return { ...base, type: question.type, scale: question.scale }
+      }
+      return { ...base, type: question.type }
+    }),
     optInWording
   }
   return { form, publicForm }
@@ -244,16 +252,17 @@ export function captureCheckoutForm(
     revision: publicForm.revision,
     name: form.name,
     answers: publicForm.questions.flatMap((question) => {
-      const answer = answers[question.id]
-      return answer
-        ? [
+      const value = snapshotValue(question, answers[question.id])
+      return value === undefined
+        ? []
+        : [
             {
               questionId: question.id,
               label: question.label,
-              value: question.options?.find((option) => option.id === answer)?.label ?? answer
+              labelHtml: question.labelHtml,
+              value
             }
           ]
-        : []
     }),
     consent:
       submission.optIn && form.marketing && publicForm.optInWording
@@ -265,4 +274,20 @@ export function captureCheckoutForm(
           }
         : undefined
   }
+}
+
+function snapshotValue(
+  question: PublicCheckoutQuestion,
+  answer: CheckoutAnswer | undefined
+): CheckoutAnswer | undefined {
+  if (answer === '' || (Array.isArray(answer) && !answer.length)) {
+    return
+  }
+  if (question.type === 'choice') {
+    return question.options.find((option) => option.id === answer)?.label
+  }
+  if (question.type === 'multiple' && Array.isArray(answer)) {
+    return question.options.filter((option) => answer.includes(option.id)).map((option) => option.label)
+  }
+  return answer
 }
