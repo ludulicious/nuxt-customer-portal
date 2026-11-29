@@ -1,0 +1,206 @@
+import { sql } from 'drizzle-orm'
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgSchema,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex
+} from 'drizzle-orm/pg-core'
+import { organization } from '@nuxt-customer-portal/core/schema'
+import { orders } from '@nuxt-customer-portal/products/schema'
+import type { EmailCopy, WorkflowInput } from '../../../shared/validation'
+
+const schema = pgSchema('marketing')
+const storeId = () =>
+  text('store_id')
+    .notNull()
+    .references(() => organization.id)
+const id = () => text('id').primaryKey()
+const timestampColumn = (name: string) => timestamp(name, { withTimezone: true })
+const createdAt = () => timestampColumn('created_at').notNull().defaultNow()
+
+export const settings = schema.table('settings', {
+  storeId: storeId().primaryKey(),
+  apiKey: text('api_key').notNull(),
+  webhookSecret: text('webhook_secret').notNull(),
+  senderEmail: text('sender_email').notNull(),
+  senderName: text('sender_name').notNull(),
+  address: text('address').notNull()
+})
+export const contact = schema.table(
+  'contact',
+  {
+    id: id(),
+    storeId: storeId(),
+    email: text('email').notNull(),
+    name: text('name').notNull(),
+    locale: text('locale').notNull(),
+    status: text('status').notNull().default('pending'),
+    confirmationToken: text('confirmation_token').unique(),
+    confirmationExpiresAt: timestampColumn('confirmation_expires_at'),
+    confirmedAt: timestampColumn('confirmed_at'),
+    withdrawnAt: timestampColumn('withdrawn_at'),
+    unsubscribeToken: text('unsubscribe_token').notNull().unique()
+  },
+  (t) => [
+    unique().on(t.storeId, t.email),
+    unique().on(t.storeId, t.id),
+    check('contact_status_check', sql`${t.status} IN ('pending','confirmed','unsubscribed','suppressed')`)
+  ]
+)
+export const segment = schema.table(
+  'segment',
+  {
+    id: id(),
+    storeId: storeId(),
+    name: text('name').notNull()
+  },
+  (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_segment_name').on(t.storeId, sql`lower(${t.name})`)]
+)
+export const membership = schema.table(
+  'membership',
+  {
+    storeId: text('store_id').notNull(),
+    segmentId: text('segment_id').notNull(),
+    contactId: text('contact_id').notNull()
+  },
+  (t) => [
+    primaryKey({ columns: [t.segmentId, t.contactId] }),
+    foreignKey({ columns: [t.storeId, t.segmentId], foreignColumns: [segment.storeId, segment.id] }),
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] })
+  ]
+)
+export const workflow = schema.table(
+  'workflow',
+  {
+    id: id(),
+    storeId: storeId(),
+    name: text('name').notNull(),
+    revision: integer('revision').notNull(),
+    paused: boolean('paused').notNull().default(false)
+  },
+  (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_workflow_name').on(t.storeId, sql`lower(${t.name})`)]
+)
+export const workflowVersion = schema.table(
+  'workflow_version',
+  {
+    workflowId: text('workflow_id')
+      .notNull()
+      .references(() => workflow.id),
+    revision: integer('revision').notNull(),
+    steps: jsonb('steps').$type<WorkflowInput['steps']>().notNull()
+  },
+  (t) => [primaryKey({ columns: [t.workflowId, t.revision] })]
+)
+export const enrollment = schema.table(
+  'enrollment',
+  {
+    id: id(),
+    storeId: text('store_id').notNull(),
+    contactId: text('contact_id').notNull(),
+    workflowId: text('workflow_id').notNull(),
+    revision: integer('revision').notNull(),
+    state: text('state').notNull().default('active')
+  },
+  (t) => [
+    unique().on(t.workflowId, t.contactId),
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    foreignKey({ columns: [t.storeId, t.workflowId], foreignColumns: [workflow.storeId, workflow.id] }),
+    foreignKey({
+      columns: [t.workflowId, t.revision],
+      foreignColumns: [workflowVersion.workflowId, workflowVersion.revision]
+    }),
+    check('enrollment_state_check', sql`${t.state} IN ('active','completed','stopped')`)
+  ]
+)
+export const source = schema.table(
+  'source',
+  {
+    orderId: text('order_id')
+      .primaryKey()
+      .references(() => orders.id),
+    storeId: text('store_id').notNull(),
+    contactId: text('contact_id').notNull(),
+    wording: text('wording').notNull(),
+    locale: text('locale').notNull(),
+    formRevision: text('form_revision').notNull(),
+    consentAt: timestampColumn('consent_at').notNull(),
+    confirmedAt: timestampColumn('confirmed_at'),
+    processed: boolean('processed').notNull().default(false),
+    segmentId: text('segment_id'),
+    workflowId: text('workflow_id')
+  },
+  (t) => [
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    index('marketing_pending_source')
+      .on(t.contactId, t.consentAt)
+      .where(sql`NOT ${t.processed}`)
+  ]
+)
+export const broadcast = schema.table(
+  'broadcast',
+  {
+    id: id(),
+    storeId: text('store_id').notNull(),
+    segmentId: text('segment_id').notNull(),
+    name: text('name').notNull(),
+    copy: jsonb('copy').$type<EmailCopy>().notNull(),
+    recipientCount: integer('recipient_count').notNull(),
+    createdAt: createdAt()
+  },
+  (t) => [foreignKey({ columns: [t.storeId, t.segmentId], foreignColumns: [segment.storeId, segment.id] })]
+)
+export const delivery = schema.table(
+  'delivery',
+  {
+    id: id(),
+    storeId: text('store_id').notNull(),
+    contactId: text('contact_id').notNull(),
+    dedupeKey: text('dedupe_key').notNull().unique(),
+    kind: text('kind').notNull(),
+    enrollmentId: text('enrollment_id').references(() => enrollment.id),
+    broadcastId: text('broadcast_id').references(() => broadcast.id),
+    step: integer('step'),
+    confirmationToken: text('confirmation_token'),
+    copy: jsonb('copy').$type<EmailCopy>(),
+    status: text('status').notNull().default('queued'),
+    dueAt: timestampColumn('due_at').notNull().defaultNow(),
+    attempts: integer('attempts').notNull().default(0),
+    firstAttemptAt: timestampColumn('first_attempt_at'),
+    payload: jsonb('payload'),
+    providerId: text('provider_id').unique(),
+    error: text('error'),
+    createdAt: createdAt()
+  },
+  (t) => [
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    check('delivery_kind_check', sql`${t.kind} IN ('confirmation','workflow','broadcast')`),
+    check(
+      'delivery_status_check',
+      sql`${t.status} IN ('queued','accepted','delivered','bounced','complained','failed','skipped')`
+    ),
+    index('marketing_delivery_due')
+      .on(t.storeId, t.dueAt, t.id)
+      .where(sql`${t.status}='queued'`),
+    index('marketing_delivery_history').on(t.storeId, t.createdAt.desc()),
+    index('marketing_delivery_broadcast')
+      .on(t.broadcastId)
+      .where(sql`${t.broadcastId} IS NOT NULL`)
+  ]
+)
+export const webhook = schema.table(
+  'webhook',
+  {
+    storeId: storeId(),
+    id: text('id').notNull(),
+    createdAt: createdAt()
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.id] })]
+)

@@ -102,6 +102,14 @@
       "apiFamilies": ["/api/products/**", "/api/store/**"]
     },
     {
+      "id": "marketing",
+      "kind": "business",
+      "documentationPath": "/modules/marketing",
+      "pageCount": 8,
+      "apiHandlerCount": 8,
+      "apiFamilies": ["/api/marketing/**"]
+    },
+    {
       "id": "planning",
       "kind": "business",
       "documentationPath": "/modules/planning",

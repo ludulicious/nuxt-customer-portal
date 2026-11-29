@@ -14,6 +14,11 @@
 - Add reusable bilingual checkout forms with product defaults, scheduled offer overrides, and private answers in Store order administration.
 - Apply the Products checkout forms migration before deploying the editor.
 
+### Marketing
+
+- Add an optional Marketing layer for confirmed checkout opt-ins, reusable segments, timed workflows, and one-off emails. Configure a dedicated Resend sender before enabling checkout sign-ups.
+- Apply the Marketing migration before enabling marketing sign-ups and delivery.
+
 ## 0.13.3 - 2026-11-16
 
 ### Approval and startup performance

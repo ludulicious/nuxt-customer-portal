@@ -1,0 +1,29 @@
+{
+  "name": "@nuxt-customer-portal/marketing",
+  "license": "MIT",
+  "type": "module",
+  "main": "./nuxt.config.ts",
+  "exports": {
+    ".": "./nuxt.config.ts",
+    "./portal-manifest": "./portal.manifest.mjs",
+    "./server/*": "./server/*.ts",
+    "./shared/*": "./shared/*.ts"
+  },
+  "dependencies": {
+    "@nuxt-customer-portal/core": "workspace:^",
+    "@nuxt-customer-portal/products": "workspace:^",
+    "@nuxt-customer-portal/ui": "workspace:^",
+    "@nuxtjs/i18n": "^10.6.0",
+    "@types/pg": "8.15.5",
+    "drizzle-orm": "^0.45.2",
+    "h3": "^1.15.4",
+    "pg": "^8.22.0",
+    "resend": "^6.18.1",
+    "zod": "^4.4.3"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.5.1",
+    "vue": "^3.5.0"
+  },
+  "private": true
+}
