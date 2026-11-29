@@ -12,6 +12,7 @@
 ### Checkout forms
 
 - Add reusable bilingual checkout forms with product defaults, scheduled offer overrides, and private answers in Store order administration.
+- Edit checkout questions in Markdown and collect checkbox, slider, and multiple-select answers.
 - Apply the Products checkout forms migration before deploying the editor.
 
 ## 0.13.3 - 2026-11-16

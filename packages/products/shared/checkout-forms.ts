@@ -8,10 +8,26 @@ const localized = (max: number) => {
 const id = z.uuid()
 const questionBase = {
   id,
-  label: localized(250),
+  label: localized(2000),
   required: z.boolean()
 }
 const uniqueIds = (items: { id: string }[]) => new Set(items.map((item) => item.id)).size === items.length
+const questionOptions = z
+  .array(z.object({ id, label: localized(160) }))
+  .min(2)
+  .max(20)
+  .refine(uniqueIds)
+const sliderBound = z.int().min(-1_000_000).max(1_000_000)
+const sliderScale = z
+  .object({ min: sliderBound, max: sliderBound, step: z.int().positive() })
+  .superRefine((scale, ctx) => {
+    if (scale.max <= scale.min) {
+      ctx.addIssue({ code: 'custom', path: ['max'], message: 'Slider maximum must exceed the minimum' })
+    } else if ((scale.max - scale.min) % scale.step !== 0) {
+      ctx.addIssue({ code: 'custom', path: ['step'], message: 'Slider step must divide the range' })
+    }
+  })
+export const checkoutQuestionTypes = ['short', 'long', 'choice', 'checkbox', 'slider', 'multiple'] as const
 
 export const checkoutFormSchema = z
   .object({
@@ -21,15 +37,10 @@ export const checkoutFormSchema = z
         z.discriminatedUnion('type', [
           z.object({ ...questionBase, type: z.literal('short') }),
           z.object({ ...questionBase, type: z.literal('long') }),
-          z.object({
-            ...questionBase,
-            type: z.literal('choice'),
-            options: z
-              .array(z.object({ id, label: localized(160) }))
-              .min(2)
-              .max(20)
-              .refine(uniqueIds)
-          })
+          z.object({ ...questionBase, type: z.literal('checkbox') }),
+          z.object({ ...questionBase, type: z.literal('slider'), scale: sliderScale }),
+          z.object({ ...questionBase, type: z.literal('choice'), options: questionOptions }),
+          z.object({ ...questionBase, type: z.literal('multiple'), options: questionOptions })
         ])
       )
       .max(20)
@@ -57,7 +68,7 @@ export function checkoutFormSchemaFor(languages: readonly Locale[]) {
       }
       form.questions.forEach((question, index) => {
         requireText(question.label[language], ['questions', index, 'label'])
-        if (question.type === 'choice') {
+        if (question.type === 'choice' || question.type === 'multiple') {
           question.options.forEach((option, optionIndex) => {
             requireText(option.label[language], ['questions', index, 'options', optionIndex, 'label'])
           })
@@ -83,14 +94,16 @@ export const offerCheckoutFormSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('none') }),
   z.object({ mode: z.literal('replace'), formId: id })
 ])
+const checkoutAnswer = z.union([z.string().trim().max(3000), z.boolean(), z.int(), z.array(id).max(20)])
 export const checkoutFormSubmissionSchema = z.object({
   revision: z.string().max(100),
-  answers: z.record(id, z.string().trim().max(3000)).refine((answers) => Object.keys(answers).length <= 20),
+  answers: z.record(id, checkoutAnswer).refine((answers) => Object.keys(answers).length <= 20),
   optIn: z.boolean()
 })
 
 export type CheckoutFormInput = z.infer<typeof checkoutFormSchema>
 export type CheckoutQuestion = CheckoutFormInput['questions'][number]
+export type CheckoutAnswer = z.infer<typeof checkoutAnswer>
 export type OfferCheckoutForm = z.infer<typeof offerCheckoutFormSchema>
 export type CheckoutFormSubmission = z.infer<typeof checkoutFormSubmissionSchema>
 export type CheckoutForm = CheckoutFormInput & { id: string; revision: number; archived: boolean }
@@ -99,22 +112,26 @@ export interface CheckoutMarketingOptions {
   segments: CheckoutFormOption[]
   workflows: CheckoutFormOption[]
 }
+export type PublicCheckoutQuestion = {
+  id: string
+  label: string
+  labelHtml?: string
+  required: boolean
+} & (
+  | { type: 'short' | 'long' | 'checkbox' }
+  | { type: 'choice' | 'multiple'; options: { id: string; label: string }[] }
+  | { type: 'slider'; scale: z.infer<typeof sliderScale> }
+)
 export interface PublicCheckoutForm {
   revision: string
-  questions: {
-    id: string
-    type: CheckoutQuestion['type']
-    label: string
-    required: boolean
-    options?: { id: string; label: string }[]
-  }[]
+  questions: PublicCheckoutQuestion[]
   optInWording?: string
 }
 export interface CheckoutFormSnapshot {
   formId: string
   revision: string
   name: string
-  answers: { questionId: string; label: string; value: string }[]
+  answers: { questionId: string; label: string; labelHtml?: string; value: CheckoutAnswer }[]
   consent?: { wording: string; at: string; segmentId: string | null; workflowId: string | null }
 }
 
@@ -130,22 +147,56 @@ export function checkoutFormId(defaultId?: string | null, offer?: OfferCheckoutF
 }
 
 export function checkoutAnswerSchema(form?: PublicCheckoutForm, errors?: { required: string; invalid: string }) {
-  const shape: Record<string, z.ZodType<string>> = {}
+  const shape: Record<string, z.ZodType<CheckoutAnswer | undefined>> = {}
+  const required = errors?.required ?? 'Answer this question'
+  const invalid = errors?.invalid ?? 'Enter a valid answer'
   for (const question of form?.questions ?? []) {
-    shape[question.id] = z
-      .string()
-      .trim()
-      .superRefine((answer, ctx) => {
-        if (!answer && question.required) {
-          ctx.addIssue({ code: 'custom', message: errors?.required ?? 'Answer this question' })
-        } else if (
-          answer.length > (question.type === 'short' ? 300 : 3000) ||
-          (answer && question.options && !question.options.some((option) => option.id === answer))
-        ) {
-          ctx.addIssue({ code: 'custom', message: errors?.invalid ?? 'Enter a valid answer' })
-        }
-      })
-      .prefault('')
+    switch (question.type) {
+      case 'checkbox':
+        shape[question.id] = z
+          .boolean({ error: invalid })
+          .refine((checked) => checked || !question.required, { message: required })
+          .prefault(false)
+        break
+      case 'slider': {
+        const { min, max, step } = question.scale
+        const slider = z
+          .int({ error: (issue) => (issue.input === undefined ? required : invalid) })
+          .refine((value) => value >= min && value <= max && (value - min) % step === 0, { message: invalid })
+        shape[question.id] = question.required ? slider : slider.optional()
+        break
+      }
+      case 'multiple': {
+        const optionIds = new Set(question.options.map(({ id }) => id))
+        shape[question.id] = z
+          .array(z.string({ error: invalid }), { error: invalid })
+          .max(20, invalid)
+          .superRefine((values, ctx) => {
+            if (!values.length && question.required) {
+              ctx.addIssue({ code: 'custom', message: required })
+            } else if (new Set(values).size !== values.length || values.some((value) => !optionIds.has(value))) {
+              ctx.addIssue({ code: 'custom', message: invalid })
+            }
+          })
+          .prefault([])
+        break
+      }
+      default:
+        shape[question.id] = z
+          .string({ error: invalid })
+          .trim()
+          .superRefine((answer, ctx) => {
+            if (!answer && question.required) {
+              ctx.addIssue({ code: 'custom', message: required })
+            } else if (
+              answer.length > (question.type === 'short' ? 300 : 3000) ||
+              (answer && question.type === 'choice' && !question.options.some((option) => option.id === answer))
+            ) {
+              ctx.addIssue({ code: 'custom', message: invalid })
+            }
+          })
+          .prefault('')
+    }
   }
   return z.strictObject(shape)
 }

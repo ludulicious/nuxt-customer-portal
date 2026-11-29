@@ -3,6 +3,7 @@ import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
 import type { Locale } from '../../shared/types'
 import {
   checkoutFormSchemaFor,
+  checkoutQuestionTypes,
   type CheckoutFormInput,
   type CheckoutMarketingOptions
 } from '../../shared/checkout-forms'
@@ -18,7 +19,18 @@ const props = defineProps<{
 const emit = defineEmits<{ save: [form: CheckoutFormInput]; cancel: [] }>()
 const { t } = useI18n()
 const state = reactive<CheckoutFormInput>(JSON.parse(JSON.stringify(props.initial)))
-const schema = useProductFormSchema(computed(() => checkoutFormSchemaFor(props.languages)))
+const schema = useProductFormSchema(
+  computed(() => checkoutFormSchemaFor(props.languages)),
+  (issue) => {
+    if (issue.code === 'custom' && issue.path.at(-2) === 'scale') {
+      return t(
+        issue.path.at(-1) === 'max'
+          ? 'products.checkoutForms.sliderInvalidMax'
+          : 'products.checkoutForms.sliderInvalidStep'
+      )
+    }
+  }
+)
 const selectedLanguage = ref(props.defaultLocale)
 const languageOptions = computed(() =>
   [props.defaultLocale, ...props.languages.filter((value) => value !== props.defaultLocale)].map((value) =>
@@ -26,7 +38,7 @@ const languageOptions = computed(() =>
   )
 )
 const types = computed(() =>
-  (['short', 'long', 'choice'] as const).map((value) => ({
+  checkoutQuestionTypes.map((value) => ({
     value,
     label: t(`products.checkoutForms.${value}`)
   }))
@@ -37,9 +49,24 @@ function addQuestion() {
 }
 function changeType(index: number, type: CheckoutFormInput['questions'][number]['type']) {
   const question = state.questions[index]!
-  state.questions[index] =
-    type === 'choice' ? { ...question, type, options: [blankOption(), blankOption()] } : { ...question, type }
+  const base = { id: question.id, label: question.label, required: question.required }
+  if (type === 'choice' || type === 'multiple') {
+    state.questions[index] = {
+      ...base,
+      type,
+      options: 'options' in question ? question.options : [blankOption(), blankOption()]
+    }
+  } else if (type === 'slider') {
+    state.questions[index] = {
+      ...base,
+      type,
+      scale: question.type === 'slider' ? question.scale : { min: 0, max: 10, step: 1 }
+    }
+  } else {
+    state.questions[index] = { ...base, type }
+  }
 }
+
 function move(index: number, delta: number) {
   const destination = index + delta
   if (destination >= 0 && destination < state.questions.length) {
@@ -159,9 +186,9 @@ onMounted(async () => {
               :label="t('products.checkoutForms.questionLabel')"
               required
             >
-              <UInput v-model="question.label[selectedLanguage]" class="w-full" />
+              <PortalMarkdownEditor v-model="question.label[selectedLanguage]" :rows="3" />
             </UFormField>
-            <template v-if="question.type === 'choice'">
+            <template v-if="question.type === 'choice' || question.type === 'multiple'">
               <UFormField :name="`questions.${index}.options`" :label="t('products.checkoutForms.options')">
                 <div v-for="(option, item) in question.options" :key="option.id" class="mb-2 flex items-end gap-2">
                   <UFormField
@@ -193,6 +220,29 @@ onMounted(async () => {
                 </UButton>
               </UFormField>
             </template>
+            <div v-else-if="question.type === 'slider'" class="grid gap-3 sm:grid-cols-3">
+              <UFormField
+                :name="`questions.${index}.scale.min`"
+                :label="t('products.checkoutForms.sliderMin')"
+                required
+              >
+                <UInput v-model.number="question.scale.min" type="number" class="w-full" />
+              </UFormField>
+              <UFormField
+                :name="`questions.${index}.scale.max`"
+                :label="t('products.checkoutForms.sliderMax')"
+                required
+              >
+                <UInput v-model.number="question.scale.max" type="number" class="w-full" />
+              </UFormField>
+              <UFormField
+                :name="`questions.${index}.scale.step`"
+                :label="t('products.checkoutForms.sliderStep')"
+                required
+              >
+                <UInput v-model.number="question.scale.step" type="number" class="w-full" />
+              </UFormField>
+            </div>
           </div>
           <UButton
             icon="i-lucide-plus"

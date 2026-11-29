@@ -196,8 +196,18 @@ useHead({ title: () => order.value?.booking_reference || t('products.adminOrder.
         >
         <dl class="space-y-3">
           <div v-for="answer in order.snapshot.checkoutForm.answers" :key="answer.questionId">
-            <dt class="text-sm text-muted">{{ answer.label }}</dt>
-            <dd class="whitespace-pre-wrap break-words">{{ answer.value }}</dd>
+            <dt class="text-sm text-muted">
+              <ProductsMarkdown v-if="answer.labelHtml" :html="answer.labelHtml" />
+              <template v-else>{{ answer.label }}</template>
+            </dt>
+            <dd v-if="Array.isArray(answer.value)">
+              <ul class="list-disc pl-5">
+                <li v-for="(value, index) in answer.value" :key="index">{{ value }}</li>
+              </ul>
+            </dd>
+            <dd v-else class="whitespace-pre-wrap break-words">
+              {{ typeof answer.value === 'boolean' ? t(answer.value ? 'products.yes' : 'products.no') : answer.value }}
+            </dd>
           </div>
           <div v-if="order.snapshot.checkoutForm.consent">
             <dt class="text-sm text-muted">
