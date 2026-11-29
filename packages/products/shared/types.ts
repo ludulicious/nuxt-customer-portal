@@ -43,6 +43,12 @@ export interface Price {
   taxBehavior: 'inclusive' | 'exclusive'
 }
 export interface ProductOffer {
+  maxPurchases?: number | null
+  purchaseLimitStartedAt?: string | null
+  purchaseCount?: number
+  reservedCount?: number
+  remainingPurchases?: number | null
+  usageMode?: 'sandbox' | 'live'
   id: string
   startsAt: string
   endsAt: string
@@ -129,6 +135,7 @@ export interface OrderSnapshot {
   paymentMethod?: 'online' | 'invoice'
   acceptedAt?: string
   planningReservationId?: string
+  offerCheckoutExpiresAt?: string
   planningExpiresAt?: string
   planningChangeAppointmentId?: string
   paymentCompletedAt?: string

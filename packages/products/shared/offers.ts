@@ -7,6 +7,7 @@ export const offerSchema = z
     startsAt: z.iso.datetime({ offset: true }),
     endsAt: z.iso.datetime({ offset: true }),
     isFree: z.boolean(),
+    maxPurchases: z.number().int().positive().max(2147483647).nullable().optional().default(null),
     prices: z.array(priceSchema.extend({ amount: z.number().int().nonnegative().max(100000000) })).max(30)
   })
   .superRefine((value, ctx) => {
@@ -17,7 +18,7 @@ export const offerSchema = z
       ctx.addIssue({ code: 'custom', path: ['prices'], message: 'Only one price per currency' })
     }
   })
-export type OfferInput = z.infer<typeof offerSchema>
+export type OfferInput = z.input<typeof offerSchema>
 export const offerArchiveSchema = z.object({ archived: z.boolean() })
 export type OfferArchiveInput = z.infer<typeof offerArchiveSchema>
 export const canArchiveOffer = (offer: Pick<ProductOffer, 'enabled' | 'endsAt'>, at: Date = new Date()) =>
@@ -59,7 +60,12 @@ export function effectivePricing(
 ): Omit<Product, 'prices'> & { prices: CatalogPrice[] } {
   const time = at.getTime()
   const offer = product.offers?.find(
-    (o) => o.enabled && !o.archived && Date.parse(o.startsAt) <= time && time < Date.parse(o.endsAt)
+    (o) =>
+      o.enabled &&
+      !o.archived &&
+      Date.parse(o.startsAt) <= time &&
+      time < Date.parse(o.endsAt) &&
+      (o.maxPurchases == null || (o.purchaseCount || 0) + (o.reservedCount || 0) < o.maxPurchases)
   )
   const prices = (offer?.prices || product.prices).map((price) => ({
     ...price,

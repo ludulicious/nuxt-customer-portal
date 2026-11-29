@@ -9,6 +9,7 @@ const emit = defineEmits<{ saved: [] }>()
 const { t, locale } = useI18n()
 const api = useProducts()
 const editing = ref(false)
+const offerForm = useTemplateRef('offerForm')
 const selectedId = ref<string>()
 const busy = ref(false)
 const error = ref('')
@@ -32,13 +33,32 @@ onBeforeUnmount(() => {
     clearInterval(timer)
   }
 })
-const state = reactive({ startsAt: '', endsAt: '', isFree: false, amounts: {} as Record<string, number> })
+const state = reactive({
+  startsAt: '',
+  endsAt: '',
+  isFree: false,
+  maxPurchases: '' as number | '',
+  amounts: {} as Record<string, number>
+})
 const schema = computed(() =>
   z
     .object({
       startsAt: z.string().refine((v) => !!localOfferTimestamp(v), t('products.offers.invalidTime')),
       endsAt: z.string().refine((v) => !!localOfferTimestamp(v), t('products.offers.invalidTime')),
       isFree: z.boolean(),
+      maxPurchases: z.union(
+        [
+          z.literal(''),
+          z
+            .number()
+            .int(t('products.offers.invalidMaximum'))
+            .positive(t('products.offers.invalidMaximum'))
+            .max(2147483647, t('products.offers.invalidMaximum'))
+        ],
+        {
+          error: t('products.offers.invalidMaximum')
+        }
+      ),
       amounts: z.record(z.string(), z.number())
     })
     .superRefine((value, ctx) => {
@@ -75,6 +95,7 @@ function open(offer?: ProductOffer) {
   state.startsAt = offer ? localInput(offer.startsAt) : ''
   state.endsAt = offer ? localInput(offer.endsAt) : ''
   state.isFree = offer?.isFree ?? false
+  state.maxPurchases = offer?.maxPurchases ?? ''
   state.amounts = Object.fromEntries(
     props.currencies.map((currency) => [
       currency,
@@ -91,7 +112,9 @@ function status(offer: ProductOffer) {
       ? 'ended'
       : now.value < Date.parse(offer.startsAt)
         ? 'scheduled'
-        : 'active'
+        : offer.maxPurchases != null && (offer.remainingPurchases ?? offer.maxPurchases) === 0
+          ? 'fullyAllocated'
+          : 'active'
 }
 function dateLabel(value: string) {
   return new Date(value).toLocaleString(locale.value, {
@@ -114,6 +137,7 @@ async function save() {
         startsAt: localOfferTimestamp(state.startsAt)!,
         endsAt: localOfferTimestamp(state.endsAt)!,
         isFree: state.isFree,
+        maxPurchases: state.maxPurchases === '' ? null : state.maxPurchases,
         prices: state.isFree
           ? []
           : props.currencies.map((currency) => ({
@@ -127,7 +151,12 @@ async function save() {
     editing.value = false
     emit('saved')
   } catch (cause) {
-    error.value = errorMessage(cause)
+    const field = (cause as { data?: { data?: { field?: string } } }).data?.data?.field
+    if (field === 'maxPurchases') {
+      offerForm.value?.setErrors([{ name: 'maxPurchases', message: t('products.offers.maximumBelowUsage') }])
+    } else {
+      error.value = errorMessage(cause)
+    }
   } finally {
     busy.value = false
   }
@@ -177,13 +206,35 @@ async function archive(offer: ProductOffer) {
     <p class="mb-4 text-sm text-muted">{{ t('products.offers.description') }}</p>
     <p v-if="product.isFree" class="mb-4 text-sm text-muted">{{ t('products.offers.regularFree') }}</p>
     <UAlert v-if="error" color="error" :title="error" class="mb-4" />
-    <UForm v-if="editing" :schema="schema" :state="state" novalidate class="mb-6 space-y-4" @submit="save">
+    <UForm
+      v-if="editing"
+      ref="offerForm"
+      :schema="schema"
+      :state="state"
+      novalidate
+      class="mb-6 space-y-4"
+      @submit="save"
+    >
       <p v-if="timezone" class="text-sm text-muted">{{ t('products.offers.timezone', { timezone }) }}</p>
       <UFormField name="startsAt" :label="t('products.offers.startsAt')" required>
         <UInput v-model="state.startsAt" type="datetime-local" :disabled="busy" class="w-full" />
       </UFormField>
       <UFormField name="endsAt" :label="t('products.offers.endsAt')" :help="t('products.offers.endHelp')" required>
         <UInput v-model="state.endsAt" type="datetime-local" :disabled="busy" class="w-full" />
+      </UFormField>
+      <UFormField
+        name="maxPurchases"
+        :label="t('products.offers.maxPurchases')"
+        :help="t('products.offers.maxPurchasesHelp')"
+      >
+        <UInput
+          v-model.number="state.maxPurchases"
+          type="number"
+          :step="1"
+          :disabled="busy"
+          :placeholder="t('products.offers.unlimited')"
+          class="w-full"
+        />
       </UFormField>
       <UFormField name="isFree" :label="t('products.offers.free')">
         <USwitch v-model="state.isFree" :disabled="busy" />
@@ -233,6 +284,17 @@ async function archive(offer: ProductOffer) {
         <p v-if="offer.isFree" class="font-medium">{{ t('products.freeProduct') }}</p>
         <p v-else class="font-medium">
           {{ offer.prices.map((p) => formatMoney(p.amount, p.currency, locale)).join(' · ') }}
+        </p>
+        <p v-if="offer.maxPurchases != null" class="text-sm text-muted">
+          {{
+            t('products.offers.usage', {
+              used: offer.purchaseCount || 0,
+              reserved: offer.reservedCount || 0,
+              remaining: offer.remainingPurchases ?? offer.maxPurchases,
+              maximum: offer.maxPurchases
+            })
+          }}
+          {{ t(offer.usageMode === 'live' ? 'products.offers.liveUsage' : 'products.offers.sandboxUsage') }}
         </p>
         <div v-if="!offer.archived && offer.enabled && status(offer) !== 'ended' && !editing" class="flex gap-2">
           <UButton color="neutral" variant="soft" :disabled="disabled || busy" @click="open(offer)">{{
