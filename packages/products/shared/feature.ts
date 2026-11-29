@@ -40,13 +40,6 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
       audiences: ['providerAdmin'],
       menuItems: [
         {
-          id: 'checkout-forms',
-          icon: 'i-lucide-list-checks',
-          labelKey: 'products.checkoutForms.title',
-          to: '/admin/products/checkout-forms',
-          audiences: ['providerAdmin']
-        },
-        {
           id: 'catalog',
           icon: 'i-lucide-shopping-bag',
           labelKey: 'products.catalog',
@@ -80,6 +73,13 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
           icon: 'i-lucide-message-square-heart',
           labelKey: 'products.storeTexts',
           to: '/admin/products/texts',
+          audiences: ['providerAdmin']
+        },
+        {
+          id: 'checkout-forms',
+          icon: 'i-lucide-list-checks',
+          labelKey: 'products.checkoutForms.title',
+          to: '/admin/products/checkout-forms',
           audiences: ['providerAdmin']
         },
         {
