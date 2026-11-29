@@ -111,9 +111,15 @@ export const offer = schema.table(
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     enabled: boolean('enabled').default(true).notNull(),
     archived: boolean('archived').default(false).notNull(),
+    maxPurchases: integer('max_purchases'),
+    purchaseLimitStartedAt: timestamp('purchase_limit_started_at', { withTimezone: true }),
     isFree: boolean('is_free').default(false).notNull()
   },
-  (t) => [index('offer_product').on(t.productId), check('offer_period_valid', sql`${t.startsAt} < ${t.endsAt}`)]
+  (t) => [
+    index('offer_product').on(t.productId),
+    check('offer_period_valid', sql`${t.startsAt} < ${t.endsAt}`),
+    check('offer_max_purchases_valid', sql`${t.maxPurchases} > 0`)
+  ]
 )
 export const price = schema.table(
   'price',
@@ -217,6 +223,30 @@ export const orders = schema.table(
     index('orders_email').on(t.email),
     index('orders_store').on(t.storeId, t.createdAt),
     foreignKey({ name: 'orders_cart_fk', columns: [t.cartId], foreignColumns: [cart.id] }).onDelete('restrict')
+  ]
+)
+export const offerPurchase = schema.table(
+  'offer_purchase',
+  {
+    offerId: text('offer_id')
+      .notNull()
+      .references(() => offer.id),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id),
+    mode: text('mode').$type<'sandbox' | 'live'>().notNull(),
+    state: text('state').$type<'reserved' | 'consumed' | 'released'>().notNull().default('reserved'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    consumedAt: timestamp('consumed_at', { withTimezone: true })
+  },
+  (t) => [
+    primaryKey({ columns: [t.offerId, t.orderId] }),
+    index('offer_purchase_usage').on(t.offerId, t.mode, t.state),
+    index('offer_purchase_expiry')
+      .on(t.expiresAt)
+      .where(sql`${t.state}='reserved'`),
+    check('offer_purchase_mode_valid', sql`${t.mode} IN ('sandbox','live')`),
+    check('offer_purchase_state_valid', sql`${t.state} IN ('reserved','consumed','released')`)
   ]
 )
 export const orderLine = schema.table(

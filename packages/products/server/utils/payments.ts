@@ -105,7 +105,7 @@ export const stripeProvider: PaymentProvider = {
     return (await stripeClient()).checkout.sessions.create(
       {
         mode: 'payment',
-        ...(order.snapshot.planningReservationId
+        ...(order.snapshot.planningReservationId && !order.snapshot.offerCheckoutExpiresAt
           ? {
               payment_method_types: ['card'] as Stripe.Checkout.SessionCreateParams.PaymentMethodType[],
               expires_at: Math.max(

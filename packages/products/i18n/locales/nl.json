@@ -630,7 +630,16 @@
       "invalidPrice": "Voer een geldig bedrag onder de reguliere prijs in.",
       "saveFailed": "De aanbieding kon niet worden opgeslagen.",
       "priceChanged": "De prijs is gewijzigd. Bekijk de huidige prijs voordat je verdergaat.",
-      "reviewPrice": "Huidige prijs bekijken"
+      "reviewPrice": "Huidige prijs bekijken",
+      "maxPurchases": "Maximum aantal aankopen",
+      "maxPurchasesHelp": "Laat leeg voor onbeperkte aankopen. Het tellen begint zodra een limiet voor het eerst wordt ingesteld; eerdere aankopen tellen niet mee. Het verwijderen of wijzigen van de limiet zet de teller niet terug.",
+      "unlimited": "Onbeperkt",
+      "invalidMaximum": "Voer een positief geheel getal in, of laat leeg voor onbeperkte aankopen.",
+      "maximumBelowUsage": "Het maximum mag niet lager zijn dan het aantal aankopen en gereserveerde plaatsen in de live- of sandboxmodus.",
+      "fullyAllocated": "Volledig toegewezen",
+      "usage": "{used} gekocht · {reserved} gereserveerd · {remaining} resterend van {maximum}",
+      "liveUsage": "Livegebruik.",
+      "sandboxUsage": "Sandboxgebruik; liveplaatsen worden apart geteld."
     },
     "visibility": "Zichtbaarheid",
     "visibilityHelp": "Niet-vermelde producten krijgen een willekeurige URL en verschijnen niet in de catalogus. Iedereen met de URL kan bestellen.",
