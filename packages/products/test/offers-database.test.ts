@@ -164,7 +164,30 @@ test(
           id: questionId,
           type: 'short',
           required: true,
-          label: { en: 'Original question', nl: 'Oorspronkelijke vraag' }
+          label: { en: '**Original** question', nl: '**Oorspronkelijke** vraag' }
+        }
+        const checkbox = {
+          id: randomUUID(),
+          type: 'checkbox',
+          required: false,
+          label: { en: 'Do you need help?', nl: 'Hulp nodig?' }
+        }
+        const slider = {
+          id: randomUUID(),
+          type: 'slider',
+          required: true,
+          scale: { min: 0, max: 10, step: 2 },
+          label: { en: 'Your [score](javascript:alert%281%29)', nl: 'Je [score](javascript:alert%281%29)' }
+        }
+        const multiple = {
+          id: randomUUID(),
+          type: 'multiple',
+          required: true,
+          label: { en: 'Select interests', nl: 'Kies je interesses' },
+          options: [
+            { id: randomUUID(), label: { en: 'First', nl: 'Eerste' } },
+            { id: randomUUID(), label: { en: 'Second', nl: 'Tweede' } }
+          ]
         }
         const regular = await forms.saveCheckoutForm('store', {
           name: 'Regular form',
@@ -173,7 +196,7 @@ test(
         })
         const promotion = await forms.saveCheckoutForm('store', {
           name: 'Offer form',
-          questions: [question],
+          questions: [question, checkbox, slider, multiple],
           marketing: null
         })
         await assert.rejects(forms.setProductCheckoutForm('other', product.id, { checkoutFormId: regular.id }), {
@@ -190,6 +213,8 @@ test(
         const current = await catalog.getProduct('store', product.id)
         const localized = await forms.resolveCheckoutForm('store', current, 'nl', offer.id)
         assert.equal(localized?.form.id, promotion.id)
+        assert.match(localized?.publicForm.questions[0]?.labelHtml ?? '', /<strong>Oorspronkelijke<\/strong>/)
+        assert.doesNotMatch(localized?.publicForm.questions[2]?.labelHtml ?? '', /javascript:/)
         assert.equal((await forms.resolveCheckoutForm('store', current, 'nl'))?.form.id, regular.id)
         const purchaseInput = { ...purchase(offer.prices[0]!.id), locale: 'nl' }
         const submitted = {
@@ -203,7 +228,15 @@ test(
         )
         const valid = {
           ...submitted,
-          checkoutForm: { ...submitted.checkoutForm, answers: { [questionId]: 'Antwoord' } }
+          checkoutForm: {
+            ...submitted.checkoutForm,
+            answers: {
+              [questionId]: 'Antwoord',
+              [checkbox.id]: false,
+              [slider.id]: 0,
+              [multiple.id]: [multiple.options[1]!.id, multiple.options[0]!.id]
+            }
+          }
         }
         const response = await createCheckout(event(), valid)
         await forms.saveCheckoutForm(
@@ -221,7 +254,20 @@ test(
             valid.requestId
           ])
         ).rows
-        assert.deepEqual(saved.form.answers, [{ questionId, label: 'Oorspronkelijke vraag', value: 'Antwoord' }])
+        assert.deepEqual(
+          saved.form.answers.map(({ questionId, value }: { questionId: string; value: unknown }) => ({
+            questionId,
+            value
+          })),
+          [
+            { questionId, value: 'Antwoord' },
+            { questionId: checkbox.id, value: false },
+            { questionId: slider.id, value: 0 },
+            { questionId: multiple.id, value: ['Eerste', 'Tweede'] }
+          ]
+        )
+        assert.equal(saved.form.answers[0].label, '**Oorspronkelijke** vraag')
+        assert.match(saved.form.answers[0].labelHtml, /<strong>Oorspronkelijke<\/strong>/)
         offer = await offers.saveOffer('store', product.id, { ...input, checkoutForm: { mode: 'none' } }, offer.id)
         assert.equal(
           await forms.resolveCheckoutForm('store', await catalog.getProduct('store', product.id), 'en', offer.id),
