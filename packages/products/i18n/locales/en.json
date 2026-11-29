@@ -630,7 +630,16 @@
       "invalidPrice": "Enter a valid amount below the regular price.",
       "saveFailed": "Could not save the offer.",
       "priceChanged": "The price has changed. Review the current price before continuing.",
-      "reviewPrice": "Review current price"
+      "reviewPrice": "Review current price",
+      "maxPurchases": "Maximum purchases",
+      "maxPurchasesHelp": "Leave empty for unlimited purchases. Counting begins when a limit is first enabled; earlier purchases do not count. Removing or changing the limit does not reset usage.",
+      "unlimited": "Unlimited",
+      "invalidMaximum": "Enter a positive whole number, or leave empty for unlimited purchases.",
+      "maximumBelowUsage": "The maximum cannot be below purchases and reserved places in either live or sandbox mode.",
+      "fullyAllocated": "Fully allocated",
+      "usage": "{used} purchased · {reserved} reserved · {remaining} remaining of {maximum}",
+      "liveUsage": "Live usage.",
+      "sandboxUsage": "Sandbox usage; live places are counted separately."
     },
     "visibility": "Visibility",
     "visibilityHelp": "Unlisted products use a random URL and do not appear in the catalog. Anyone with the URL can purchase.",

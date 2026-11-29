@@ -74,6 +74,43 @@ export async function fulfillOrder(storeId: string, id: string) {
   })
 }
 
+async function acceptImmediateOrder(
+  tx: Parameters<Parameters<typeof transaction>[0]>[0],
+  order: Order,
+  deferred: boolean,
+  processSandboxEffects: boolean
+) {
+  await tx.query('SELECT id FROM products.orders WHERE id=$1 FOR UPDATE', [order.id])
+  const current = await getOrder(order.id, tx)
+  if (current?.status !== 'pending') {
+    if (!current || !['paid', 'accepted'].includes(current.status)) {
+      throw createError({ statusCode: 409, message: 'Order is no longer available' })
+    }
+    return
+  }
+  if (deferred) {
+    current.snapshot.acceptedAt = new Date().toISOString()
+  } else {
+    current.snapshot.paymentCompletedAt = new Date().toISOString()
+  }
+  const total = deferred ? order.lines[0]!.unit_amount * order.lines[0]!.quantity : 0
+  await tx.query(
+    `UPDATE products.orders SET snapshot=$2,status=$3,total=$4,net=$4,tax=0,processing=$5,notified=$6 WHERE id=$1`,
+    [
+      order.id,
+      current.snapshot,
+      deferred ? 'accepted' : 'paid',
+      total,
+      order.snapshot.storeMode === 'sandbox' && !processSandboxEffects ? 'complete' : 'pending',
+      order.snapshot.storeMode === 'sandbox' && !processSandboxEffects
+    ]
+  )
+  await tx.query(
+    'UPDATE products.order_line SET total=unit_amount*quantity,net=unit_amount*quantity,tax=0 WHERE order_id=$1',
+    [order.id]
+  )
+}
+
 export async function createCheckout(event: H3Event, body: unknown) {
   const input = parseInput(checkoutSchema, body),
     store = await getStore(true)
@@ -159,8 +196,9 @@ export async function createCheckout(event: H3Event, body: unknown) {
         price.amount === 0
           ? undefined
           : input.paymentMethod || (currentStore!.online_payment !== false ? 'online' : 'invoice'),
-      storeMode: store.mode
+      storeMode: currentStore!.mode
     }
+    const activeOffer = regularProduct.offers?.find((offer) => offer.prices.some((p) => p.id === price.id))
     const lineSnapshot = { product: { ...product, isFree: price.amount === 0 }, title, price }
     const [created] = await rows<Order>(
       `INSERT INTO products.orders(id,store_id,request_id,request_hash,buyer_id,email,snapshot) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
@@ -173,11 +211,46 @@ export async function createCheckout(event: H3Event, body: unknown) {
       tx
     )
     created!.lines = [line!]
+    if (activeOffer?.maxPurchases != null && price.amount > 0 && method !== 'invoice') {
+      created!.snapshot.offerCheckoutExpiresAt = new Date(Date.now() + 30 * 60000).toISOString()
+    }
     if (product.planning?.enabled || input.holdToken) {
       if (!planningIntegration || !input.holdToken) {
         throw createError({ statusCode: 409, message: 'Choose an appointment before checkout' })
       }
       await planningIntegration.bind(event, tx, created!, input.holdToken)
+    }
+    if (created!.snapshot.planningChangeAppointmentId) {
+      delete created!.snapshot.offerCheckoutExpiresAt
+    }
+    if (activeOffer?.purchaseLimitStartedAt && !created!.snapshot.planningChangeAppointmentId) {
+      const expiresAt = created!.snapshot.offerCheckoutExpiresAt || null
+      const deadline =
+        expiresAt && created!.snapshot.planningExpiresAt
+          ? new Date(Math.min(Date.parse(expiresAt), Date.parse(created!.snapshot.planningExpiresAt))).toISOString()
+          : expiresAt
+      if (deadline) {
+        created!.snapshot.offerCheckoutExpiresAt = deadline
+        await tx.query('UPDATE products.orders SET snapshot=$2 WHERE id=$1', [id, created!.snapshot])
+      }
+      await tx.query('INSERT INTO products.offer_purchase(offer_id,order_id,mode,expires_at) VALUES($1,$2,$3,$4)', [
+        activeOffer.id,
+        id,
+        currentStore!.mode,
+        deadline
+      ])
+    }
+    if (
+      activeOffer?.purchaseLimitStartedAt &&
+      !created!.snapshot.planningChangeAppointmentId &&
+      (price.amount === 0 || method === 'invoice')
+    ) {
+      await acceptImmediateOrder(
+        tx,
+        created!,
+        method === 'invoice' && price.amount > 0,
+        currentStore!.mode === 'sandbox' && developmentSandboxEffectsEnabled()
+      )
     }
     return created!
   })
@@ -185,37 +258,7 @@ export async function createCheckout(event: H3Event, body: unknown) {
   const deferred = order.snapshot.paymentMethod === 'invoice'
   if (deferred || (primaryLine.snapshot.product.isFree && primaryLine.snapshot.price.amount === 0)) {
     const processSandboxEffects = store.mode === 'sandbox' && developmentSandboxEffectsEnabled()
-    await transaction(async (tx) => {
-      await tx.query('SELECT id FROM products.orders WHERE id=$1 FOR UPDATE', [order.id])
-      const current = await getOrder(order.id, tx)
-      if (current?.status !== 'pending') {
-        if (!current || !['paid', 'accepted'].includes(current.status)) {
-          throw createError({ statusCode: 409, message: 'Order is no longer available' })
-        }
-        return
-      }
-      if (deferred) {
-        current.snapshot.acceptedAt = new Date().toISOString()
-      } else {
-        current.snapshot.paymentCompletedAt = new Date().toISOString()
-      }
-      const total = deferred ? primaryLine.unit_amount * primaryLine.quantity : 0
-      await tx.query(
-        `UPDATE products.orders SET snapshot=$2,status=$3,total=$4,net=$4,tax=0,processing=$5,notified=$6 WHERE id=$1`,
-        [
-          order.id,
-          current.snapshot,
-          deferred ? 'accepted' : 'paid',
-          total,
-          store.mode === 'sandbox' && !processSandboxEffects ? 'complete' : 'pending',
-          store.mode === 'sandbox' && !processSandboxEffects
-        ]
-      )
-      await tx.query(
-        'UPDATE products.order_line SET total=unit_amount*quantity,net=unit_amount*quantity,tax=0 WHERE order_id=$1',
-        [order.id]
-      )
-    })
+    await transaction((tx) => acceptImmediateOrder(tx, order, deferred, processSandboxEffects))
     if (store.mode === 'live' || processSandboxEffects) {
       try {
         await processOrder(order.id)
@@ -246,12 +289,17 @@ export async function createCheckout(event: H3Event, body: unknown) {
   if (order.status !== 'pending') {
     throw createError({ statusCode: 409, message: 'This checkout is already completed or expired' })
   }
-  if (store.mode === 'sandbox') {
+  if (order.snapshot.offerCheckoutExpiresAt && Date.parse(order.snapshot.offerCheckoutExpiresAt) <= Date.now()) {
+    throw createError({ statusCode: 409, message: 'Offer reservation expired; refresh the product' })
+  }
+  if (order.snapshot.storeMode === 'sandbox' || (!order.snapshot.storeMode && store.mode === 'sandbox')) {
     const checkoutId = `sandbox:${order.id}`
     await rows('UPDATE products.orders SET checkout_id=$2 WHERE id=$1', [order.id, checkoutId])
     return { url: `${baseUrl()}/store/sandbox-checkout/${order.id}` }
   }
-  const checkout = await stripeProvider.checkout(order)
+  const checkout = order.snapshot.offerCheckoutExpiresAt
+    ? await ensureOfferCheckout(order.id)
+    : await stripeProvider.checkout(order)
   const saved = await rows<{ id: string }>(
     "UPDATE products.orders SET checkout_id=$2 WHERE id=$1 AND status='pending' RETURNING id",
     [order.id, checkout.id]
@@ -264,6 +312,78 @@ export async function createCheckout(event: H3Event, body: unknown) {
     throw createError({ statusCode: 409, message: 'Reservation expired; choose another slot' })
   }
   return { url: checkout.url }
+}
+/** Serialize session creation/recovery with expiry; stable provider idempotency preserves the original quote. */
+async function ensureOfferCheckout(id: string, recovering = false) {
+  return transaction(async (tx) => {
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`offer-checkout:${id}`])
+    const order = await getOrder(id, tx)
+    if (!order || order.status !== 'pending') {
+      throw createError({ statusCode: 409, message: 'This checkout is already completed or expired' })
+    }
+    if (!recovering && Date.parse(order.snapshot.offerCheckoutExpiresAt!) <= Date.now()) {
+      throw createError({ statusCode: 409, message: 'Offer reservation expired; refresh the product' })
+    }
+    if (order.checkout_id) {
+      return stripeProvider.lookupCheckout(order.checkout_id)
+    }
+    // Stripe only guarantees retention of creation idempotency keys for 24 hours.
+    // An unresolved, older request must retain its place rather than create a second session.
+    if (Date.now() - Date.parse(order.created_at) >= 23 * 60 * 60000) {
+      throw new Error(`Offer checkout ${id} requires payment reconciliation before releasing its place`)
+    }
+    const checkout = await stripeProvider.checkout(order)
+    const saved = await tx.query(
+      "UPDATE products.orders SET checkout_id=$2 WHERE id=$1 AND status='pending' RETURNING id",
+      [id, checkout.id]
+    )
+    if (!saved.rowCount) {
+      await stripeProvider.expireCheckout(checkout.id)
+      throw createError({ statusCode: 409, message: 'This checkout is no longer pending' })
+    }
+    return checkout
+  })
+}
+
+export async function closeOfferCheckout(id: string) {
+  const order = await getOrder(id)
+  if (!order || order.status !== 'pending') {
+    return
+  }
+  if (order.snapshot.storeMode === 'sandbox') {
+    await rows("UPDATE products.orders SET status='expired',error=NULL WHERE id=$1 AND status='pending'", [id])
+    return
+  }
+  const checkout = await ensureOfferCheckout(id, true)
+  await stripeProvider.expireCheckout(checkout.id)
+  await reconcileCheckout(checkout.id)
+}
+
+/** Never free a place based solely on elapsed time: a payment can win the expiry race. */
+export async function reconcileOfferReservations(paymentsConfigured: boolean) {
+  const overdue = await rows<{ order_id: string; mode: 'live' | 'sandbox' }>(
+    `SELECT u.order_id,u.mode FROM products.offer_purchase u JOIN products.orders o ON o.id=u.order_id
+     WHERE u.state='reserved' AND u.expires_at<=now() AND o.status='pending'
+     ORDER BY o.updated_at,u.expires_at LIMIT 20`
+  )
+  let failed = 0
+  for (const entry of overdue) {
+    try {
+      if (entry.mode === 'sandbox' || paymentsConfigured) {
+        await closeOfferCheckout(entry.order_id)
+      }
+    } catch (error) {
+      // Keep uncertain/in-flight payments reserved and retry; never oversell on provider failure.
+      failed++
+      await rows('UPDATE products.orders SET error=$2 WHERE id=$1', [
+        entry.order_id,
+        error instanceof Error ? error.message : 'Offer checkout reconciliation failed'
+      ])
+    } finally {
+      await rows('UPDATE products.orders SET updated_at=now() WHERE id=$1', [entry.order_id])
+    }
+  }
+  return { failed }
 }
 export { hasPurchaseAccess as hasAccess } from '../../shared/access'
 export async function claimPurchases(event: H3Event) {
@@ -531,7 +651,7 @@ export async function reconcileCheckout(checkoutId: string, paymentCompletedAt?:
     })
     await processOrder(id)
   } else if (checkout.status === 'expired') {
-    await rows("UPDATE products.orders SET status='expired' WHERE id=$1 AND status='pending'", [id])
+    await rows("UPDATE products.orders SET status='expired',error=NULL WHERE id=$1 AND status='pending'", [id])
   }
   return id
 }
