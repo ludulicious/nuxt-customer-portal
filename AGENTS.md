@@ -12,7 +12,9 @@ Before pushing changes to a pull request, run `pnpm format` and `pnpm format:che
 
 # Local development
 
-Always use `localhost` as the hostname when opening, checking, or sharing local portal URLs. Do not substitute `127.0.0.1` or another hostname: Better Auth requires the URL to match its configured hostname. This also applies when the development server prints a `127.0.0.1` URL; retain the port and path but use `localhost`.
+Always use `https://saas.izzi.nl` when opening, checking, or sharing SaaS portal development URLs. The user's nginx setup proxies this hostname to the development server at `localhost:3052`. Preserve the path when converting a local development URL, for example `http://localhost:3052/signup` becomes `https://saas.izzi.nl/signup`. Use this public development URL even when the development server prints a localhost, IP address, or wildcard URL.
+
+After starting the SaaS portal development server, always open `https://saas.izzi.nl` in the visible internal browser and verify that the page loads. Keep the tab open for the user.
 
 # Forms
 
