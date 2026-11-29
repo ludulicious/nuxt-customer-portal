@@ -77,6 +77,8 @@
         "darkOnly": "Dark only"
       },
       "modules": {
+        "marketing": "Marketing",
+        "marketingDescription": "Publish follow-up workflows and send one-off emails to confirmed Store contacts.",
         "timesheets": "Timesheets",
         "timesheetsDescription": "Register hours by employee, client, project, and activity.",
         "invoices": "Invoices",
