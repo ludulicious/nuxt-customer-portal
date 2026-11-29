@@ -185,6 +185,32 @@ useHead({ title: () => order.value?.booking_reference || t('products.adminOrder.
           >
         </div>
       </UCard>
+      <UCard
+        v-if="
+          order.snapshot.checkoutForm &&
+          (order.snapshot.checkoutForm.answers.length || order.snapshot.checkoutForm.consent)
+        "
+      >
+        <template #header
+          ><h2 class="font-semibold">{{ order.snapshot.checkoutForm.name }}</h2></template
+        >
+        <dl class="space-y-3">
+          <div v-for="answer in order.snapshot.checkoutForm.answers" :key="answer.questionId">
+            <dt class="text-sm text-muted">{{ answer.label }}</dt>
+            <dd class="whitespace-pre-wrap break-words">{{ answer.value }}</dd>
+          </div>
+          <div v-if="order.snapshot.checkoutForm.consent">
+            <dt class="text-sm text-muted">
+              {{
+                t('products.checkoutForms.optedInAt', {
+                  date: new Date(order.snapshot.checkoutForm.consent.at).toLocaleString(locale)
+                })
+              }}
+            </dt>
+            <dd class="whitespace-pre-wrap break-words">{{ order.snapshot.checkoutForm.consent.wording }}</dd>
+          </div>
+        </dl>
+      </UCard>
       <UAlert v-if="order.error" color="error" :title="t('products.processingFailed')" :description="order.error" />
       <UAlert v-if="order.disputed" color="warning" :title="t('products.disputed')" />
       <UCard>

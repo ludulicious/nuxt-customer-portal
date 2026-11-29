@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { checkoutFormSubmissionSchema } from './checkout-forms'
 import { purchasedLinksSchema, type PurchasedLink } from './links'
 import { productPlanningSchema, defaultPlanning } from './planning'
 import { markdownStyleSchema } from './markdown-style'
@@ -188,6 +189,7 @@ export const billingSchema = z
     }
   })
 export const checkoutSchema = z.object({
+  checkoutForm: checkoutFormSubmissionSchema.optional(),
   paymentMethod: z.enum(['online', 'invoice']).optional(),
   holdToken: z.string().min(32).max(200).optional(),
   productId: text(100).min(1),

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { formatAppointmentRange } from '@nuxt-customer-portal/core/shared/appointment-time'
 import { authClient } from '@nuxt-customer-portal/core/app/utils/auth-client'
 import type { AuthSessionResponse } from '@nuxt-customer-portal/core/app/utils/auth-client'
+import { checkoutAnswerSchema } from '../../../shared/checkout-forms'
 import { billingSchema } from '../../../shared/validation'
 import { resolveCheckoutQuery, resolveCheckoutReturnUrl, resolveProductReturnUrl } from '../../../shared/checkout-query'
 import { formatMoney } from '../../../shared/money'
@@ -85,6 +86,7 @@ const product = ref<CatalogProduct>()
 const holdToken = typeof route.query.holdToken === 'string' ? route.query.holdToken : undefined
 const hold = ref<{
   productId: string
+  isAppointmentChange?: boolean
   start: string
   end: string
   expiresAt: string
@@ -152,6 +154,7 @@ onUnmounted(() => {
 useHead({ meta: [{ name: 'referrer', content: 'no-referrer' }] })
 const error = ref('')
 const priceChanged = ref(false)
+const formChanged = ref(false)
 const busy = ref(false)
 const releasingHold = ref(false)
 async function backToTimeSelection() {
@@ -186,6 +189,8 @@ function toggleBuyerType() {
 }
 const clients = ref<Array<{ id: string; name: string }>>([])
 const state = reactive({
+  answers: {} as Record<string, string>,
+  optIn: false,
   paymentMethod: 'online' as 'online' | 'invoice',
   priceId: '',
   billing: {
@@ -211,8 +216,21 @@ const countryOptions = computed(() => {
     .map((value) => ({ value, label: `${names.of(value) || value} (${value})` }))
     .sort((a, b) => a.label.localeCompare(b.label, locale.value))
 })
+const customForm = computed(() => (hold.value?.isAppointmentChange ? undefined : product.value?.checkoutForm))
 const schema = useProductFormSchema(
-  z.object({ paymentMethod: z.enum(['online', 'invoice']), priceId: z.string().min(1), billing: billingSchema })
+  computed(() =>
+    z.object({
+      paymentMethod: z.enum(['online', 'invoice']),
+      priceId: z.string().min(1),
+      billing: billingSchema,
+      answers: checkoutAnswerSchema(customForm.value, {
+        required: t('products.checkoutForms.answerRequired'),
+        invalid: t('products.checkoutForms.answerInvalid')
+      }),
+      optIn: z.boolean()
+    })
+  ),
+  (issue) => (issue.path[0] === 'answers' ? issue.message : undefined)
 )
 let requestId = crypto.randomUUID()
 
@@ -352,7 +370,16 @@ async function buy() {
   try {
     const result = await api.checkout({
       productId: product.value!.id,
-      ...state,
+      billing: state.billing,
+      priceId: state.priceId,
+      paymentMethod: state.paymentMethod,
+      checkoutForm: customForm.value
+        ? {
+            revision: customForm.value.revision,
+            answers: state.answers,
+            optIn: state.optIn
+          }
+        : undefined,
       locale: product.value!.locale,
       returnUrl: checkoutReturnUrl.value,
       requestId,
@@ -360,11 +387,51 @@ async function buy() {
     })
     await navigateTo(result.url, { external: true })
   } catch (cause) {
-    const failure = cause as { data?: { message?: string } }
+    const failure = cause as {
+      data?: { message?: string; data?: { code?: string; errors?: { name: string; message: string }[] } }
+    }
+    formChanged.value = failure.data?.data?.code === 'CHECKOUT_FORM_CHANGED'
+    if (formChanged.value) {
+      error.value = t('products.checkoutForms.changed')
+      return
+    }
+    const answerErrors = failure.data?.data?.errors
+    if (answerErrors?.length) {
+      checkoutForm.value?.setErrors(
+        answerErrors.map((issue) => ({
+          name: issue.name,
+          message: t('products.checkoutForms.answerInvalid')
+        }))
+      )
+      return
+    }
     priceChanged.value = /Price has changed|Product changed; choose a slot again/.test(failure.data?.message || '')
     error.value = t(priceChanged.value ? 'products.offers.priceChanged' : 'products.checkoutFailed')
   } finally {
     busy.value = false
+  }
+}
+async function refreshCheckoutForm() {
+  try {
+    const current = await api.catalog(
+      String(route.params.slug),
+      requestedLocale,
+      product.value?.prices.some((price) => price.currency === currency) ? currency : undefined
+    )
+    if (!current.prices.some((price) => price.id === state.priceId)) {
+      priceChanged.value = true
+      error.value = t('products.offers.priceChanged')
+    } else {
+      error.value = ''
+    }
+    product.value = current
+    state.answers = {}
+    state.optIn = false
+    requestId = crypto.randomUUID()
+    formChanged.value = false
+    checkoutForm.value?.clear()
+  } catch {
+    error.value = t('products.checkoutFailed')
   }
 }
 </script>
@@ -392,6 +459,9 @@ async function buy() {
         }}</span>
       </header>
       <UAlert v-if="error" color="error" :title="error" role="alert" />
+      <UButton v-if="formChanged" color="neutral" variant="outline" class="mb-4" @click="refreshCheckoutForm">
+        {{ t('products.checkoutForms.review') }}
+      </UButton>
       <UButton
         v-if="priceChanged"
         color="neutral"
@@ -635,11 +705,38 @@ async function buy() {
             <p v-if="state.paymentMethod === 'online' && product.storeMode !== 'sandbox'" class="checkout-note">
               {{ t('products.finalTax') }}
             </p>
+            <template v-if="customForm">
+              <UFormField
+                v-for="question in customForm.questions"
+                :key="question.id"
+                :name="`answers.${question.id}`"
+                :label="question.label"
+                :required="question.required"
+              >
+                <UTextarea v-if="question.type === 'long'" v-model="state.answers[question.id]" class="w-full" />
+                <USelect
+                  v-else-if="question.type === 'choice'"
+                  :model-value="state.answers[question.id] || 'no-answer'"
+                  :items="[
+                    { value: 'no-answer', label: t('products.checkoutForms.selectAnswer') },
+                    ...(question.options ?? []).map((option) => ({ label: option.label, value: option.id }))
+                  ]"
+                  class="w-full"
+                  @update:model-value="state.answers[question.id] = $event === 'no-answer' ? '' : $event"
+                />
+                <UInput v-else v-model="state.answers[question.id]" class="w-full" />
+              </UFormField>
+              <UFormField v-if="customForm.optInWording" name="optIn">
+                <UCheckbox v-model="state.optIn" :label="customForm.optInWording" />
+              </UFormField>
+            </template>
             <UButton
               type="submit"
               block
               size="xl"
               :disabled="
+                formChanged ||
+                priceChanged ||
                 !product.pricingComplete ||
                 !selectedPrice ||
                 (selectedPrice.amount > 0 && !paymentMethods.length) ||

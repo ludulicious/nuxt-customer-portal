@@ -77,6 +77,24 @@ export const store = schema.table('store', {
       detail: { width: 1200, height: 900 }
     })
 })
+export const checkoutForm = schema.table(
+  'checkout_form',
+  {
+    id: text('id').primaryKey(),
+    storeId: text('store_id')
+      .notNull()
+      .references(() => organization.id),
+    name: text('name').notNull(),
+    definition: jsonb('definition').notNull(),
+    revision: integer('revision').notNull().default(1),
+    archived: boolean('archived').notNull().default(false),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => [
+    uniqueIndex('checkout_form_store_name').on(t.storeId, sql`lower(${t.name})`),
+    uniqueIndex('checkout_form_store_id').on(t.storeId, t.id)
+  ]
+)
 export const product = schema.table(
   'product',
   {
@@ -85,6 +103,7 @@ export const product = schema.table(
       .notNull()
       .references(() => organization.id),
     categoryId: text('category_id'),
+    checkoutFormId: text('checkout_form_id'),
     slug: text('slug').notNull(),
     data: jsonb('data').$type<ProductData>().notNull(),
     createdAt: stamp('created_at'),
@@ -93,6 +112,12 @@ export const product = schema.table(
   (t) => [
     uniqueIndex('product_store_slug').on(t.storeId, t.slug),
     index('product_category_id').on(t.categoryId),
+    index('product_checkout_form_idx').on(t.checkoutFormId),
+    foreignKey({
+      name: 'product_checkout_form_fk',
+      columns: [t.storeId, t.checkoutFormId],
+      foreignColumns: [checkoutForm.storeId, checkoutForm.id]
+    }),
     foreignKey({
       name: 'product_category_fk',
       columns: [t.storeId, t.categoryId],
@@ -113,12 +138,19 @@ export const offer = schema.table(
     archived: boolean('archived').default(false).notNull(),
     maxPurchases: integer('max_purchases'),
     purchaseLimitStartedAt: timestamp('purchase_limit_started_at', { withTimezone: true }),
+    checkoutFormMode: text('checkout_form_mode').notNull().default('inherit'),
+    checkoutFormId: text('checkout_form_id').references(() => checkoutForm.id),
     isFree: boolean('is_free').default(false).notNull()
   },
   (t) => [
     index('offer_product').on(t.productId),
+    index('offer_checkout_form_idx').on(t.checkoutFormId),
+    check('offer_max_purchases_valid', sql`${t.maxPurchases} > 0`),
     check('offer_period_valid', sql`${t.startsAt} < ${t.endsAt}`),
-    check('offer_max_purchases_valid', sql`${t.maxPurchases} > 0`)
+    check(
+      'offer_checkout_form_mode_check',
+      sql`(${t.checkoutFormMode} IN ('inherit', 'none') AND ${t.checkoutFormId} IS NULL) OR (${t.checkoutFormMode} = 'replace' AND ${t.checkoutFormId} IS NOT NULL)`
+    )
   ]
 )
 export const price = schema.table(
@@ -222,6 +254,14 @@ export const orders = schema.table(
     uniqueIndex('orders_booking_reference').on(t.bookingReference),
     index('orders_email').on(t.email),
     index('orders_store').on(t.storeId, t.createdAt),
+    index('checkout_consent_order_idx')
+      .on(t.storeId, t.createdAt, t.id)
+      .where(
+        sql`${t.status} IN ('paid','accepted') AND ${t.snapshot}->>'storeMode'='live' AND ${t.snapshot}->'checkoutForm' ? 'consent'`
+      ),
+    index('checkout_customer_email_idx')
+      .on(t.storeId, t.email)
+      .where(sql`${t.status} IN ('paid','accepted') AND ${t.total}>0 AND ${t.snapshot}->>'storeMode'='live'`),
     foreignKey({ name: 'orders_cart_fk', columns: [t.cartId], foreignColumns: [cart.id] }).onDelete('restrict')
   ]
 )

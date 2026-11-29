@@ -40,6 +40,13 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
       audiences: ['providerAdmin'],
       menuItems: [
         {
+          id: 'checkout-forms',
+          icon: 'i-lucide-list-checks',
+          labelKey: 'products.checkoutForms.title',
+          to: '/admin/products/checkout-forms',
+          audiences: ['providerAdmin']
+        },
+        {
           id: 'catalog',
           icon: 'i-lucide-shopping-bag',
           labelKey: 'products.catalog',

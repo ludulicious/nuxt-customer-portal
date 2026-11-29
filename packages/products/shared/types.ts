@@ -1,3 +1,4 @@
+import type { CheckoutFormSnapshot, OfferCheckoutForm, PublicCheckoutForm } from './checkout-forms'
 import type { PurchasedLink, PurchaseLink } from './links'
 import type { ThankYouCopy } from './thank-you'
 import type { ProductPlanning } from './planning'
@@ -49,6 +50,7 @@ export interface ProductOffer {
   reservedCount?: number
   remainingPurchases?: number | null
   usageMode?: 'sandbox' | 'live'
+  checkoutForm?: OfferCheckoutForm
   id: string
   startsAt: string
   endsAt: string
@@ -62,6 +64,7 @@ export interface CatalogPrice extends Price {
   offer: Pick<ProductOffer, 'id' | 'startsAt' | 'endsAt'> | null
 }
 export interface Product extends ProductData {
+  checkoutFormId?: string | null
   categoryId: string | null
   categoryName?: string
   categoryContent?: Record<Locale, { name: string; description: string }>
@@ -131,6 +134,7 @@ export interface Billing {
   clientId?: string
 }
 export interface OrderSnapshot {
+  checkoutForm?: CheckoutFormSnapshot
   ownerNotificationUserIds?: string[]
   paymentMethod?: 'online' | 'invoice'
   acceptedAt?: string
@@ -221,6 +225,7 @@ export interface CartLine {
   updated_at: string
 }
 export interface CatalogProduct {
+  checkoutForm?: PublicCheckoutForm
   thankYou?: { free: ThankYouCopy; paid: ThankYouCopy }
   visibility?: 'listed' | 'unlisted'
   paymentMethods?: Array<'online' | 'invoice'>

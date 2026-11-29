@@ -1,0 +1,253 @@
+<script setup lang="ts">
+import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
+import type { Locale } from '../../shared/types'
+import {
+  checkoutFormSchemaFor,
+  type CheckoutFormInput,
+  type CheckoutMarketingOptions
+} from '../../shared/checkout-forms'
+
+const props = defineProps<{
+  initial: CheckoutFormInput
+  editing: boolean
+  marketing: CheckoutMarketingOptions | null
+  busy: boolean
+  languages: Locale[]
+  defaultLocale: Locale
+}>()
+const emit = defineEmits<{ save: [form: CheckoutFormInput]; cancel: [] }>()
+const { t } = useI18n()
+const state = reactive<CheckoutFormInput>(JSON.parse(JSON.stringify(props.initial)))
+const schema = useProductFormSchema(computed(() => checkoutFormSchemaFor(props.languages)))
+const selectedLanguage = ref(props.defaultLocale)
+const languageOptions = computed(() =>
+  [props.defaultLocale, ...props.languages.filter((value) => value !== props.defaultLocale)].map((value) =>
+    portalLanguages.find((language) => language.value === value)!
+  )
+)
+const types = computed(() =>
+  (['short', 'long', 'choice'] as const).map((value) => ({
+    value,
+    label: t(`products.checkoutForms.${value}`)
+  }))
+)
+const blankOption = () => ({ id: crypto.randomUUID(), label: { en: '', nl: '' } })
+function addQuestion() {
+  state.questions.push({ ...blankOption(), type: 'short', required: false })
+}
+function changeType(index: number, type: CheckoutFormInput['questions'][number]['type']) {
+  const question = state.questions[index]!
+  state.questions[index] =
+    type === 'choice' ? { ...question, type, options: [blankOption(), blankOption()] } : { ...question, type }
+}
+function move(index: number, delta: number) {
+  const destination = index + delta
+  if (destination >= 0 && destination < state.questions.length) {
+    const [question] = state.questions.splice(index, 1)
+    state.questions.splice(destination, 0, question!)
+  }
+}
+function toggleMarketing(enabled: boolean) {
+  state.marketing = enabled ? { wording: { en: '', nl: '' }, segmentId: null, workflowId: null } : null
+}
+function choices(items: { id: string; name: string }[], selected: string | null) {
+  const options = items.map((item) => ({ value: item.id, label: item.name }))
+  if (selected && !items.some((item) => item.id === selected)) {
+    options.unshift({ value: selected, label: t('products.checkoutForms.unavailable') })
+  }
+  return [{ value: 'none', label: t('products.checkoutForms.none') }, ...options]
+}
+const root = useTemplateRef<HTMLElement>('root')
+async function showInvalidLanguage(event: { errors: Array<{ name?: string }> }) {
+  const first = event.errors[0]?.name
+  const language = first?.match(/\.(?:label|wording)\.(en|nl)$/)?.[1]
+  if (language === 'en' || language === 'nl') {
+    selectedLanguage.value = language
+  }
+  await nextTick()
+  const invalid = root.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
+  invalid?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  invalid?.focus({ preventScroll: true })
+}
+onMounted(async () => {
+  await nextTick()
+  const el = root.value
+  if (el) {
+    el.scrollIntoView({ block: el.offsetHeight < window.innerHeight - 120 ? 'center' : 'start', behavior: 'smooth' })
+    el.querySelector('input')?.focus({ preventScroll: true })
+  }
+})
+</script>
+
+<template>
+  <div ref="root" class="scroll-mt-20" @keydown.esc.stop="emit('cancel')">
+    <UCard>
+      <template #header>
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold">{{ t(editing ? 'products.checkoutForms.edit' : 'products.checkoutForms.new') }}</h2>
+          <UButton
+            icon="i-lucide-x"
+            variant="ghost"
+            color="neutral"
+            :aria-label="t('products.cancel')"
+            :disabled="busy"
+            @click="emit('cancel')"
+          />
+        </div>
+      </template>
+      <UForm
+        :schema="schema"
+        :state="state"
+        novalidate
+        class="space-y-4"
+        @submit="emit('save', $event.data)"
+        @error="showInvalidLanguage"
+      >
+        <UFormField name="name" :label="t('products.checkoutForms.name')" required>
+          <UInput v-model="state.name" class="w-full" />
+        </UFormField>
+        <UTabs
+          v-model="selectedLanguage"
+          :items="languageOptions"
+          variant="link"
+          :content="false"
+          :ui="{ list: 'justify-start', trigger: 'grow-0' }"
+        />
+        <UFormField name="questions" :label="t('products.checkoutForms.questions')">
+          <p class="mb-2 text-sm text-muted">{{ t('products.checkoutForms.requiredHelp') }}</p>
+          <div
+            v-for="(question, index) in state.questions"
+            :key="question.id"
+            class="mb-3 space-y-3 rounded-lg border border-default p-3"
+          >
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <UFormField :name="`questions.${index}.type`" :label="t('products.checkoutForms.type')">
+                <USelect :model-value="question.type" :items="types" @update:model-value="changeType(index, $event)" />
+              </UFormField>
+              <UFormField :name="`questions.${index}.required`">
+                <UCheckbox v-model="question.required" :label="t('products.checkoutForms.required')" />
+              </UFormField>
+              <div class="flex">
+                <UButton
+                  icon="i-lucide-arrow-up"
+                  color="neutral"
+                  variant="ghost"
+                  :disabled="index === 0"
+                  :aria-label="t('products.checkoutForms.moveUp')"
+                  @click="move(index, -1)"
+                />
+                <UButton
+                  icon="i-lucide-arrow-down"
+                  color="neutral"
+                  variant="ghost"
+                  :disabled="index === state.questions.length - 1"
+                  :aria-label="t('products.checkoutForms.moveDown')"
+                  @click="move(index, 1)"
+                />
+                <UButton
+                  icon="i-lucide-x"
+                  color="neutral"
+                  variant="ghost"
+                  :aria-label="t('products.checkoutForms.remove')"
+                  @click="state.questions.splice(index, 1)"
+                />
+              </div>
+            </div>
+            <UFormField
+              :key="selectedLanguage"
+              :name="`questions.${index}.label.${selectedLanguage}`"
+              :label="t('products.checkoutForms.questionLabel')"
+              required
+            >
+              <UInput v-model="question.label[selectedLanguage]" class="w-full" />
+            </UFormField>
+            <template v-if="question.type === 'choice'">
+              <UFormField :name="`questions.${index}.options`" :label="t('products.checkoutForms.options')">
+                <div v-for="(option, item) in question.options" :key="option.id" class="mb-2 flex items-end gap-2">
+                  <UFormField
+                    :key="selectedLanguage"
+                    :name="`questions.${index}.options.${item}.label.${selectedLanguage}`"
+                    :label="t('products.checkoutForms.optionLabel')"
+                    class="flex-1"
+                    required
+                  >
+                    <UInput v-model="option.label[selectedLanguage]" class="w-full" />
+                  </UFormField>
+                  <UButton
+                    icon="i-lucide-x"
+                    color="neutral"
+                    variant="ghost"
+                    :disabled="question.options.length <= 2"
+                    :aria-label="t('products.checkoutForms.remove')"
+                    @click="question.options.splice(item, 1)"
+                  />
+                </div>
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  :disabled="question.options.length >= 20"
+                  @click="question.options.push(blankOption())"
+                >
+                  {{ t('products.checkoutForms.addOption') }}
+                </UButton>
+              </UFormField>
+            </template>
+          </div>
+          <UButton
+            icon="i-lucide-plus"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :disabled="state.questions.length >= 20"
+            @click="addQuestion"
+          >
+            {{ t('products.checkoutForms.addQuestion') }}
+          </UButton>
+        </UFormField>
+        <UFormField v-if="marketing || state.marketing" name="marketing">
+          <UCheckbox
+            :model-value="!!state.marketing"
+            :label="t('products.checkoutForms.optIn')"
+            @update:model-value="toggleMarketing($event === true)"
+          />
+        </UFormField>
+        <UFormField
+          v-if="state.marketing"
+          :key="selectedLanguage"
+          :name="`marketing.wording.${selectedLanguage}`"
+          :label="t('products.checkoutForms.consentWording')"
+          required
+        >
+          <UTextarea v-model="state.marketing.wording[selectedLanguage]" class="w-full" />
+        </UFormField>
+        <div v-if="state.marketing" class="grid gap-3 sm:grid-cols-2">
+          <UFormField name="marketing.segmentId" :label="t('products.checkoutForms.segment')">
+            <USelect
+              :model-value="state.marketing.segmentId || 'none'"
+              :items="choices(marketing?.segments ?? [], state.marketing.segmentId)"
+              :disabled="!marketing"
+              class="w-full"
+              @update:model-value="state.marketing.segmentId = $event === 'none' ? null : $event"
+            />
+          </UFormField>
+          <UFormField name="marketing.workflowId" :label="t('products.checkoutForms.workflow')">
+            <USelect
+              :model-value="state.marketing.workflowId || 'none'"
+              :items="choices(marketing?.workflows ?? [], state.marketing.workflowId)"
+              :disabled="!marketing"
+              class="w-full"
+              @update:model-value="state.marketing.workflowId = $event === 'none' ? null : $event"
+            />
+          </UFormField>
+        </div>
+        <div class="flex justify-end gap-2">
+          <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
+            t('products.cancel')
+          }}</UButton>
+          <UButton type="submit" :loading="busy">{{ t('products.save') }}</UButton>
+        </div>
+      </UForm>
+    </UCard>
+  </div>
+</template>

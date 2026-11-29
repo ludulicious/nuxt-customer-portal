@@ -157,6 +157,84 @@ test(
         assert.equal(ended.prices[0]!.amount, 1000)
         assert.equal(ended.prices[0]!.offer, null)
       })
+      await t.test('checkout uses the active offer form and preserves the submitted question wording', async () => {
+        const forms = await import('../server/utils/checkout-forms')
+        const questionId = randomUUID()
+        const question = {
+          id: questionId,
+          type: 'short',
+          required: true,
+          label: { en: 'Original question', nl: 'Oorspronkelijke vraag' }
+        }
+        const regular = await forms.saveCheckoutForm('store', {
+          name: 'Regular form',
+          questions: [question],
+          marketing: null
+        })
+        const promotion = await forms.saveCheckoutForm('store', {
+          name: 'Offer form',
+          questions: [question],
+          marketing: null
+        })
+        await assert.rejects(forms.setProductCheckoutForm('other', product.id, { checkoutFormId: regular.id }), {
+          statusCode: 404
+        })
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: regular.id })
+        offer = await offers.saveOffer(
+          'store',
+          product.id,
+          { ...input, checkoutForm: { mode: 'replace', formId: promotion.id } },
+          offer.id
+        )
+        await assert.rejects(forms.setCheckoutFormArchived('store', promotion.id, true), { statusCode: 409 })
+        const current = await catalog.getProduct('store', product.id)
+        const localized = await forms.resolveCheckoutForm('store', current, 'nl', offer.id)
+        assert.equal(localized?.form.id, promotion.id)
+        assert.equal((await forms.resolveCheckoutForm('store', current, 'nl'))?.form.id, regular.id)
+        const purchaseInput = { ...purchase(offer.prices[0]!.id), locale: 'nl' }
+        const submitted = {
+          ...purchaseInput,
+          checkoutForm: { revision: localized!.publicForm.revision, optIn: false, answers: {} }
+        }
+        await assert.rejects(createCheckout(event(), submitted), { statusCode: 400 })
+        await assert.rejects(
+          createCheckout(event(), { ...purchaseInput, checkoutForm: { ...submitted.checkoutForm, revision: 'old' } }),
+          { statusCode: 409 }
+        )
+        const valid = {
+          ...submitted,
+          checkoutForm: { ...submitted.checkoutForm, answers: { [questionId]: 'Antwoord' } }
+        }
+        const response = await createCheckout(event(), valid)
+        await forms.saveCheckoutForm(
+          'store',
+          {
+            name: 'Offer form',
+            questions: [{ ...question, label: { en: 'Changed question', nl: 'Gewijzigde vraag' } }],
+            marketing: null
+          },
+          promotion.id
+        )
+        assert.equal((await createCheckout(event(), valid)).url, response.url)
+        const [saved] = (
+          await db.query("SELECT snapshot->'checkoutForm' AS form FROM products.orders WHERE request_id=$1", [
+            valid.requestId
+          ])
+        ).rows
+        assert.deepEqual(saved.form.answers, [{ questionId, label: 'Oorspronkelijke vraag', value: 'Antwoord' }])
+        offer = await offers.saveOffer('store', product.id, { ...input, checkoutForm: { mode: 'none' } }, offer.id)
+        assert.equal(
+          await forms.resolveCheckoutForm('store', await catalog.getProduct('store', product.id), 'en', offer.id),
+          undefined
+        )
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: null })
+        await forms.setCheckoutFormArchived('store', promotion.id, true)
+        await db.query(
+          'DELETE FROM products.order_line WHERE order_id=(SELECT id FROM products.orders WHERE request_id=$1)',
+          [valid.requestId]
+        )
+        await db.query('DELETE FROM products.orders WHERE request_id=$1', [valid.requestId])
+      })
       await t.test('regular and store currency changes cannot invalidate outstanding offers', async () => {
         await assert.rejects(catalog.saveProductPricing('store', product.id, { isFree: false, prices: input.prices }), {
           statusCode: 409
@@ -376,6 +454,50 @@ test(
           true
         )
         await db.query("UPDATE products.store SET mode='sandbox'")
+      })
+      await t.test('an exhausted free offer falls back to the product’s default checkout form', async () => {
+        const forms = await import('../server/utils/checkout-forms')
+        const question = { id: randomUUID(), type: 'short', required: true, label: { en: 'Question', nl: 'Vraag' } }
+        const regular = await forms.saveCheckoutForm('store', {
+          name: 'Default after cap',
+          questions: [question],
+          marketing: null
+        })
+        const promo = await forms.saveCheckoutForm('store', {
+          name: 'Capped offer form',
+          questions: [question],
+          marketing: null
+        })
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: regular.id })
+        const limited = await freshOffer(1, true)
+        const assigned = await offers.saveOffer(
+          'store',
+          product.id,
+          { ...input, maxPurchases: 1, isFree: true, prices: [], checkoutForm: { mode: 'replace', formId: promo.id } },
+          limited.id
+        )
+        const priceId = assigned.prices[0]!.id
+        const before = await catalog.getProduct('store', product.id)
+        const resolved = await forms.resolveCheckoutForm('store', before, 'en', assigned.id)
+        const body = {
+          ...purchase(priceId),
+          checkoutForm: { revision: resolved!.publicForm.revision, optIn: false, answers: {} }
+        }
+        await assert.rejects(createCheckout(event(), body), { statusCode: 400 })
+        assert.equal((await usage(assigned.id)).remainingPurchases, 1)
+        await createCheckout(event(), {
+          ...body,
+          checkoutForm: { ...body.checkoutForm, answers: { [question.id]: 'Answer' } }
+        })
+        assert.equal((await usage(assigned.id)).remainingPurchases, 0)
+        const exhausted = await catalog.getProduct('store', product.id)
+        const catalogQuote = await catalog.publicProduct(exhausted, 'en', 'EUR')
+        assert.equal(catalogQuote.prices[0]!.offer, null)
+        assert.equal(
+          (await forms.resolveCheckoutForm('store', exhausted, 'en', catalogQuote.prices[0]!.offer?.id))?.form.id,
+          regular.id
+        )
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: null })
       })
       await t.test('invoice orders consume their place atomically at acceptance', async () => {
         await db.query('UPDATE products.store SET invoice_payment=true')
