@@ -1,0 +1,268 @@
+import { randomUUID } from 'node:crypto'
+import { createError } from 'h3'
+import { z } from 'zod'
+import type { PoolClient } from 'pg'
+import {
+  checkoutAnswerSchema,
+  checkoutFormId,
+  checkoutFormListSchema,
+  checkoutFormSchema,
+  checkoutFormSchemaFor,
+  defaultCheckoutFormSchema,
+  type CheckoutForm,
+  type CheckoutFormInput,
+  type CheckoutFormOption,
+  type CheckoutFormSnapshot,
+  type CheckoutFormSubmission,
+  type CheckoutMarketingOptions,
+  type PublicCheckoutForm
+} from '../../shared/checkout-forms'
+import type { Locale, Page, Product } from '../../shared/types'
+import { rows, transaction } from './database'
+import { parseInput } from './validation'
+
+interface CheckoutMarketing {
+  options(storeId: string): Promise<CheckoutMarketingOptions | null>
+  ready(storeId: string): Promise<boolean>
+}
+
+let marketing: CheckoutMarketing | undefined
+export function registerCheckoutMarketing(integration: CheckoutMarketing) {
+  marketing = integration
+}
+export const checkoutMarketingOptions = async (storeId: string) => (await marketing?.options(storeId)) ?? null
+export const checkoutMarketingReady = async (storeId: string) =>
+  (await marketing?.ready(storeId).catch(() => false)) ?? false
+
+type FormRow = Pick<CheckoutForm, 'id' | 'revision' | 'archived' | 'name'> & {
+  definition: Omit<CheckoutFormInput, 'name'>
+}
+const toForm = ({ definition, ...row }: FormRow): CheckoutForm => ({ ...row, ...definition })
+
+export async function listCheckoutForms(storeId: string, input: unknown): Promise<Page<CheckoutForm>> {
+  const q = parseInput(checkoutFormListSchema, input)
+  const where = 'store_id=$1 AND name ILIKE $2 AND ($3::boolean IS NULL OR archived=$3)'
+  const args = [storeId, `%${q.search}%`, q.status === 'all' ? null : q.status === 'archived']
+  const [count] = await rows<{ count: number }>(
+    `SELECT count(*)::int AS count FROM products.checkout_form WHERE ${where}`,
+    args
+  )
+  const found = await rows<FormRow>(
+    `SELECT id,name,definition,revision,archived FROM products.checkout_form WHERE ${where}
+     ORDER BY ${q.sortBy === 'name' ? 'lower(name)' : 'updated_at'} ${q.sortDir === 'asc' ? 'ASC' : 'DESC'},id LIMIT 20 OFFSET $4`,
+    [...args, (q.page - 1) * 20]
+  )
+  const total = count?.count ?? 0
+  return {
+    items: found.map(toForm),
+    pagination: { page: q.page, pageSize: 20, totalItems: total, totalPages: Math.ceil(total / 20) }
+  }
+}
+
+export const checkoutFormOptions = (storeId: string) =>
+  rows<CheckoutFormOption>(
+    'SELECT id,name FROM products.checkout_form WHERE store_id=$1 AND NOT archived ORDER BY lower(name),id',
+    [storeId]
+  )
+
+export async function getCheckoutForm(storeId: string, id: string, tx?: PoolClient, lock?: 'share' | 'update') {
+  const [row] = await rows<FormRow>(
+    `SELECT id,name,definition,revision,archived FROM products.checkout_form WHERE store_id=$1 AND id=$2${lock === 'share' ? ' FOR SHARE' : lock === 'update' ? ' FOR UPDATE' : ''}`,
+    [storeId, id],
+    tx
+  )
+  if (!row) {
+    throw createError({ statusCode: 404, message: 'Checkout form not found' })
+  }
+  return toForm(row)
+}
+
+export async function requireActiveCheckoutForm(storeId: string, id: string, tx: PoolClient) {
+  const form = await getCheckoutForm(storeId, id, tx, 'share')
+  if (form.archived) {
+    throw createError({ statusCode: 409, message: 'Choose an active checkout form' })
+  }
+  return form
+}
+
+export async function checkoutFormLanguages(storeId: string, tx?: PoolClient) {
+  const [settings] = await rows<{ languages: Locale[]; defaultLocale: Locale }>(
+    'SELECT languages,default_locale AS "defaultLocale" FROM products.store WHERE organization_id=$1',
+    [storeId],
+    tx
+  )
+  return settings ?? { languages: ['en', 'nl'] as Locale[], defaultLocale: 'en' as const }
+}
+
+export async function saveCheckoutForm(storeId: string, input: unknown, id?: string) {
+  const parsed = parseInput(checkoutFormSchema, input)
+  const formId = id ?? randomUUID()
+  const options = parsed.marketing ? await checkoutMarketingOptions(storeId) : null
+  try {
+    return await transaction(async (tx) => {
+      const { languages } = await checkoutFormLanguages(storeId, tx)
+      const { name, ...definition } = parseInput(checkoutFormSchemaFor(languages), parsed)
+      const current = id ? await getCheckoutForm(storeId, id, tx, 'update') : undefined
+      if (definition.marketing) {
+        const { segmentId, workflowId } = definition.marketing
+        if (segmentId !== current?.marketing?.segmentId || workflowId !== current?.marketing?.workflowId) {
+          if (
+            !options ||
+            (segmentId && !options.segments.some((item) => item.id === segmentId)) ||
+            (workflowId && !options.workflows.some((item) => item.id === workflowId))
+          ) {
+            throw createError({ statusCode: 409, message: 'Choose an available marketing segment or workflow' })
+          }
+        }
+      }
+      const [saved] = await rows<FormRow>(
+        `INSERT INTO products.checkout_form(id,store_id,name,definition) VALUES($1,$2,$3,$4)
+         ON CONFLICT(id) DO UPDATE SET name=$3,definition=$4,revision=products.checkout_form.revision+1,updated_at=now()
+         RETURNING id,name,definition,revision,archived`,
+        [formId, storeId, name, definition],
+        tx
+      )
+      return toForm(saved!)
+    })
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') {
+      throw createError({
+        statusCode: 409,
+        message: 'A checkout form with this name already exists',
+        data: { field: 'name' }
+      })
+    }
+    throw error
+  }
+}
+
+export async function setCheckoutFormArchived(storeId: string, id: string, archived: boolean) {
+  await transaction(async (tx) => {
+    await getCheckoutForm(storeId, id, tx, 'update')
+    if (archived) {
+      const [usage] = await rows<{ assigned: boolean }>(
+        `SELECT EXISTS(SELECT 1 FROM products.product WHERE store_id=$1 AND checkout_form_id=$2)
+          OR EXISTS(SELECT 1 FROM products.offer o JOIN products.product p ON p.id=o.product_id
+                    WHERE p.store_id=$1 AND o.checkout_form_id=$2 AND o.enabled AND NOT o.archived AND o.ends_at>now()) AS assigned`,
+        [storeId, id],
+        tx
+      )
+      if (usage?.assigned) {
+        throw createError({ statusCode: 409, message: 'Remove active checkout form assignments before archiving' })
+      }
+    }
+    await tx.query('UPDATE products.checkout_form SET archived=$3,updated_at=now() WHERE store_id=$1 AND id=$2', [
+      storeId,
+      id,
+      archived
+    ])
+  })
+  return getCheckoutForm(storeId, id)
+}
+
+export async function setProductCheckoutForm(storeId: string, productId: string, input: unknown) {
+  const { checkoutFormId } = parseInput(defaultCheckoutFormSchema, input)
+  return transaction(async (tx) => {
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`product:${productId}`])
+    if (checkoutFormId) {
+      await requireActiveCheckoutForm(storeId, checkoutFormId, tx)
+    }
+    const result = await tx.query(
+      'UPDATE products.product SET checkout_form_id=$3,updated_at=now() WHERE store_id=$1 AND id=$2',
+      [storeId, productId, checkoutFormId]
+    )
+    if (!result.rowCount) {
+      throw createError({ statusCode: 404, message: 'Product not found' })
+    }
+    return { checkoutFormId }
+  })
+}
+
+export async function resolveCheckoutForm(
+  storeId: string,
+  product: Product,
+  locale: Locale,
+  offerId?: string,
+  tx?: PoolClient,
+  marketingReady?: boolean
+) {
+  const offer = product.offers?.find((item) => item.id === offerId)
+  const id = checkoutFormId(product.checkoutFormId, offer?.checkoutForm)
+  if (!id) {
+    return
+  }
+  const form = await getCheckoutForm(storeId, id, tx, tx ? 'share' : undefined)
+  if (form.archived) {
+    return
+  }
+  const copy = (value: Record<Locale, string>) => value[locale] || value[locale === 'en' ? 'nl' : 'en']
+  const optInWording =
+    form.marketing && (marketingReady ?? (await checkoutMarketingReady(storeId)))
+      ? copy(form.marketing.wording)
+      : undefined
+  const publicForm: PublicCheckoutForm = {
+    revision: `${form.id}:${form.revision}:${locale}:${optInWording ? 1 : 0}`,
+    questions: form.questions.map((question) => ({
+      id: question.id,
+      type: question.type,
+      label: copy(question.label),
+      required: question.required,
+      options:
+        question.type === 'choice'
+          ? question.options.map((item) => ({ id: item.id, label: copy(item.label) }))
+          : undefined
+    })),
+    optInWording
+  }
+  return { form, publicForm }
+}
+
+export function captureCheckoutForm(
+  resolved: Awaited<ReturnType<typeof resolveCheckoutForm>>,
+  submission: CheckoutFormSubmission | undefined,
+  at = new Date()
+): CheckoutFormSnapshot | undefined {
+  if (!resolved && !submission) {
+    return
+  }
+  if (
+    !resolved ||
+    !submission ||
+    resolved.publicForm.revision !== submission.revision ||
+    (submission.optIn && !resolved.publicForm.optInWording)
+  ) {
+    throw createError({
+      statusCode: 409,
+      message: 'Checkout form has changed',
+      data: { code: 'CHECKOUT_FORM_CHANGED' }
+    })
+  }
+  const { form, publicForm } = resolved
+  const { answers } = parseInput(z.object({ answers: checkoutAnswerSchema(publicForm) }), submission)
+  return {
+    formId: form.id,
+    revision: publicForm.revision,
+    name: form.name,
+    answers: publicForm.questions.flatMap((question) => {
+      const answer = answers[question.id]
+      return answer
+        ? [
+            {
+              questionId: question.id,
+              label: question.label,
+              value: question.options?.find((option) => option.id === answer)?.label ?? answer
+            }
+          ]
+        : []
+    }),
+    consent:
+      submission.optIn && form.marketing && publicForm.optInWording
+        ? {
+            wording: publicForm.optInWording,
+            at: at.toISOString(),
+            segmentId: form.marketing.segmentId,
+            workflowId: form.marketing.workflowId
+          }
+        : undefined
+  }
+}

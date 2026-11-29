@@ -1,3 +1,9 @@
+import type {
+  CheckoutForm,
+  CheckoutFormInput,
+  CheckoutFormOption,
+  CheckoutMarketingOptions
+} from '../../shared/checkout-forms'
 import type { ProductMediaSelection } from '../../shared/product-media'
 import type { PublicOrderDetails } from '../../shared/public-order'
 import type { AdminOrderDetails } from '../../shared/admin-order'
@@ -7,6 +13,7 @@ import type { OfferInput, OfferArchiveInput } from '../../shared/offers'
 import type {
   ProductOffer,
   Product,
+  Locale,
   Page,
   Asset,
   CatalogProduct,
@@ -56,6 +63,39 @@ export const useProducts = () => ({
   previewImageUrl: (id: string, assetId: string, purpose?: ImagePurpose) =>
     `/api/products/admin/products/${encodeURIComponent(id)}/images/${encodeURIComponent(assetId)}${purpose ? '?purpose=' + purpose : ''}`,
 
+  checkoutForms: (query: Record<string, unknown>, signal?: AbortSignal) =>
+    $fetch<Page<CheckoutForm>, string>('/api/products/admin/checkout-forms', { query, signal }),
+  checkoutFormOptions: () =>
+    $fetch<
+      {
+        forms: CheckoutFormOption[]
+        marketing: CheckoutMarketingOptions | null
+        languages: Locale[]
+        defaultLocale: Locale
+      },
+      string
+    >('/api/products/admin/checkout-forms/options'),
+  saveCheckoutForm: (body: CheckoutFormInput, id?: string) =>
+    $fetch<CheckoutForm, string>(
+      id ? `/api/products/admin/checkout-forms/${id}` : '/api/products/admin/checkout-forms',
+      {
+        method: id ? 'PUT' : 'POST',
+        body
+      }
+    ),
+  archiveCheckoutForm: (id: string, archived: boolean) =>
+    $fetch<CheckoutForm, string>(`/api/products/admin/checkout-forms/${id}/archive`, {
+      method: 'PUT',
+      body: { archived }
+    }),
+  setProductCheckoutForm: (id: string, checkoutFormId: string | null) =>
+    $fetch<{ checkoutFormId: string | null }, string>(
+      `/api/products/admin/products/${encodeURIComponent(id)}/checkout-form`,
+      {
+        method: 'PUT',
+        body: { checkoutFormId }
+      }
+    ),
   categories: () => $fetch<ProductCategory[], string>('/api/products/admin/categories'),
   categoryPage: (query: Record<string, unknown>, signal?: AbortSignal) =>
     $fetch<Page<ProductCategory>, string>('/api/products/admin/categories/list', { query, signal }),

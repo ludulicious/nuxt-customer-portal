@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { CatalogPrice, Product, ProductOffer } from './types'
+import { offerCheckoutFormSchema } from './checkout-forms'
 import { priceSchema } from './validation'
 
 export const offerSchema = z
@@ -8,6 +9,7 @@ export const offerSchema = z
     endsAt: z.iso.datetime({ offset: true }),
     isFree: z.boolean(),
     maxPurchases: z.number().int().positive().max(2147483647).nullable().optional().default(null),
+    checkoutForm: offerCheckoutFormSchema.optional(),
     prices: z.array(priceSchema.extend({ amount: z.number().int().nonnegative().max(100000000) })).max(30)
   })
   .superRefine((value, ctx) => {

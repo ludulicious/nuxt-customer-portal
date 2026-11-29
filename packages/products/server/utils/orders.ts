@@ -13,12 +13,13 @@ import { sendPortalEmail } from '@nuxt-customer-portal/core/server/utils/portal-
 import { sendEmail } from '@nuxt-customer-portal/core/server/utils/email'
 import { getPersonalAccountInvitationEmailContent } from '@nuxt-customer-portal/core/server/utils/email-texts'
 import { emailRecipientName } from '@nuxt-customer-portal/core/shared/email-recipient'
-import type { Order, OrderLine, Price } from '../../shared/types'
+import type { Order, OrderLine } from '../../shared/types'
 import { checkoutSchema, hasRequiredPrices } from '../../shared/validation'
 import { effectivePricing } from '../../shared/offers'
 import { resolveCheckoutReturnUrl } from '../../shared/checkout-query'
 import { purchaseConfirmationEmail } from '../../shared/emails'
 import { checkoutReturnPath } from './checkout-return'
+import { captureCheckoutForm, checkoutMarketingReady, resolveCheckoutForm } from './checkout-forms'
 import { rows, transaction } from './database'
 import { getStore, hash, baseUrl, type Store } from './access'
 import { getProduct, selectCopy } from './catalog'
@@ -142,6 +143,7 @@ export async function createCheckout(event: H3Event, body: unknown) {
   if (planningIntegration && (requestedProduct.planning?.enabled || input.holdToken)) {
     await planningIntegration.prepareCheckout(event, input)
   }
+  const marketingReady = input.checkoutForm ? await checkoutMarketingReady(store.organization_id) : false
   const fingerprint = hash(JSON.stringify({ ...input, buyerId }))
   const order = await transaction(async (tx) => {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`checkout:${input.requestId}`])
@@ -171,7 +173,7 @@ export async function createCheckout(event: H3Event, body: unknown) {
     if (!hasRequiredPrices(regularProduct, currentStore!.currencies)) {
       throw createError({ statusCode: 409, message: 'Product pricing is incomplete' })
     }
-    const price: Price | undefined = product.prices.find((p) => p.id === input.priceId)
+    const price = product.prices.find((p) => p.id === input.priceId)
     if (!price || (!product.isFree && !currentStore!.currencies.includes(price.currency))) {
       throw createError({ statusCode: 409, message: 'Price has changed; refresh the product' })
     }
@@ -219,6 +221,25 @@ export async function createCheckout(event: H3Event, body: unknown) {
         throw createError({ statusCode: 409, message: 'Choose an appointment before checkout' })
       }
       await planningIntegration.bind(event, tx, created!, input.holdToken)
+    }
+    if (!created!.snapshot.planningChangeAppointmentId) {
+      const locale = currentStore!.languages.includes(input.locale) ? input.locale : currentStore!.default_locale
+      const form = await resolveCheckoutForm(
+        store.organization_id,
+        regularProduct,
+        locale,
+        price.offer?.id,
+        tx,
+        marketingReady
+      )
+      const response = captureCheckoutForm(form, input.checkoutForm)
+      if (response) {
+        created!.snapshot.checkoutForm = response
+        await tx.query("UPDATE products.orders SET snapshot=jsonb_set(snapshot,'{checkoutForm}',$2) WHERE id=$1", [
+          id,
+          JSON.stringify(response)
+        ])
+      }
     }
     if (created!.snapshot.planningChangeAppointmentId) {
       delete created!.snapshot.offerCheckoutExpiresAt

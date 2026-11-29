@@ -13,6 +13,12 @@ const offerForm = useTemplateRef('offerForm')
 const selectedId = ref<string>()
 const busy = ref(false)
 const error = ref('')
+const { data: formOptions } = await useAsyncData('product-checkout-form-options', api.checkoutFormOptions)
+const formChoices = computed(() => [
+  { value: 'inherit', label: t('products.checkoutForms.inherit') },
+  { value: 'none', label: t('products.checkoutForms.none') },
+  ...(formOptions.value?.forms ?? []).map((form) => ({ value: form.id, label: form.name }))
+])
 const showArchived = ref(false)
 const hasArchivedOffers = computed(() => (props.product.offers || []).some((offer) => offer.archived))
 const visibleOffers = computed(() =>
@@ -38,6 +44,7 @@ const state = reactive({
   endsAt: '',
   isFree: false,
   maxPurchases: '' as number | '',
+  form: 'inherit',
   amounts: {} as Record<string, number>
 })
 const schema = computed(() =>
@@ -59,6 +66,7 @@ const schema = computed(() =>
           error: t('products.offers.invalidMaximum')
         }
       ),
+      form: z.string(),
       amounts: z.record(z.string(), z.number())
     })
     .superRefine((value, ctx) => {
@@ -96,6 +104,8 @@ function open(offer?: ProductOffer) {
   state.endsAt = offer ? localInput(offer.endsAt) : ''
   state.isFree = offer?.isFree ?? false
   state.maxPurchases = offer?.maxPurchases ?? ''
+  state.form =
+    offer?.checkoutForm?.mode === 'replace' ? offer.checkoutForm.formId : (offer?.checkoutForm?.mode ?? 'inherit')
   state.amounts = Object.fromEntries(
     props.currencies.map((currency) => [
       currency,
@@ -138,6 +148,10 @@ async function save() {
         endsAt: localOfferTimestamp(state.endsAt)!,
         isFree: state.isFree,
         maxPurchases: state.maxPurchases === '' ? null : state.maxPurchases,
+        checkoutForm:
+          state.form === 'inherit' || state.form === 'none'
+            ? { mode: state.form }
+            : { mode: 'replace', formId: state.form },
         prices: state.isFree
           ? []
           : props.currencies.map((currency) => ({
@@ -238,6 +252,9 @@ async function archive(offer: ProductOffer) {
       </UFormField>
       <UFormField name="isFree" :label="t('products.offers.free')">
         <USwitch v-model="state.isFree" :disabled="busy" />
+      </UFormField>
+      <UFormField name="form" :label="t('products.checkoutForms.title')">
+        <USelect v-model="state.form" :items="formChoices" class="w-full" />
       </UFormField>
       <template v-if="!state.isFree">
         <UFormField

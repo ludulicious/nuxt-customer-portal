@@ -9,6 +9,11 @@
 - Show purchase, reservation, and remaining counts to administrators. Counting starts when a limit is first enabled; changing or removing the limit does not reset history.
 - Apply Products migration `0028_offer_purchase_limits.sql` before deploying. Keep the existing `products:reconcile` task running every minute to close abandoned checkouts safely; uncertain or processing payments retain their places until reconciled.
 
+### Checkout forms
+
+- Add reusable bilingual checkout forms with product defaults, scheduled offer overrides, and private answers in Store order administration.
+- Apply the Products checkout forms migration before deploying the editor.
+
 ## 0.13.4 - 2026-12-09
 
 ### Client timesheet approvals layout and unified review flow

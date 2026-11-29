@@ -1,6 +1,7 @@
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { getStore, publicLimit } from '@nuxt-customer-portal/products/server/utils/access'
 import { getProduct, publicProduct } from '@nuxt-customer-portal/products/server/utils/catalog'
+import { resolveCheckoutForm } from '../../../utils/checkout-forms'
 import { listSchema } from '@nuxt-customer-portal/products/shared/validation'
 
 export default defineEventHandler(async (event) => {
@@ -17,5 +18,12 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'X-Robots-Tag', 'noindex, nofollow')
     setHeader(event, 'Cache-Control', 'private, no-store')
   }
-  return publicProduct(product, q.locale, q.currency, at)
+  const catalog = await publicProduct(product, q.locale, q.currency, at)
+  const checkout = await resolveCheckoutForm(
+    store.organization_id,
+    product,
+    catalog.locale,
+    catalog.prices[0]?.offer?.id
+  )
+  return { ...catalog, checkoutForm: checkout?.publicForm }
 })
