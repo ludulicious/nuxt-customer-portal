@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { marketingEmailExamples } from '../shared/email-placeholders'
+import { broadcastSchema, marketingEmailSchema, workflowSchema } from '../shared/validation'
+import { renderMarketingEmail, selectEmail } from '../server/utils/email-content'
+
+const emailId = '049c8178-cf54-4596-9665-3e89f86c951e'
+const copy = {
+  en: {
+    subject: 'Hello {{contact_name}}',
+    body: '**Welcome** {{#if contact_name}}{{contact_name}}{{else}}friend{{/if}}.'
+  },
+  nl: { subject: 'Welkom', body: 'Fijn dat je er bent.' }
+}
+
+test('saved email texts validate placeholder and conditional syntax in each language', () => {
+  assert.equal(marketingEmailSchema.safeParse({ name: 'Welcome', copy }).success, true)
+  for (const body of ['{{not_a_placeholder}}', '{{#if contact_name}}unfinished']) {
+    const result = marketingEmailSchema.safeParse({ name: 'Welcome', copy: { ...copy, nl: { ...copy.nl, body } } })
+    assert.deepEqual(result.error?.issues[0]?.path, ['copy', 'nl', 'body'])
+  }
+  assert.equal(
+    marketingEmailSchema.safeParse({ name: 'Welcome', copy: { ...copy, nl: { subject: '', body: '' } } }).success,
+    true
+  )
+})
+
+test('workflow and one-off inputs reference a saved email instead of embedded copy', () => {
+  const step = { waitMinutes: 30, action: { type: 'email', emailId } }
+  assert.equal(workflowSchema.safeParse({ name: 'Welcome', steps: [step] }).success, true)
+  assert.equal(
+    workflowSchema.safeParse({ name: 'Welcome', steps: [{ ...step, action: { type: 'other', emailId } }] }).success,
+    false
+  )
+  assert.equal(broadcastSchema.safeParse({ name: 'Welcome', segmentId: emailId, copy }).success, false)
+})
+
+test('template delivery keeps language fallback, substitutes values as data, and sanitizes Markdown', () => {
+  assert.equal(selectEmail(copy, 'nl', 'en'), copy.nl)
+  assert.equal(selectEmail({ ...copy, nl: { subject: '', body: '' } }, 'nl', 'nl'), copy.en)
+  const result = renderMarketingEmail({ ...copy.en, body: copy.en.body + ' <script>ignored()</script>' }, 'markdown', {
+    ...marketingEmailExamples,
+    contact_name: '<b>Buyer</b> {{sender_name}}'
+  })
+  assert.equal(result.subject, 'Hello <b>Buyer</b> {{sender_name}}')
+  assert.match(result.html ?? '', /<strong>Welcome<\/strong> &lt;b&gt;Buyer&lt;\/b&gt; {{sender_name}}/)
+  assert.doesNotMatch(result.html ?? '', /script|ignored/)
+  assert.match(
+    renderMarketingEmail(copy.en, 'markdown', { ...marketingEmailExamples, contact_name: '' }).body,
+    /friend/
+  )
+  assert.deepEqual(renderMarketingEmail(copy.en, undefined), copy.en)
+})

@@ -48,4 +48,27 @@ export interface MarketingPage<T> {
   total: number
   page: number
 }
-export type WorkflowStep = { waitMinutes: number; copy: EmailCopy }
+export type EmailSnapshot = EmailCopy & { format?: 'markdown' }
+export interface MarketingEmail {
+  id: string
+  name: string
+  revision: number
+  copy: EmailSnapshot
+}
+export type MarketingEmailOption = Pick<MarketingEmail, 'id' | 'name'>
+export interface MarketingEmailSettings {
+  languages: Locale[]
+  defaultLocale: Locale
+}
+export interface MarketingEmailPreview {
+  subject: string
+  body: string
+  html?: string
+}
+export interface BroadcastPreview {
+  count: number
+  emailRevision: number
+  messages: Partial<Record<Locale, MarketingEmailPreview>>
+}
+export type WorkflowStep = WorkflowInput['steps'][number]
+export type StoredWorkflowStep = { waitMinutes: number; copy: EmailSnapshot; action?: WorkflowStep['action'] }

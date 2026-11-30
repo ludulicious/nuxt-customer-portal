@@ -1,14 +1,25 @@
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
-import type { PoolClient } from 'pg'
+import type { PoolClient, QueryResultRow } from 'pg'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
-import type { Broadcast, Contact, Delivery, MarketingPage, Segment, Workflow } from '../../shared/types'
-import type { BroadcastInput, WorkflowInput } from '../../shared/validation'
+import type {
+  Broadcast,
+  BroadcastPreview,
+  Contact,
+  Delivery,
+  MarketingEmail,
+  MarketingEmailOption,
+  MarketingPage,
+  Segment,
+  Workflow
+} from '../../shared/types'
+import type { BroadcastInput, MarketingEmailInput, SendBroadcastInput, WorkflowInput } from '../../shared/validation'
+import { renderMarketingEmail } from './email-content'
 
 type Query = { search: string; page: number }
 type Choice = { id: string; name: string }
 
-export async function paginated<T extends Contact | Segment | Workflow | Broadcast | Delivery>(
+export async function paginated<T extends QueryResultRow>(
   select: string,
   from: string,
   where: string,
@@ -51,12 +62,28 @@ export const listSegments = (storeId: string, query: Query) =>
   )
 export const listWorkflows = (storeId: string, query: Query) =>
   paginated<Workflow>(
-    'w.id,w.name,w.revision,w.paused,v.steps,(SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) AS enrolled',
+    `w.id,w.name,w.revision,w.paused,
+      (SELECT jsonb_agg(step - 'copy' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
+      (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) AS enrolled`,
     'marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision',
     'w.store_id=$1 AND w.name ILIKE $2',
     'lower(w.name),w.id',
     storeId,
     query
+  )
+export const listMarketingEmails = (storeId: string, query: Query) =>
+  paginated<MarketingEmail>(
+    'id,name,revision,copy',
+    'marketing.email_definition',
+    'store_id=$1 AND name ILIKE $2',
+    'lower(name),id',
+    storeId,
+    query
+  )
+export const listMarketingEmailOptions = (storeId: string) =>
+  rows<MarketingEmailOption>(
+    'SELECT id,name FROM marketing.email_definition WHERE store_id=$1 ORDER BY lower(name),id',
+    [storeId]
   )
 export const listBroadcasts = (storeId: string, query: Query) =>
   paginated<Broadcast>(
@@ -93,6 +120,27 @@ function uniqueName(error: unknown): never {
   throw error
 }
 
+export async function saveMarketingEmail(storeId: string, input: MarketingEmailInput, id?: string) {
+  const copy = { ...input.copy, format: 'markdown' }
+  try {
+    const [saved] = id
+      ? await rows<MarketingEmail>(
+          'UPDATE marketing.email_definition SET name=$3,copy=$4,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING id,name,revision,copy',
+          [storeId, id, input.name, copy]
+        )
+      : await rows<MarketingEmail>(
+          'INSERT INTO marketing.email_definition(id,store_id,name,copy) VALUES($1,$2,$3,$4) RETURNING id,name,revision,copy',
+          [randomUUID(), storeId, input.name, copy]
+        )
+    if (!saved) {
+      throw notFound()
+    }
+    return saved
+  } catch (error) {
+    uniqueName(error)
+  }
+}
+
 export async function saveSegment(storeId: string, name: string, id?: string) {
   try {
     const [saved] = id
@@ -118,6 +166,19 @@ export async function saveSegment(storeId: string, name: string, id?: string) {
 export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: string) {
   try {
     return await transaction(async (tx) => {
+      const definitions = await rows<Pick<MarketingEmail, 'id' | 'copy'>>(
+        'SELECT id,copy FROM marketing.email_definition WHERE store_id=$1 AND id=ANY($2::text[])',
+        [storeId, input.steps.map((step) => step.action.emailId)],
+        tx
+      )
+      const copies = new Map(definitions.map((email) => [email.id, email.copy]))
+      const steps = input.steps.map((step) => {
+        const copy = copies.get(step.action.emailId)
+        if (!copy) {
+          throw notFound()
+        }
+        return { ...step, copy }
+      })
       const [workflow] = id
         ? await rows<{ id: string; revision: number }>(
             'UPDATE marketing.workflow SET name=$3,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING id,revision',
@@ -135,7 +196,7 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
       await tx.query('INSERT INTO marketing.workflow_version(workflow_id,revision,steps) VALUES($1,$2,$3)', [
         workflow.id,
         workflow.revision,
-        JSON.stringify(input.steps)
+        JSON.stringify(steps)
       ])
       return workflow
     })
@@ -257,10 +318,33 @@ export async function marketingRecipients(storeId: string, segmentId: string, tx
   return segment.recipients
 }
 
-export async function queueBroadcast(
-  storeId: string,
-  input: BroadcastInput & { expectedCount: number; requestId: string }
-) {
+async function getBroadcastEmail(storeId: string, emailId: string, tx?: PoolClient) {
+  const [email] = await rows<MarketingEmail>(
+    'SELECT id,name,revision,copy FROM marketing.email_definition WHERE store_id=$1 AND id=$2',
+    [storeId, emailId],
+    tx
+  )
+  if (!email) {
+    throw notFound()
+  }
+  return email
+}
+
+export async function previewBroadcast(storeId: string, input: BroadcastInput): Promise<BroadcastPreview> {
+  const [email, recipients] = await Promise.all([
+    getBroadcastEmail(storeId, input.emailId),
+    marketingRecipients(storeId, input.segmentId)
+  ])
+  const messages: BroadcastPreview['messages'] = {}
+  for (const language of ['en', 'nl'] as const) {
+    if (email.copy[language].subject) {
+      messages[language] = renderMarketingEmail(email.copy[language], email.copy.format)
+    }
+  }
+  return { count: recipients.length, emailRevision: email.revision, messages }
+}
+
+export async function queueBroadcast(storeId: string, input: SendBroadcastInput) {
   return transaction(async (tx) => {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`marketing-broadcast:${input.requestId}`])
     const [previous] = await rows<{ id: string; recipients: number }>(
@@ -271,19 +355,23 @@ export async function queueBroadcast(
     if (previous) {
       return previous
     }
+    const email = await getBroadcastEmail(storeId, input.emailId, tx)
+    if (email.revision !== input.expectedEmailRevision) {
+      throw createError({ statusCode: 409, message: 'The email changed. Preview the send again.' })
+    }
     const recipients = await marketingRecipients(storeId, input.segmentId, tx)
     if (recipients.length !== input.expectedCount) {
       throw createError({ statusCode: 409, message: 'The audience changed. Preview the send again.' })
     }
     await tx.query(
       'INSERT INTO marketing.broadcast(id,store_id,segment_id,name,copy,recipient_count) VALUES($1,$2,$3,$4,$5,$6)',
-      [input.requestId, storeId, input.segmentId, input.name, input.copy, recipients.length]
+      [input.requestId, storeId, input.segmentId, input.name, email.copy, recipients.length]
     )
     await tx.query(
       `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,broadcast_id,copy)
        SELECT ids.id,$1,ids.contact,$2 || ':' || ids.contact,'broadcast',$2,$3
        FROM unnest($4::text[], $5::text[]) AS ids(id,contact)`,
-      [storeId, input.requestId, input.copy, recipients.map(() => randomUUID()), recipients]
+      [storeId, input.requestId, email.copy, recipients.map(() => randomUUID()), recipients]
     )
     return { id: input.requestId, recipients: recipients.length }
   })
