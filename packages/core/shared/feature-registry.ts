@@ -15,6 +15,7 @@ const configurablePortalFeatureIds = new Set([
   'invoice-timesheets',
   'products',
   'planning',
+  'marketing',
   'invoice-products'
 ])
 
