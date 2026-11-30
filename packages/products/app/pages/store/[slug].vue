@@ -9,7 +9,7 @@ import { checkoutAnswerSchema, type CheckoutAnswer } from '../../../shared/check
 import { billingSchema } from '../../../shared/validation'
 import { resolveCheckoutQuery, resolveCheckoutReturnUrl, resolveProductReturnUrl } from '../../../shared/checkout-query'
 import { formatMoney } from '../../../shared/money'
-import { defaultCheckoutAppearance } from '../../../shared/checkout-appearance'
+import { checkoutThemeStyle, defaultCheckoutAppearance } from '../../../shared/checkout-appearance'
 import type { CatalogProduct } from '../../../shared/types'
 
 interface CheckoutProfile {
@@ -300,20 +300,7 @@ const checkoutReturnUrl = computed(() =>
   resolveCheckoutReturnUrl(route.query.returnUrl, appearance.value.returnUrl, portalOrigin)
 )
 const productReturnUrl = computed(() => resolveProductReturnUrl(checkoutReturnUrl.value, portalOrigin))
-const themeStyle = computed(() => ({
-  '--checkout-paper': appearance.value.paperColor,
-  '--checkout-surface': appearance.value.surfaceColor,
-  '--checkout-ink': appearance.value.inkColor,
-  '--checkout-muted': appearance.value.mutedColor,
-  '--checkout-display': appearance.value.displayColor,
-  '--checkout-accent': appearance.value.accentColor,
-  '--checkout-action': appearance.value.actionColor,
-  '--checkout-focus': appearance.value.focusColor,
-  '--checkout-border': appearance.value.borderColor,
-  '--checkout-radius': `${appearance.value.radius}px`,
-  '--checkout-display-font': appearance.value.displayFontFamily,
-  '--checkout-body-font': appearance.value.bodyFontFamily
-}))
+const themeStyle = computed(() => checkoutThemeStyle(appearance.value))
 const selectedPrice = computed(() => {
   const price = product.value?.prices.find((price) => price.id === state.priceId)
   return price && hold.value ? { ...price, amount: hold.value.amount, currency: hold.value.currency } : price
@@ -437,7 +424,7 @@ async function refreshCheckoutForm() {
 </script>
 
 <template>
-  <main class="checkout-page" :style="themeStyle">
+  <main class="checkout-theme checkout-page" :style="themeStyle">
     <div class="checkout-shell">
       <header class="checkout-header">
         <button
@@ -752,3 +739,5 @@ async function refreshCheckoutForm() {
 </template>
 
 <style scoped src="../../assets/css/checkout.css"></style>
+
+<style scoped src="../../assets/css/checkout-form.css"></style>

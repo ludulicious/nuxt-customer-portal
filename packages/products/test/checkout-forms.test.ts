@@ -3,11 +3,13 @@ import test from 'node:test'
 import {
   checkoutAnswerSchema,
   checkoutFormId,
+  checkoutFormPreviewSchema,
   checkoutFormSchema,
   checkoutFormSchemaFor,
   checkoutFormSubmissionSchema,
   type PublicCheckoutForm
 } from '../shared/checkout-forms'
+import { renderCheckoutQuestions } from '../server/utils/checkout-forms'
 import { effectivePricing } from '../shared/offers'
 import type { Product } from '../shared/types'
 
@@ -87,6 +89,36 @@ test('checkout forms require translated text only for enabled store languages', 
   const bilingual = checkoutFormSchemaFor(['en', 'nl']).safeParse(draft)
   assert.equal(bilingual.success, false)
   assert.deepEqual(bilingual.error?.issues[0]?.path, ['questions', 0, 'label', 'nl'])
+})
+
+test('checkout preview renders safe Markdown and localized choices from an unsaved draft', () => {
+  const draft = checkoutFormPreviewSchema.parse({
+    locale: 'nl',
+    optInWording: null,
+    questions: [
+      {
+        id,
+        required: true,
+        type: 'multiple',
+        label: { en: '**Which topics?**', nl: '**Welke onderwerpen?** <script>ignored()</script>' },
+        options: [
+          { id: option, label: { en: 'Planning', nl: 'Plannen' } },
+          { id: '6cae74d6-745a-4df4-8275-9b7053a69f30', label: { en: 'Writing', nl: '' } }
+        ]
+      }
+    ]
+  })
+  const [dutch] = renderCheckoutQuestions(draft.questions, draft.locale)
+  assert.ok(dutch?.type === 'multiple')
+  assert.ok(dutch.required)
+  assert.match(dutch.labelHtml ?? '', /<strong>Welke onderwerpen\?<\/strong>/)
+  assert.doesNotMatch(dutch.labelHtml ?? '', /script|ignored/)
+  assert.deepEqual(
+    dutch.options.map(({ label }) => label),
+    ['Plannen', 'Writing']
+  )
+  const [english] = renderCheckoutQuestions(draft.questions, 'en')
+  assert.match(english?.labelHtml ?? '', /<strong>Which topics\?<\/strong>/)
 })
 
 test('required checkboxes must be checked and optional checkboxes retain a false response', () => {
