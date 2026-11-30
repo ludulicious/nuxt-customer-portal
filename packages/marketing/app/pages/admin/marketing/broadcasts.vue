@@ -1,27 +1,41 @@
 <script setup lang="ts">
+import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
 import { broadcastSchema, type BroadcastInput } from '../../../../shared/validation'
+import type { BroadcastPreview, Locale } from '../../../../shared/types'
 
 const { t, locale } = useI18n()
 const api = useMarketing()
 const { data, search, pending, error, query, refresh, setPage } = useMarketingCollection('broadcasts')
 const { data: options } = await useAsyncData('marketing:options', api.options)
+const { data: emails, error: emailError } = await useAsyncData('marketing:email-options', api.emailOptions)
 const { data: sender } = await useAsyncData('marketing:sender', api.settings)
 const state = reactive<BroadcastInput>({
   name: '',
   segmentId: '',
-  copy: { en: { subject: '', body: '' }, nl: { subject: '', body: '' } }
+  emailId: ''
 })
+const emailOptions = computed(() => (emails.value ?? []).map((email) => ({ value: email.id, label: email.name })))
+const schema = useProductFormSchema(broadcastSchema, (issue) =>
+  issue.path.at(-1) === 'emailId' ? t('marketing.chooseEmailRequired') : undefined
+)
 const editing = ref(false)
 const previewOpen = ref(false)
-const preview = ref<{ message: BroadcastInput; count: number; requestId: string }>()
+const preview = ref<{ message: BroadcastInput; result: BroadcastPreview; requestId: string }>()
+const previewLanguage = ref<Locale>('en')
+const previewLanguages = computed(() =>
+  portalLanguages.filter((language) => preview.value?.result.messages[language.value])
+)
+const previewMessage = computed(() => preview.value?.result.messages[previewLanguage.value])
 const busy = ref(false)
 const failure = ref('')
 async function review(message: BroadcastInput) {
   busy.value = true
   failure.value = ''
   try {
-    const { count } = await api.previewBroadcast(message)
-    preview.value = { message, count, requestId: crypto.randomUUID() }
+    const result = await api.previewBroadcast(message)
+    preview.value = { message, result, requestId: crypto.randomUUID() }
+    const preferred = locale.value === 'nl' ? 'nl' : 'en'
+    previewLanguage.value = result.messages[preferred] ? preferred : (previewLanguages.value[0]?.value ?? 'en')
     previewOpen.value = true
   } catch {
     failure.value = t('marketing.loadFailed')
@@ -37,13 +51,18 @@ async function queue() {
   busy.value = true
   failure.value = ''
   try {
-    await api.sendBroadcast({ ...draft.message, requestId: draft.requestId, expectedCount: draft.count })
+    await api.sendBroadcast({
+      ...draft.message,
+      requestId: draft.requestId,
+      expectedCount: draft.result.count,
+      expectedEmailRevision: draft.result.emailRevision
+    })
     previewOpen.value = false
     editing.value = false
     Object.assign(state, {
       name: '',
       segmentId: '',
-      copy: { en: { subject: '', body: '' }, nl: { subject: '', body: '' } }
+      emailId: ''
     })
     await refresh()
   } catch (cause) {
@@ -73,7 +92,7 @@ async function queue() {
     :first-create-label="t('marketing.emptyStates.broadcasts.action')"
     :create-label="t('marketing.newBroadcast')"
     :editing="editing"
-    :load-error="error ? t('marketing.loadFailed') : undefined"
+    :load-error="error || emailError ? t('marketing.loadFailed') : undefined"
     :action-error="previewOpen ? undefined : failure"
     @page="setPage"
     @create="editing = true"
@@ -86,7 +105,19 @@ async function queue() {
           </UButton>
         </template>
       </MarketingAlert>
-      <UForm :schema="broadcastSchema" :state="state" novalidate class="space-y-4" @submit="review($event.data)">
+      <MarketingAlert
+        v-if="!emailOptions.length && !emailError"
+        class="mb-3"
+        color="warning"
+        :title="t('marketing.emailRequired')"
+      >
+        <template #actions>
+          <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/emails">{{
+            t('marketing.emails')
+          }}</UButton>
+        </template>
+      </MarketingAlert>
+      <UForm :schema="schema" :state="state" novalidate class="space-y-4" @submit="review($event.data)">
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField name="name" :label="t('marketing.name')" required
             ><UInput v-model="state.name" class="w-full"
@@ -100,12 +131,22 @@ async function queue() {
             />
           </UFormField>
         </div>
-        <MarketingEmailFields v-model="state.copy" field="copy" />
+        <UFormField name="emailId" :label="t('marketing.emailDefinition')" required>
+          <USelectMenu
+            v-model="state.emailId"
+            :items="emailOptions"
+            value-key="value"
+            :placeholder="t('marketing.chooseEmail')"
+            :aria-label="t('marketing.emailDefinition')"
+            :disabled="!emailOptions.length"
+            class="w-full"
+          />
+        </UFormField>
         <div class="flex justify-end gap-2">
           <UButton color="neutral" variant="outline" :disabled="busy" @click="editing = false">{{
             t('marketing.cancel')
           }}</UButton>
-          <UButton type="submit" :loading="busy">{{ t('marketing.preview') }}</UButton>
+          <UButton type="submit" :loading="busy" :disabled="!emailOptions.length">{{ t('marketing.preview') }}</UButton>
         </div>
       </UForm>
     </UCard>
@@ -119,22 +160,24 @@ async function queue() {
     <UModal v-if="previewOpen" v-model:open="previewOpen" :title="t('marketing.preview')" :dismissible="!busy">
       <template #body>
         <div v-if="preview" class="space-y-4">
-          <p class="font-semibold">{{ t('marketing.recipientCount', preview.count) }}</p>
+          <p class="font-semibold">{{ t('marketing.recipientCount', preview.result.count) }}</p>
+          <p class="text-sm text-muted">{{ t('marketing.previewSample') }}</p>
           <MarketingAlert v-if="failure" color="error" :title="failure" />
-          <div v-for="language in ['en', 'nl'] as const" :key="language">
-            <div v-if="preview.message.copy[language].subject" class="space-y-1">
-              <p class="text-sm text-muted">{{ t(`marketing.language.${language}`) }}</p>
-              <p class="font-semibold">{{ preview.message.copy[language].subject }}</p>
-              <p class="whitespace-pre-wrap break-words">{{ preview.message.copy[language].body }}</p>
-            </div>
-          </div>
+          <UTabs
+            v-model="previewLanguage"
+            :items="previewLanguages"
+            :content="false"
+            variant="link"
+            :ui="{ list: 'justify-start', trigger: 'grow-0' }"
+          />
+          <MarketingEmailMessage v-if="previewMessage" :message="previewMessage" />
         </div>
       </template>
       <template #footer>
         <UButton color="neutral" variant="outline" :disabled="busy" @click="previewOpen = false">{{
           t('marketing.cancel')
         }}</UButton>
-        <UButton :loading="busy" :disabled="!preview?.count || !sender?.configured" @click="queue">{{
+        <UButton :loading="busy" :disabled="!preview?.result.count || !sender?.configured" @click="queue">{{
           t('marketing.send')
         }}</UButton>
       </template>

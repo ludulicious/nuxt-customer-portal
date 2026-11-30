@@ -3,14 +3,23 @@ import { Resend } from 'resend'
 import type { PoolClient } from 'pg'
 import { baseUrl } from '@nuxt-customer-portal/products/server/utils/access'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
-import type { Locale } from '../../shared/types'
-import { webhookSchema, type EmailCopy } from '../../shared/validation'
+import type { EmailSnapshot, Locale } from '../../shared/types'
+import { webhookSchema } from '../../shared/validation'
+import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import { stopContact } from './consent'
+import { escapeMarkdown, renderMarketingEmail, selectEmail } from './email-content'
 import { queueWorkflowStep } from './repository'
 import { senderCredentials, senderRow } from './sender'
 
 type Sender = NonNullable<Awaited<ReturnType<typeof senderRow>>>
-type Payload = { from: string; to: string[]; subject: string; text: string; headers?: Record<string, string> }
+type Payload = {
+  from: string
+  to: string[]
+  subject: string
+  text: string
+  html?: string
+  headers?: Record<string, string>
+}
 interface Job {
   id: string
   store_id: string
@@ -20,7 +29,7 @@ interface Job {
   broadcast_id: string | null
   step: number | null
   confirmation_token: string | null
-  copy: EmailCopy | null
+  copy: EmailSnapshot | null
   attempts: number
   created_at: Date
   first_attempt_at: Date | null
@@ -29,6 +38,7 @@ interface Job {
 interface Recipient {
   id: string
   email: string
+  name: string
   locale: Locale
   status: 'pending' | 'confirmed' | 'unsubscribed' | 'suppressed'
   confirmation_token: string | null
@@ -52,10 +62,6 @@ const copy = {
     unsubscribe: 'Afmelden'
   }
 }
-export function selectEmail(copies: EmailCopy, locale: Locale, fallback: Locale) {
-  return [copies[locale], copies[fallback], copies.en, copies.nl].find((value) => value.subject && value.body)!
-}
-
 function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback: Locale): Payload {
   const mail = copy[recipient.locale]
   const origin = baseUrl()
@@ -67,11 +73,25 @@ function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback
   }
   const unsubscribeLink = `${origin}/marketing/unsubscribe?token=${recipient.unsubscribe_token}&locale=${recipient.locale}`
   const unsubscribePost = `${origin}/api/marketing/permission/unsubscribe?token=${recipient.unsubscribe_token}`
-  const email = selectEmail(job.copy!, recipient.locale, fallback)
+  const snapshot = job.copy!
+  const email = renderMarketingEmail(selectEmail(snapshot, recipient.locale, fallback), snapshot.format, {
+    contact_name: recipient.name,
+    contact_email: recipient.email,
+    sender_name: sender.sender_name,
+    sender_email: sender.sender_email,
+    unsubscribe_url: unsubscribeLink
+  })
+  const footerHtml =
+    email.html === undefined
+      ? undefined
+      : renderDescription(
+          `${escapeMarkdown(sender.sender_name)}\n\n${escapeMarkdown(sender.address)}\n\n${mail.footer}\n\n[${mail.unsubscribe}](${unsubscribeLink})`
+        )
   return {
     ...payload,
     subject: email.subject,
     text: `${email.body}\n\n${senderLine}\n${mail.footer}\n${mail.unsubscribe}: ${unsubscribeLink}`,
+    ...(footerHtml === undefined ? {} : { html: `${email.html}<hr>${footerHtml}` }),
     headers: { 'List-Unsubscribe': `<${unsubscribePost}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
   }
 }

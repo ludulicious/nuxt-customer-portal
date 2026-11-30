@@ -25,27 +25,68 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
   try {
     for (const name of ['core', 'clients', 'products', 'marketing']) {
       const directory = new URL(`../../${name}/migrations/`, import.meta.url)
-      for (const file of (await readdir(directory)).filter((entry) => entry.endsWith('.sql')).sort()) {
+      const migrationFiles = (await readdir(directory)).filter((entry) => entry.endsWith('.sql')).sort()
+      for (const file of name === 'marketing' ? ['0000_marketing.sql'] : migrationFiles) {
         await db.query(await readFile(new URL(file, directory), 'utf8'))
       }
     }
     await db.query(
       "INSERT INTO public.organization(id,name,slug,created_at,organization_type) VALUES('store','Store','store',now(),'PROVIDER'),('other','Other','other',now(),'CLIENT')"
     )
+    const legacyCopy = {
+      en: { subject: 'Legacy subject', body: 'Literal {{old_token}}' },
+      nl: { subject: '', body: '' }
+    }
+    const legacyWorkflow = randomUUID()
+    await db.query("INSERT INTO marketing.workflow(id,store_id,name,revision) VALUES($1,'other','Legacy',2)", [
+      legacyWorkflow
+    ])
+    const legacySteps = JSON.stringify([{ waitMinutes: 30, copy: legacyCopy }])
+    await db.query('INSERT INTO marketing.workflow_version(workflow_id,revision,steps) VALUES($1,1,$2),($1,2,$2)', [
+      legacyWorkflow,
+      legacySteps
+    ])
+    await db.query(await readFile(new URL('../migrations/0001_email_definitions.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
     const { handleMarketingWebhook, processDelivery } = await import('../server/utils/delivery')
     const { encryptPortalSecret } = await import('@nuxt-customer-portal/core/server/utils/portal-encryption')
+    const migrated = (await repository.listWorkflows('other', { page: 1, search: '' })).items[0]!
+    assert.equal(migrated.steps[0]?.waitMinutes, 30)
+    const [migratedEmail] = (await repository.listMarketingEmails('other', { page: 1, search: '' })).items
+    assert.deepEqual(migrated.steps[0]?.action, { type: 'email', emailId: migratedEmail!.id })
+    assert.deepEqual(migratedEmail?.copy, legacyCopy)
+    assert.deepEqual(
+      (
+        await db.query('SELECT steps FROM marketing.workflow_version WHERE workflow_id=$1 AND revision=1', [
+          legacyWorkflow
+        ])
+      ).rows[0].steps,
+      JSON.parse(legacySteps)
+    )
 
     const segment = await repository.saveSegment('store', 'Guide readers')
     const other = await repository.saveSegment('other', 'Other customers')
-    const copy = { nl: { subject: '', body: '' }, en: { subject: 'Guide follow-up', body: 'How is your guide?' } }
+    const copy = {
+      nl: { subject: '', body: '' },
+      en: { subject: 'Guide follow-up', body: '**Hello {{contact_name}}**, how is your guide?' }
+    }
+    const email = await repository.saveMarketingEmail('store', { name: 'Guide email', copy })
+    const action = { type: 'email' as const, emailId: email.id }
+    await assert.rejects(repository.saveMarketingEmail('other', { name: 'Cross-store', copy }, email.id), {
+      statusCode: 404
+    })
+    await assert.rejects(
+      repository.saveWorkflow('other', { name: 'Cross-store', steps: [{ waitMinutes: 0, action }] }),
+      { statusCode: 404 }
+    )
+    assert.deepEqual(await repository.listMarketingEmailOptions('store'), [{ id: email.id, name: email.name }])
     const workflow = await repository.saveWorkflow('store', {
       name: 'Guide follow-up',
       steps: [
-        { waitMinutes: 0, copy },
-        { waitMinutes: 1440, copy }
+        { waitMinutes: 0, action },
+        { waitMinutes: 1440, action }
       ]
     })
     const order = async (
@@ -108,17 +149,27 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     assert.deepEqual(buyer.segments, [segment.id])
     assert.equal((await repository.enrollManually('store', workflow.id, buyer.id)).enrolled, false)
 
+    const revised = await repository.saveMarketingEmail(
+      'store',
+      {
+        name: email.name,
+        copy: { ...copy, en: { ...copy.en, subject: 'Revised' } }
+      },
+      email.id
+    )
     await repository.saveWorkflow(
       'store',
       {
         name: 'Guide follow-up',
-        steps: [{ waitMinutes: 0, copy: { ...copy, en: { ...copy.en, subject: 'Revised' } } }]
+        steps: [{ waitMinutes: 0, action }]
       },
       workflow.id
     )
-    const send = async (_apiKey: string, _id: string, payload: { subject: string; text: string }) => {
+    const send = async (_apiKey: string, _id: string, payload: { subject: string; text: string; html?: string }) => {
       assert.equal(payload.subject, 'Guide follow-up')
       assert.match(payload.text, /Afmelden.*\/marketing\/unsubscribe/)
+      assert.match(payload.html ?? '', /<strong>Hello Buyer<\/strong>/)
+      assert.match(payload.html ?? '', /href="[^"]+\/marketing\/unsubscribe/)
       return { id: 'resend-message', status: 200 }
     }
     const sender = {
@@ -145,7 +196,25 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     )
 
     const requestId = randomUUID()
-    const broadcast = { name: 'Guide update', segmentId: segment.id, copy, requestId, expectedCount: 1 }
+    const broadcast = {
+      name: 'Guide update',
+      segmentId: segment.id,
+      emailId: email.id,
+      requestId,
+      expectedCount: 1,
+      expectedEmailRevision: revised.revision
+    }
+    await assert.rejects(repository.previewBroadcast('other', { ...broadcast, segmentId: other.id }), {
+      statusCode: 404
+    })
+    const preview = await repository.previewBroadcast('store', broadcast)
+    assert.equal(preview.count, 1)
+    assert.equal(preview.emailRevision, revised.revision)
+    assert.equal(preview.messages.en?.subject, 'Revised')
+    assert.match(preview.messages.en?.html ?? '', /Alex Morgan/)
+    await assert.rejects(repository.queueBroadcast('store', { ...broadcast, expectedEmailRevision: email.revision }), {
+      statusCode: 409
+    })
     assert.deepEqual(await repository.queueBroadcast('store', broadcast), { id: requestId, recipients: 1 })
     assert.deepEqual(await repository.queueBroadcast('store', broadcast), { id: requestId, recipients: 1 })
     const broadcastJob = (await db.query("SELECT id FROM marketing.delivery WHERE kind='broadcast'")).rows[0].id

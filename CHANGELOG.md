@@ -21,6 +21,8 @@
 - Add an optional Marketing layer for confirmed checkout opt-ins, reusable segments, timed workflows, and one-off emails. Configure a dedicated Resend sender before enabling checkout sign-ups.
 - Show Marketing navigation only when the module is enabled in Portal settings.
 - Align Marketing empty states and alerts with the portal and move Sender settings to a tab under Marketing Workspace settings.
+- Create reusable multilingual Marketing email texts with placeholders. Select one for a one-off segment email or for each email action in a visual workflow.
+- Apply Marketing migration `0001_email_definitions.sql`. Existing workflow messages become reusable email texts and previously published copy is preserved.
 - Apply the Marketing migration before enabling marketing sign-ups and delivery.
 
 ## 0.13.3 - 2026-11-16

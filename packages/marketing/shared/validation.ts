@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
+import { marketingEmailPlaceholders } from './email-placeholders'
 
 export const idSchema = z.uuid()
 export const namedSchema = z.object({ name: z.string().trim().min(1).max(120) })
@@ -6,33 +8,51 @@ const emailSchema = z.object({
   subject: z.string().trim().max(180),
   body: z.string().trim().max(20000)
 })
-export const emailCopySchema = z.object({ en: emailSchema, nl: emailSchema }).superRefine((copy, ctx) => {
-  for (const language of ['en', 'nl'] as const) {
-    const { subject, body } = copy[language]
-    if (subject && !body) {
-      ctx.addIssue({ code: 'custom', path: [language, 'body'], message: 'Enter a message' })
+export const marketingEmailPreviewSchema = emailSchema.superRefine((copy, ctx) => {
+  for (const field of ['subject', 'body'] as const) {
+    try {
+      validateEmailTemplateSyntax(copy[field], marketingEmailPlaceholders)
+    } catch {
+      ctx.addIssue({ code: 'custom', path: [field], message: 'invalidEmailTemplate' })
     }
-    if (body && !subject) {
-      ctx.addIssue({ code: 'custom', path: [language, 'subject'], message: 'Enter a subject' })
-    }
-  }
-  if (!copy.en.subject && !copy.nl.subject) {
-    ctx.addIssue({ code: 'custom', path: ['en', 'subject'], message: 'Add email copy in at least one language' })
   }
 })
+const emailCopySchema = z
+  .object({ en: marketingEmailPreviewSchema, nl: marketingEmailPreviewSchema })
+  .superRefine((copy, ctx) => {
+    for (const language of ['en', 'nl'] as const) {
+      const { subject, body } = copy[language]
+      if (subject && !body) {
+        ctx.addIssue({ code: 'custom', path: [language, 'body'], message: 'Enter a message' })
+      }
+      if (body && !subject) {
+        ctx.addIssue({ code: 'custom', path: [language, 'subject'], message: 'Enter a subject' })
+      }
+    }
+    if (!copy.en.subject && !copy.nl.subject) {
+      ctx.addIssue({ code: 'custom', message: 'missingEmailCopy' })
+    }
+  })
+export const marketingEmailSchema = namedSchema.extend({ copy: emailCopySchema })
 export const workflowSchema = namedSchema.extend({
   steps: z
-    .array(z.object({ waitMinutes: z.number().int().min(0).max(525600), copy: emailCopySchema }))
+    .array(
+      z.object({
+        waitMinutes: z.number().int().min(0).max(525600),
+        action: z.discriminatedUnion('type', [z.object({ type: z.literal('email'), emailId: idSchema })])
+      })
+    )
     .min(1)
     .max(20)
 })
 export const workflowPauseSchema = z.object({ paused: z.boolean() })
 export const membershipSchema = z.object({ contactId: idSchema, add: z.boolean() })
 export const enrollmentSchema = z.object({ contactId: idSchema })
-export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, copy: emailCopySchema })
+export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, emailId: idSchema })
 export const sendBroadcastSchema = broadcastSchema.extend({
   requestId: idSchema,
-  expectedCount: z.number().int().positive()
+  expectedCount: z.number().int().positive(),
+  expectedEmailRevision: z.number().int().positive()
 })
 export const senderSchema = z.object({
   email: z.email().trim().toLowerCase(),
@@ -67,6 +87,8 @@ export const webhookSchema = z.object({
 })
 
 export type EmailCopy = z.infer<typeof emailCopySchema>
+export type MarketingEmailInput = z.infer<typeof marketingEmailSchema>
 export type WorkflowInput = z.infer<typeof workflowSchema>
 export type BroadcastInput = z.infer<typeof broadcastSchema>
+export type SendBroadcastInput = z.infer<typeof sendBroadcastSchema>
 export type SenderInput = z.infer<typeof senderSchema>

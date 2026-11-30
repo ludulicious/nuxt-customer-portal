@@ -35,6 +35,11 @@
       "deliveries": {
         "title": "No deliveries yet",
         "description": "Queued emails and their delivery status will appear here."
+      },
+      "emails": {
+        "title": "No email texts yet",
+        "description": "Write reusable messages for workflows and one-off emails.",
+        "action": "Create your first email text"
       }
     },
     "records": "{count} records",
@@ -65,9 +70,8 @@
       "en": "English",
       "nl": "Dutch"
     },
-    "steps": "Emails",
-    "waitMinutes": "Minutes to wait before sending",
-    "addStep": "Add email",
+    "waitMinutes": "Wait (minutes)",
+    "addStep": "Add email action",
     "publish": "Publish workflow",
     "moveUp": "Move up",
     "moveDown": "Move down",
@@ -79,7 +83,7 @@
     "newBroadcast": "New one-off email",
     "preview": "Preview recipients and message",
     "send": "Queue email",
-    "previewAgain": "The audience or sender changed. Review it again before sending.",
+    "previewAgain": "The email, audience, or sender changed. Review the preview again before sending.",
     "senderRequired": "Configure your marketing sender before sending.",
     "senderHelp": "Use a dedicated verified Resend domain. Configure delivery, bounce, complaint, suppression and failure webhooks at this endpoint.",
     "senderFailed": "Could not verify or save the Resend sender",
@@ -114,6 +118,34 @@
       "unsubscribeSuccess": "You’ve unsubscribed from store marketing.",
       "invalid": "This link is invalid or has expired.",
       "error": "Could not save your preference. Try again."
+    },
+    "emails": "Email texts",
+    "editEmail": "Edit email text",
+    "newEmail": "New email text",
+    "editWorkflow": "Edit workflow",
+    "emailDefinition": "Email text",
+    "chooseEmail": "Choose an email text",
+    "chooseEmailRequired": "Select an email text.",
+    "emailRequired": "Create an email text before selecting one.",
+    "duplicateEmail": "An email text with this name already exists.",
+    "previewEmail": "Preview email",
+    "previewSample": "The preview uses sample contact and sender details.",
+    "insertPlaceholder": "Insert placeholder",
+    "subjectPlaceholder": "Insert placeholder in the subject",
+    "conditionalHelp": "Use placeholders to personalize the message. Use {opening}, {otherwise}, and {closing} to show different text when a value is missing.",
+    "invalidEmailTemplate": "Check the placeholder names and conditional tags.",
+    "missingEmailCopy": "Add a subject and message in at least one language.",
+    "workflowSequence": "Workflow sequence",
+    "workflowTrigger": "Contact enters the workflow",
+    "workflowTriggerHelp": "Link this workflow to a checkout opt-in or enroll a confirmed contact manually.",
+    "waitZero": "0 sends immediately.",
+    "emailAction": "Send email",
+    "placeholders": {
+      "contact_name": "Contact name",
+      "contact_email": "Contact email",
+      "sender_name": "Sender name",
+      "sender_email": "Sender email",
+      "unsubscribe_url": "Unsubscribe link"
     }
   }
 }

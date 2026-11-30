@@ -15,7 +15,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import { organization } from '@nuxt-customer-portal/core/schema'
 import { orders } from '@nuxt-customer-portal/products/schema'
-import type { EmailCopy, WorkflowInput } from '../../../shared/validation'
+import type { EmailSnapshot, StoredWorkflowStep } from '../../../shared/types'
 
 const schema = pgSchema('marketing')
 const storeId = () =>
@@ -64,6 +64,17 @@ export const segment = schema.table(
   },
   (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_segment_name').on(t.storeId, sql`lower(${t.name})`)]
 )
+export const emailDefinition = schema.table(
+  'email_definition',
+  {
+    id: id(),
+    storeId: storeId(),
+    name: text('name').notNull(),
+    revision: integer('revision').notNull().default(1),
+    copy: jsonb('copy').$type<EmailSnapshot>().notNull()
+  },
+  (t) => [uniqueIndex('marketing_email_definition_name').on(t.storeId, sql`lower(${t.name})`)]
+)
 export const membership = schema.table(
   'membership',
   {
@@ -95,7 +106,7 @@ export const workflowVersion = schema.table(
       .notNull()
       .references(() => workflow.id),
     revision: integer('revision').notNull(),
-    steps: jsonb('steps').$type<WorkflowInput['steps']>().notNull()
+    steps: jsonb('steps').$type<StoredWorkflowStep[]>().notNull()
   },
   (t) => [primaryKey({ columns: [t.workflowId, t.revision] })]
 )
@@ -151,7 +162,7 @@ export const broadcast = schema.table(
     storeId: text('store_id').notNull(),
     segmentId: text('segment_id').notNull(),
     name: text('name').notNull(),
-    copy: jsonb('copy').$type<EmailCopy>().notNull(),
+    copy: jsonb('copy').$type<EmailSnapshot>().notNull(),
     recipientCount: integer('recipient_count').notNull(),
     createdAt: createdAt()
   },
@@ -169,7 +180,7 @@ export const delivery = schema.table(
     broadcastId: text('broadcast_id').references(() => broadcast.id),
     step: integer('step'),
     confirmationToken: text('confirmation_token'),
-    copy: jsonb('copy').$type<EmailCopy>(),
+    copy: jsonb('copy').$type<EmailSnapshot>(),
     status: text('status').notNull().default('queued'),
     dueAt: timestampColumn('due_at').notNull().defaultNow(),
     attempts: integer('attempts').notNull().default(0),

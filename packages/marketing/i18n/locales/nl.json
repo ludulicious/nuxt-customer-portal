@@ -35,6 +35,11 @@
       "deliveries": {
         "title": "Nog geen bezorgingen",
         "description": "Geplande e-mails en hun bezorgstatus verschijnen hier."
+      },
+      "emails": {
+        "title": "Nog geen e-mailteksten",
+        "description": "Schrijf herbruikbare berichten voor workflows en losse e-mails.",
+        "action": "Maak je eerste e-mailtekst"
       }
     },
     "records": "{count} resultaten",
@@ -65,9 +70,8 @@
       "en": "Engels",
       "nl": "Nederlands"
     },
-    "steps": "E-mails",
-    "waitMinutes": "Minuten wachten voor verzending",
-    "addStep": "E-mail toevoegen",
+    "waitMinutes": "Wachten (minuten)",
+    "addStep": "E-mailactie toevoegen",
     "publish": "Workflow publiceren",
     "moveUp": "Omhoog verplaatsen",
     "moveDown": "Omlaag verplaatsen",
@@ -79,7 +83,7 @@
     "newBroadcast": "Nieuwe losse e-mail",
     "preview": "Ontvangers en bericht bekijken",
     "send": "Verzending inplannen",
-    "previewAgain": "De doelgroep of afzender is gewijzigd. Bekijk deze opnieuw vóór verzending.",
+    "previewAgain": "De e-mail, doelgroep of afzender is gewijzigd. Controleer het voorbeeld voordat je verzendt.",
     "senderRequired": "Configureer je marketingafzender voordat je e-mails verzendt.",
     "senderHelp": "Gebruik een apart geverifieerd Resend-domein. Configureer webhooks voor bezorging, bounces, klachten, onderdrukking en fouten op dit adres.",
     "senderFailed": "De Resend-afzender kon niet worden geverifieerd of opgeslagen",
@@ -114,6 +118,34 @@
       "unsubscribeSuccess": "Je bent afgemeld voor winkelmarketing.",
       "invalid": "Deze link is ongeldig of verlopen.",
       "error": "Je voorkeur kon niet worden opgeslagen. Probeer het opnieuw."
+    },
+    "emails": "E-mailteksten",
+    "editEmail": "E-mailtekst bewerken",
+    "newEmail": "Nieuwe e-mailtekst",
+    "editWorkflow": "Workflow bewerken",
+    "emailDefinition": "E-mailtekst",
+    "chooseEmail": "Kies een e-mailtekst",
+    "chooseEmailRequired": "Selecteer een e-mailtekst.",
+    "emailRequired": "Maak eerst een e-mailtekst aan.",
+    "duplicateEmail": "Er bestaat al een e-mailtekst met deze naam.",
+    "previewEmail": "E-mail bekijken",
+    "previewSample": "Het voorbeeld gebruikt fictieve contact- en afzendergegevens.",
+    "insertPlaceholder": "Plaatshouder invoegen",
+    "subjectPlaceholder": "Plaatshouder invoegen in het onderwerp",
+    "conditionalHelp": "Gebruik plaatshouders om de e-mail persoonlijk te maken. Gebruik {opening}, {otherwise} en {closing} voor andere tekst als een waarde ontbreekt.",
+    "invalidEmailTemplate": "Controleer de namen van de plaatshouders en de voorwaardelijke tags.",
+    "missingEmailCopy": "Voeg in ten minste één taal een onderwerp en bericht toe.",
+    "workflowSequence": "Stappen van de workflow",
+    "workflowTrigger": "Contact wordt aangemeld voor de workflow",
+    "workflowTriggerHelp": "Koppel deze workflow aan een aanmelding bij het afrekenen of meld een bevestigd contact handmatig aan.",
+    "waitZero": "Bij 0 wordt de e-mail direct verzonden.",
+    "emailAction": "E-mail verzenden",
+    "placeholders": {
+      "contact_name": "Contactnaam",
+      "contact_email": "E-mailadres van het contact",
+      "sender_name": "Afzendernaam",
+      "sender_email": "E-mailadres van de afzender",
+      "unsubscribe_url": "Afmeldlink"
     }
   }
 }

@@ -1,5 +1,26 @@
-import type { Broadcast, Contact, Delivery, MarketingPage, Segment, Sender, Workflow } from '../../shared/types'
-import type { BroadcastInput, SenderInput, WorkflowInput } from '../../shared/validation'
+import type {
+  Broadcast,
+  BroadcastPreview,
+  Contact,
+  Delivery,
+  Locale,
+  MarketingEmail,
+  MarketingEmailOption,
+  MarketingEmailPreview,
+  MarketingEmailSettings,
+  MarketingPage,
+  Segment,
+  Sender,
+  Workflow
+} from '../../shared/types'
+import type {
+  BroadcastInput,
+  EmailCopy,
+  MarketingEmailInput,
+  SendBroadcastInput,
+  SenderInput,
+  WorkflowInput
+} from '../../shared/validation'
 import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
 
 type Resource = {
@@ -7,6 +28,7 @@ type Resource = {
   segments: Segment
   workflows: Workflow
   broadcasts: Broadcast
+  emails: MarketingEmail
   deliveries: Delivery
 }
 const path = '/api/marketing/admin'
@@ -14,6 +36,15 @@ export const useMarketing = () => ({
   list: <Key extends keyof Resource>(resource: Key, query: { search: string; page: number }) =>
     $fetch<MarketingPage<Resource[Key]>, string>(`${path}/${resource}`, { query }),
   options: () => $fetch<CheckoutMarketingOptions, string>(`${path}/options`),
+  emailOptions: () => $fetch<MarketingEmailOption[], string>(`${path}/email-options`),
+  emailSettings: () => $fetch<MarketingEmailSettings, string>(`${path}/email-settings`),
+  saveEmail: (body: MarketingEmailInput, id?: string) =>
+    $fetch<MarketingEmail, string>(id ? `${path}/emails/${id}` : `${path}/emails`, {
+      method: id ? 'PUT' : 'POST',
+      body
+    }),
+  previewEmail: (body: EmailCopy[Locale]) =>
+    $fetch<MarketingEmailPreview, string>(`${path}/email-preview`, { method: 'POST', body }),
   settings: () => $fetch<Sender, string>(`${path}/settings`),
   saveSettings: (body: SenderInput) => $fetch<Sender, string>(`${path}/settings`, { method: 'PUT', body }),
   saveSegment: (name: string, id?: string) =>
@@ -33,8 +64,8 @@ export const useMarketing = () => ({
   pauseWorkflow: (id: string, paused: boolean) =>
     $fetch<unknown, string>(`${path}/workflows/${id}/pause`, { method: 'POST', body: { paused } }),
   previewBroadcast: (body: BroadcastInput) =>
-    $fetch<{ count: number }, string>(`${path}/preview`, { method: 'POST', body }),
-  sendBroadcast: (body: BroadcastInput & { expectedCount: number; requestId: string }) =>
+    $fetch<BroadcastPreview, string>(`${path}/preview`, { method: 'POST', body }),
+  sendBroadcast: (body: SendBroadcastInput) =>
     $fetch<{ id: string; recipients: number }, string>(`${path}/broadcasts`, { method: 'POST', body })
 })
 
