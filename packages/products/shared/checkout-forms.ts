@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import type { Locale } from './types'
+import type { CheckoutAppearance } from './checkout-appearance'
+import type { MarkdownStyle } from './markdown-style'
 
 const localized = (max: number) => {
   const value = z.string().trim().max(max)
@@ -29,22 +31,30 @@ const sliderScale = z
   })
 export const checkoutQuestionTypes = ['short', 'long', 'choice', 'checkbox', 'slider', 'multiple'] as const
 
+const checkoutQuestions = z
+  .array(
+    z.discriminatedUnion('type', [
+      z.object({ ...questionBase, type: z.literal('short') }),
+      z.object({ ...questionBase, type: z.literal('long') }),
+      z.object({ ...questionBase, type: z.literal('checkbox') }),
+      z.object({ ...questionBase, type: z.literal('slider'), scale: sliderScale }),
+      z.object({ ...questionBase, type: z.literal('choice'), options: questionOptions }),
+      z.object({ ...questionBase, type: z.literal('multiple'), options: questionOptions })
+    ])
+  )
+  .max(20)
+  .refine(uniqueIds)
+
+export const checkoutFormPreviewSchema = z.object({
+  locale: z.enum(['en', 'nl']),
+  questions: checkoutQuestions,
+  optInWording: localized(500).nullable()
+})
+
 export const checkoutFormSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
-    questions: z
-      .array(
-        z.discriminatedUnion('type', [
-          z.object({ ...questionBase, type: z.literal('short') }),
-          z.object({ ...questionBase, type: z.literal('long') }),
-          z.object({ ...questionBase, type: z.literal('checkbox') }),
-          z.object({ ...questionBase, type: z.literal('slider'), scale: sliderScale }),
-          z.object({ ...questionBase, type: z.literal('choice'), options: questionOptions }),
-          z.object({ ...questionBase, type: z.literal('multiple'), options: questionOptions })
-        ])
-      )
-      .max(20)
-      .refine(uniqueIds),
+    questions: checkoutQuestions,
     marketing: z
       .object({ wording: localized(500), segmentId: id.nullable(), workflowId: id.nullable() })
       .refine((value) => value.segmentId || value.workflowId, {
@@ -102,6 +112,7 @@ export const checkoutFormSubmissionSchema = z.object({
 })
 
 export type CheckoutFormInput = z.infer<typeof checkoutFormSchema>
+export type CheckoutFormPreviewInput = z.infer<typeof checkoutFormPreviewSchema>
 export type CheckoutQuestion = CheckoutFormInput['questions'][number]
 export type CheckoutAnswer = z.infer<typeof checkoutAnswer>
 export type OfferCheckoutForm = z.infer<typeof offerCheckoutFormSchema>
@@ -126,6 +137,10 @@ export interface PublicCheckoutForm {
   revision: string
   questions: PublicCheckoutQuestion[]
   optInWording?: string
+}
+export type CheckoutFormPreview = Omit<PublicCheckoutForm, 'revision'> & {
+  appearance: CheckoutAppearance
+  markdownStyle: MarkdownStyle
 }
 export interface CheckoutFormSnapshot {
   formId: string
