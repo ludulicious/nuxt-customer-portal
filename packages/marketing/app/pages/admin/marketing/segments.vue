@@ -37,16 +37,18 @@ async function save() {
     :total="data?.total ?? 0"
     :page="query.page"
     :pending="pending"
-    :error="error ? t('marketing.loadFailed') : undefined"
+    :filtered="!!query.search"
+    :empty-title="t('marketing.emptyStates.segments.title')"
+    :empty-description="t('marketing.emptyStates.segments.description')"
+    :first-create-label="t('marketing.emptyStates.segments.action')"
+    :create-label="t('marketing.newSegment')"
+    :editing="editing !== undefined"
+    :load-error="error ? t('marketing.loadFailed') : undefined"
     @page="setPage"
+    @create="edit()"
   >
-    <template #actions
-      ><UButton icon="i-lucide-plus" color="neutral" variant="outline" @click="edit()">{{
-        t('marketing.newSegment')
-      }}</UButton></template
-    >
     <UCard v-if="editing !== undefined">
-      <UAlert v-if="failure" color="error" :title="t('marketing.saveFailed')" class="mb-3" />
+      <MarketingAlert v-if="failure" color="error" :title="t('marketing.saveFailed')" class="mb-3" />
       <UForm
         :schema="namedSchema"
         :state="state"

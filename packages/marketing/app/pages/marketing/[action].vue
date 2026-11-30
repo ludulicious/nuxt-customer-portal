@@ -44,10 +44,10 @@ async function submit() {
       <template #header
         ><h1 class="text-xl font-semibold">{{ copy(action) }}</h1></template
       >
-      <UAlert v-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
-      <UAlert v-else-if="result === 'success'" color="success" :title="copy(`${action}Success`)" />
+      <MarketingAlert v-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
+      <MarketingAlert v-else-if="result === 'success'" color="success" :title="copy(`${action}Success`)" />
       <template v-else>
-        <UAlert v-if="result === 'error'" class="mb-4" color="error" :title="copy('error')" />
+        <MarketingAlert v-if="result === 'error'" class="mb-4" color="error" :title="copy('error')" />
         <UForm :schema="permissionSchema" :state="state" novalidate @submit="submit">
           <UButton type="submit" :loading="pending">{{ copy(action) }}</UButton>
         </UForm>

@@ -48,8 +48,8 @@ export const marketingFeature: PortalFeatureDefinition<'manage'> = {
         },
         {
           id: 'settings',
-          icon: 'i-lucide-settings',
-          labelKey: 'marketing.settings',
+          icon: 'i-lucide-settings-2',
+          labelKey: 'marketing.workspaceSettings',
           to: '/admin/marketing/settings',
           audiences: ['providerAdmin']
         }

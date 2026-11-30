@@ -50,14 +50,17 @@ async function change(workflow?: Workflow) {
     :total="data?.total ?? 0"
     :page="query.page"
     :pending="pending"
-    :error="error ? t('marketing.loadFailed') : failure ? t('marketing.saveFailed') : undefined"
+    :filtered="!!query.search"
+    :empty-title="t('marketing.emptyStates.workflows.title')"
+    :empty-description="t('marketing.emptyStates.workflows.description')"
+    :first-create-label="t('marketing.emptyStates.workflows.action')"
+    :create-label="t('marketing.newWorkflow')"
+    :editing="editing !== undefined"
+    :load-error="error ? t('marketing.loadFailed') : undefined"
+    :action-error="failure ? t('marketing.saveFailed') : undefined"
     @page="setPage"
+    @create="edit()"
   >
-    <template #actions
-      ><UButton icon="i-lucide-plus" color="neutral" variant="outline" @click="edit()">{{
-        t('marketing.newWorkflow')
-      }}</UButton></template
-    >
     <UCard v-if="editing !== undefined">
       <UForm
         :schema="workflowSchema"

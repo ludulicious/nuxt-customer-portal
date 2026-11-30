@@ -5,10 +5,38 @@
     "segments": "Segmenten",
     "workflows": "Workflows",
     "broadcasts": "Losse e-mails",
+    "workspaceSettings": "Werkruimte-instellingen",
     "settings": "Afzenderinstellingen",
     "deliveries": "Bezorging",
     "search": "Zoeken",
     "empty": "Geen resultaten gevonden",
+    "emptySearchHelp": "Gebruik een andere zoekterm of wis de zoekopdracht om alle resultaten te zien.",
+    "clearSearch": "Zoekopdracht wissen",
+    "emptyStates": {
+      "contacts": {
+        "title": "Nog geen marketingcontacten",
+        "description": "Contacten verschijnen hier nadat kopers zich bij het afrekenen hebben aangemeld."
+      },
+      "segments": {
+        "title": "Nog geen segmenten",
+        "description": "Groepeer contacten in segmenten om ze losse e-mails te sturen.",
+        "action": "Maak je eerste segment"
+      },
+      "workflows": {
+        "title": "Nog geen workflows",
+        "description": "Maak een workflow om een reeks geplande e-mails te verzenden.",
+        "action": "Maak je eerste workflow"
+      },
+      "broadcasts": {
+        "title": "Nog geen losse e-mails",
+        "description": "Verstuur een e-mail naar de bevestigde contacten in een segment.",
+        "action": "Maak je eerste losse e-mail"
+      },
+      "deliveries": {
+        "title": "Nog geen bezorgingen",
+        "description": "Geplande e-mails en hun bezorgstatus verschijnen hier."
+      }
+    },
     "records": "{count} resultaten",
     "loadFailed": "Marketinggegevens konden niet worden geladen",
     "saveFailed": "Je wijzigingen konden niet worden opgeslagen",
