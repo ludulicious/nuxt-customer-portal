@@ -190,7 +190,6 @@ function toggleBuyerType() {
 const clients = ref<Array<{ id: string; name: string }>>([])
 const state = reactive({
   answers: {} as Partial<Record<string, CheckoutAnswer>>,
-  optIn: false,
   paymentMethod: 'online' as 'online' | 'invoice',
   priceId: '',
   billing: {
@@ -226,8 +225,7 @@ const schema = useProductFormSchema(
       answers: checkoutAnswerSchema(customForm.value, {
         required: t('products.checkoutForms.answerRequired'),
         invalid: t('products.checkoutForms.answerInvalid')
-      }),
-      optIn: z.boolean()
+      })
     })
   ),
   (issue) => (issue.path[0] === 'answers' ? issue.message : undefined)
@@ -363,8 +361,7 @@ async function buy() {
       checkoutForm: customForm.value
         ? {
             revision: customForm.value.revision,
-            answers: state.answers,
-            optIn: state.optIn
+            answers: state.answers
           }
         : undefined,
       locale: product.value!.locale,
@@ -413,7 +410,6 @@ async function refreshCheckoutForm() {
     }
     product.value = current
     state.answers = {}
-    state.optIn = false
     requestId = crypto.randomUUID()
     formChanged.value = false
     checkoutForm.value?.clear()
@@ -700,9 +696,6 @@ async function refreshCheckoutForm() {
                 :question="question"
                 :theme="product.markdownStyle"
               />
-              <UFormField v-if="customForm.optInWording" name="optIn">
-                <UCheckbox v-model="state.optIn" :label="customForm.optInWording" />
-              </UFormField>
             </template>
             <UButton
               type="submit"

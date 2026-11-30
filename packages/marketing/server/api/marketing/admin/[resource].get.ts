@@ -1,5 +1,6 @@
 import { marketingAdmin } from '../../../utils/access'
 import {
+  checkoutTriggerForms,
   listBroadcasts,
   listContacts,
   listDeliveries,
@@ -17,6 +18,8 @@ export default defineEventHandler(async (event) => {
   const { organizationId } = await marketingAdmin(event)
   const q = parseInput(pageSchema, getQuery(event))
   switch (getRouterParam(event, 'resource')) {
+    case 'checkout-trigger-forms':
+      return checkoutTriggerForms(organizationId)
     case 'emails':
       return listMarketingEmails(organizationId, q)
     case 'email-options':

@@ -32,6 +32,11 @@ import { renderDescription } from './markdown'
 interface CheckoutMarketing {
   options(storeId: string): Promise<CheckoutMarketingOptions | null>
   ready(storeId: string): Promise<boolean>
+  workflowMatches(
+    storeId: string,
+    formId: string,
+    tx: PoolClient
+  ): Promise<{ questionId: string; workflowId: string }[]>
 }
 
 let marketing: CheckoutMarketing | undefined
@@ -45,7 +50,7 @@ export const checkoutMarketingReady = async (storeId: string) =>
 type FormRow = Pick<CheckoutForm, 'id' | 'revision' | 'archived' | 'name'> & {
   definition: Omit<CheckoutFormInput, 'name'>
 }
-const toForm = ({ definition, ...row }: FormRow): CheckoutForm => ({ ...row, ...definition })
+const toForm = ({ definition, ...row }: FormRow): CheckoutForm => ({ ...row, questions: definition.questions })
 
 export async function listCheckoutForms(storeId: string, input: unknown): Promise<Page<CheckoutForm>> {
   const q = parseInput(checkoutFormListSchema, input)
@@ -105,22 +110,33 @@ export async function checkoutFormLanguages(storeId: string, tx?: PoolClient) {
 export async function saveCheckoutForm(storeId: string, input: unknown, id?: string) {
   const parsed = parseInput(checkoutFormSchema, input)
   const formId = id ?? randomUUID()
-  const options = parsed.marketing ? await checkoutMarketingOptions(storeId) : null
+  const options = parsed.questions.some((question) => question.type === 'marketing' && question.segmentId)
+    ? await checkoutMarketingOptions(storeId)
+    : null
   try {
     return await transaction(async (tx) => {
       const { languages } = await checkoutFormLanguages(storeId, tx)
       const { name, ...definition } = parseInput(checkoutFormSchemaFor(languages), parsed)
       const current = id ? await getCheckoutForm(storeId, id, tx, 'update') : undefined
-      if (definition.marketing) {
-        const { segmentId, workflowId } = definition.marketing
-        if (segmentId !== current?.marketing?.segmentId || workflowId !== current?.marketing?.workflowId) {
-          if (
-            !options ||
-            (segmentId && !options.segments.some((item) => item.id === segmentId)) ||
-            (workflowId && !options.workflows.some((item) => item.id === workflowId))
-          ) {
-            throw createError({ statusCode: 409, message: 'Choose an available marketing segment or workflow' })
-          }
+      const signupQuestions = definition.questions.filter((question) => question.type === 'marketing')
+      if (current?.questions.some((question) => question.type === 'marketing')) {
+        const matches = await marketing?.workflowMatches(storeId, formId, tx)
+        if (matches?.some(({ questionId }) => !signupQuestions.some((question) => question.id === questionId))) {
+          throw createError({
+            statusCode: 409,
+            message: 'Remove the workflow start trigger before removing the question',
+            data: { code: 'WORKFLOW_TRIGGER_IN_USE' }
+          })
+        }
+      }
+      for (const question of signupQuestions) {
+        const previous = current?.questions.find((item) => item.id === question.id && item.type === 'marketing')
+        if (
+          question.segmentId &&
+          (previous?.type !== 'marketing' || question.segmentId !== previous.segmentId) &&
+          !options?.segments.some((item) => item.id === question.segmentId)
+        ) {
+          throw createError({ statusCode: 409, message: 'Choose an available marketing segment' })
         }
       }
       const [saved] = await rows<FormRow>(
@@ -209,15 +225,13 @@ function checkoutCopy(value: Record<Locale, string>, locale: Locale) {
 }
 
 export async function previewCheckoutForm(storeId: string, input: unknown): Promise<CheckoutFormPreview> {
-  const { locale, questions, optInWording } = parseInput(checkoutFormPreviewSchema, input)
+  const { locale, questions } = parseInput(checkoutFormPreviewSchema, input)
   const [store] = await rows<{ checkout_appearance: unknown; markdown_style: unknown }>(
     'SELECT checkout_appearance, markdown_style FROM products.store WHERE organization_id=$1',
     [storeId]
   )
   return {
     questions: renderCheckoutQuestions(questions, locale),
-    optInWording:
-      optInWording && (await checkoutMarketingReady(storeId)) ? checkoutCopy(optInWording, locale) : undefined,
     appearance: checkoutAppearanceSchema.parse(store?.checkout_appearance ?? {}),
     markdownStyle: markdownStyleSchema.parse(store?.markdown_style ?? {})
   }
@@ -240,16 +254,18 @@ export async function resolveCheckoutForm(
   if (form.archived) {
     return
   }
-  const optInWording =
-    form.marketing && (marketingReady ?? (await checkoutMarketingReady(storeId)))
-      ? checkoutCopy(form.marketing.wording, locale)
-      : undefined
+  const showSignup =
+    form.questions.some((question) => question.type === 'marketing') &&
+    (marketingReady ?? (await checkoutMarketingReady(storeId)))
   const publicForm: PublicCheckoutForm = {
-    revision: `${form.id}:${form.revision}:${locale}:${optInWording ? 1 : 0}`,
-    questions: renderCheckoutQuestions(form.questions, locale),
-    optInWording
+    revision: `${form.id}:${form.revision}:${locale}:${showSignup ? 1 : 0}`,
+    questions: renderCheckoutQuestions(
+      form.questions.filter((question) => showSignup || question.type !== 'marketing'),
+      locale
+    )
   }
-  return { form, publicForm }
+  const workflowMatches = showSignup && tx ? await marketing?.workflowMatches(storeId, form.id, tx) : undefined
+  return { form, publicForm, workflowMatches }
 }
 
 export function captureCheckoutForm(
@@ -260,20 +276,31 @@ export function captureCheckoutForm(
   if (!resolved && !submission) {
     return
   }
-  if (
-    !resolved ||
-    !submission ||
-    resolved.publicForm.revision !== submission.revision ||
-    (submission.optIn && !resolved.publicForm.optInWording)
-  ) {
+  if (!resolved || !submission || resolved.publicForm.revision !== submission.revision) {
     throw createError({
       statusCode: 409,
       message: 'Checkout form has changed',
       data: { code: 'CHECKOUT_FORM_CHANGED' }
     })
   }
-  const { form, publicForm } = resolved
+  const { form, publicForm, workflowMatches } = resolved
   const { answers } = parseInput(z.object({ answers: checkoutAnswerSchema(publicForm) }), submission)
+  const consent = publicForm.questions.flatMap((question) => {
+    if (question.type !== 'marketing' || answers[question.id] !== true) {
+      return []
+    }
+    const signup = form.questions.find((item) => item.id === question.id && item.type === 'marketing')
+    return [
+      {
+        questionId: question.id,
+        wording: question.label,
+        at: at.toISOString(),
+        segmentId: signup?.type === 'marketing' ? signup.segmentId : null,
+        workflowIds:
+          workflowMatches?.filter((match) => match.questionId === question.id).map((match) => match.workflowId) ?? []
+      }
+    ]
+  })
   return {
     formId: form.id,
     revision: publicForm.revision,
@@ -291,15 +318,7 @@ export function captureCheckoutForm(
             }
           ]
     }),
-    consent:
-      submission.optIn && form.marketing && publicForm.optInWording
-        ? {
-            wording: publicForm.optInWording,
-            at: at.toISOString(),
-            segmentId: form.marketing.segmentId,
-            workflowId: form.marketing.workflowId
-          }
-        : undefined
+    consent: consent.length ? consent : undefined
   }
 }
 

@@ -1,4 +1,4 @@
-import type { EmailCopy, WorkflowInput } from './validation'
+import type { EmailCopy, WorkflowInput, WorkflowTrigger } from './validation'
 
 export type Locale = 'en' | 'nl'
 export interface Contact {
@@ -21,6 +21,7 @@ export interface Workflow extends WorkflowInput {
   revision: number
   paused: boolean
   enrolled: number
+  triggers: WorkflowTrigger[]
 }
 export interface Broadcast {
   id: string
@@ -71,4 +72,10 @@ export interface BroadcastPreview {
   messages: Partial<Record<Locale, MarketingEmailPreview>>
 }
 export type WorkflowStep = WorkflowInput['steps'][number]
+export interface CheckoutTriggerForm {
+  id: string
+  name: string
+  archived: boolean
+  questions: { id: string; label: Record<Locale, string> }[]
+}
 export type StoredWorkflowStep = { waitMinutes: number; copy: EmailSnapshot; action?: WorkflowStep['action'] }

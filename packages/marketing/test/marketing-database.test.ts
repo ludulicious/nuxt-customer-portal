@@ -47,12 +47,56 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       legacySteps
     ])
     await db.query(await readFile(new URL('../migrations/0001_email_definitions.sql', import.meta.url), 'utf8'))
+    const legacyForm = randomUUID()
+    const legacyWording = { en: 'Email me updates', nl: 'Stuur mij updates' }
+    await db.query(
+      "INSERT INTO products.checkout_form (id,store_id,name,definition) VALUES($1,'other','Legacy signup',$2)",
+      [
+        legacyForm,
+        { questions: [], marketing: { wording: legacyWording, segmentId: null, workflowId: legacyWorkflow } }
+      ]
+    )
+    const legacyOrder = randomUUID()
+    const legacyContact = randomUUID()
+    await db.query(
+      "INSERT INTO products.orders(id,store_id,request_id,request_hash,email,snapshot) VALUES($1,'other',$1,$1,'legacy@example.test','{}')",
+      [legacyOrder]
+    )
+    await db.query(
+      "INSERT INTO marketing.contact(id,store_id,email,name,locale,unsubscribe_token) VALUES($1,'other','legacy@example.test','Legacy','en',$2)",
+      [legacyContact, randomUUID()]
+    )
+    await db.query(
+      "INSERT INTO marketing.source(order_id,store_id,contact_id,wording,locale,form_revision,consent_at,workflow_id) VALUES($1,'other',$2,$3,'en','legacy:1:en:1',now(),$4)",
+      [legacyOrder, legacyContact, legacyWording.en, legacyWorkflow]
+    )
+    await db.query(
+      await readFile(new URL('../migrations/0002_workflow_checkout_triggers.sql', import.meta.url), 'utf8')
+    )
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
+    const forms = await import('@nuxt-customer-portal/products/server/utils/checkout-forms')
+    const { transaction } = await import('@nuxt-customer-portal/products/server/utils/database')
+    forms.registerCheckoutMarketing({
+      options: repository.marketingOptions,
+      ready: async () => true,
+      workflowMatches: repository.checkoutWorkflowMatches
+    })
     const { handleMarketingWebhook, processDelivery } = await import('../server/utils/delivery')
     const { encryptPortalSecret } = await import('@nuxt-customer-portal/core/server/utils/portal-encryption')
     const migrated = (await repository.listWorkflows('other', { page: 1, search: '' })).items[0]!
+    const [migratedQuestion] = (await forms.getCheckoutForm('other', legacyForm)).questions
+    assert.equal(migratedQuestion?.type, 'marketing')
+    assert.deepEqual(migratedQuestion?.label, legacyWording)
+    assert.deepEqual(migrated.triggers, [
+      { type: 'checkout-opt-in', formId: legacyForm, questionId: migratedQuestion!.id }
+    ])
+    assert.deepEqual(
+      (await db.query('SELECT question_id,workflow_ids,wording FROM marketing.source WHERE order_id=$1', [legacyOrder]))
+        .rows,
+      [{ question_id: '', workflow_ids: [legacyWorkflow], wording: legacyWording.en }]
+    )
     assert.equal(migrated.steps[0]?.waitMinutes, 30)
     const [migratedEmail] = (await repository.listMarketingEmails('other', { page: 1, search: '' })).items
     assert.deepEqual(migrated.steps[0]?.action, { type: 'email', emailId: migratedEmail!.id })
@@ -82,13 +126,81 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       { statusCode: 404 }
     )
     assert.deepEqual(await repository.listMarketingEmailOptions('store'), [{ id: email.id, name: email.name }])
+    const signup = {
+      type: 'marketing' as const,
+      id: randomUUID(),
+      required: false as const,
+      segmentId: segment.id,
+      label: { en: 'Email me guide tips', nl: 'Stuur mij tips over de gids' }
+    }
+    const events = {
+      ...signup,
+      id: randomUUID(),
+      segmentId: null,
+      label: { en: 'Email me workshop updates', nl: 'Stuur mij updates over workshops' }
+    }
+    const form = await forms.saveCheckoutForm('store', { name: 'Guide opt-ins', questions: [signup, events] })
+    const alternate = await forms.saveCheckoutForm('store', { name: 'Workshop opt-in', questions: [events] })
+    const first = { type: 'checkout-opt-in' as const, formId: form.id, questionId: signup.id }
+    const second = { ...first, questionId: events.id }
+    const alternateTrigger = { ...second, formId: alternate.id }
     const workflow = await repository.saveWorkflow('store', {
       name: 'Guide follow-up',
+      triggers: [first, second, alternateTrigger],
       steps: [
         { waitMinutes: 0, action },
         { waitMinutes: 1440, action }
       ]
     })
+    const followUp = await repository.saveWorkflow('store', {
+      name: 'Second guide follow-up',
+      triggers: [first],
+      steps: [{ waitMinutes: 1440, action }]
+    })
+    assert.equal((await repository.checkoutTriggerForms('store')).length, 2)
+    await assert.rejects(
+      repository.saveWorkflow('other', {
+        name: 'Foreign trigger',
+        steps: [{ waitMinutes: 0, action: { type: 'email', emailId: migratedEmail!.id } }],
+        triggers: [first]
+      }),
+      { statusCode: 409 }
+    )
+    await assert.rejects(forms.saveCheckoutForm('store', { name: form.name, questions: [events] }, form.id), {
+      statusCode: 409
+    })
+    await forms.setCheckoutFormArchived('store', alternate.id, true)
+    await assert.rejects(
+      repository.saveWorkflow('store', {
+        name: 'Archived trigger',
+        steps: [{ waitMinutes: 0, action }],
+        triggers: [alternateTrigger]
+      }),
+      { statusCode: 409 }
+    )
+    const product = { checkoutFormId: form.id } as import('@nuxt-customer-portal/products/shared/types').Product
+    const capture = await transaction(async (tx) => {
+      const resolved = await forms.resolveCheckoutForm('store', product, 'nl', undefined, tx)
+      return forms.captureCheckoutForm(resolved, {
+        revision: resolved!.publicForm.revision,
+        answers: { [signup.id]: true, [events.id]: true }
+      })
+    })
+    assert.deepEqual(
+      (await forms.resolveCheckoutForm('store', product, 'nl', undefined, undefined, false))?.publicForm.questions,
+      []
+    )
+    assert.ok(Array.isArray(capture?.consent) && capture.consent.length === 2)
+    // Changes made after checkout must not redirect a buyer's pending signup.
+    await repository.saveWorkflow(
+      'store',
+      {
+        name: 'Second guide follow-up',
+        triggers: [],
+        steps: [{ waitMinutes: 1440, action }]
+      },
+      followUp.id
+    )
     const order = async (
       status: string,
       mode: string,
@@ -103,17 +215,20 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
         storeMode: mode,
         billing: { name: 'Buyer' },
         planningChangeAppointmentId: change ? 'appointment' : undefined,
-        checkoutForm: {
-          revision: 'form:1:nl:1',
-          consent: optIn
+        checkoutForm:
+          status === 'accepted'
             ? {
-                wording: 'Stuur mij aanbiedingen',
-                at: new Date().toISOString(),
-                segmentId: segment.id,
-                workflowId: workflow.id
+                revision: 'form:1:nl:1',
+                consent: {
+                  wording: 'Stuur mij aanbiedingen',
+                  at: new Date().toISOString(),
+                  segmentId: segment.id,
+                  workflowId: workflow.id
+                }
               }
-            : undefined
-        }
+            : optIn
+              ? capture
+              : undefined
       }
       await db.query(
         'INSERT INTO products.orders(id,store_id,request_id,request_hash,email,snapshot,status,total) VALUES($1,$2,$1,$1,$3,$4,$5,$6)',
@@ -129,6 +244,18 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await order('paid', 'live')
     assert.equal(await consent.collectCompletedOrderConsents('store'), 1)
     assert.equal(await consent.collectCompletedOrderConsents('store'), 0)
+    assert.equal(
+      (
+        await db.query(
+          "SELECT count(*)::int AS count FROM marketing.delivery WHERE kind='confirmation' AND store_id='store'"
+        )
+      ).rows[0].count,
+      1
+    )
+    assert.equal(
+      (await db.query("SELECT count(*)::int AS count FROM marketing.source WHERE store_id='store'")).rows[0].count,
+      2
+    )
 
     let buyer = (await repository.listContacts('store', { page: 1, search: '' })).items[0]!
     assert.equal(buyer.status, 'pending')
@@ -140,12 +267,15 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     assert.equal((await consent.confirmContact(tokens.confirmation_token)).success, true)
     assert.equal((await consent.confirmContact(tokens.confirmation_token)).success, false)
     await assert.rejects(repository.setMembership('other', other.id, buyer.id, true), { statusCode: 404 })
-    assert.equal((await repository.listContacts('other', { page: 1, search: '' })).total, 0)
+    assert.deepEqual(
+      (await repository.listContacts('other', { page: 1, search: '' })).items.map(({ id }) => id),
+      [legacyContact]
+    )
     await order('accepted', 'live', buyer.email, 3900)
     await consent.collectCompletedOrderConsents('store')
     buyer = (await repository.listContacts('store', { page: 1, search: '' })).items[0]!
     assert.equal(buyer.customer, true)
-    assert.deepEqual(buyer.workflows, [workflow.id])
+    assert.deepEqual(new Set(buyer.workflows), new Set([workflow.id, followUp.id]))
     assert.deepEqual(buyer.segments, [segment.id])
     assert.equal((await repository.enrollManually('store', workflow.id, buyer.id)).enrolled, false)
 
@@ -179,7 +309,12 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       sender_name: 'Shop',
       address: 'Store address'
     }
-    const workflowJob = (await db.query("SELECT id FROM marketing.delivery WHERE kind='workflow'")).rows[0].id
+    const workflowJob = (
+      await db.query(
+        'SELECT d.id FROM marketing.delivery d JOIN marketing.enrollment e ON e.id=d.enrollment_id WHERE e.workflow_id=$1',
+        [workflow.id]
+      )
+    ).rows[0].id
     await repository.setWorkflowPaused('store', workflow.id, true)
     assert.equal(await processDelivery(workflowJob, sender, '', 'en', send), false)
     await repository.setWorkflowPaused('store', workflow.id, false)
@@ -192,7 +327,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     assert.deepEqual(results.toSorted(), [false, true])
     assert.equal(
       (await db.query("SELECT count(*)::int AS count FROM marketing.delivery WHERE kind='workflow'")).rows[0].count,
-      2
+      3
     )
 
     const requestId = randomUUID()

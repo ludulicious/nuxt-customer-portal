@@ -29,7 +29,8 @@ const sliderScale = z
       ctx.addIssue({ code: 'custom', path: ['step'], message: 'Slider step must divide the range' })
     }
   })
-export const checkoutQuestionTypes = ['short', 'long', 'choice', 'checkbox', 'slider', 'multiple'] as const
+export const checkoutQuestionTypes = ['short', 'long', 'choice', 'checkbox', 'slider', 'multiple', 'marketing'] as const
+export const maxCheckoutQuestions = 40
 
 const checkoutQuestions = z
   .array(
@@ -39,33 +40,26 @@ const checkoutQuestions = z
       z.object({ ...questionBase, type: z.literal('checkbox') }),
       z.object({ ...questionBase, type: z.literal('slider'), scale: sliderScale }),
       z.object({ ...questionBase, type: z.literal('choice'), options: questionOptions }),
-      z.object({ ...questionBase, type: z.literal('multiple'), options: questionOptions })
+      z.object({ ...questionBase, type: z.literal('multiple'), options: questionOptions }),
+      z.object({ ...questionBase, type: z.literal('marketing'), required: z.literal(false), segmentId: id.nullable() })
     ])
   )
-  .max(20)
+  .max(maxCheckoutQuestions)
   .refine(uniqueIds)
 
 export const checkoutFormPreviewSchema = z.object({
   locale: z.enum(['en', 'nl']),
-  questions: checkoutQuestions,
-  optInWording: localized(500).nullable()
+  questions: checkoutQuestions
 })
 
 export const checkoutFormSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
-    questions: checkoutQuestions,
-    marketing: z
-      .object({ wording: localized(500), segmentId: id.nullable(), workflowId: id.nullable() })
-      .refine((value) => value.segmentId || value.workflowId, {
-        path: ['segmentId'],
-        message: 'Select a segment or workflow'
-      })
-      .nullable()
+    questions: checkoutQuestions
   })
-  .refine((value) => value.questions.length || value.marketing, {
+  .refine((value) => value.questions.length, {
     path: ['questions'],
-    message: 'Add a question or marketing opt-in'
+    message: 'Add a question'
   })
 
 export function checkoutFormSchemaFor(languages: readonly Locale[]) {
@@ -84,9 +78,6 @@ export function checkoutFormSchemaFor(languages: readonly Locale[]) {
           })
         }
       })
-      if (form.marketing) {
-        requireText(form.marketing.wording[language], ['marketing', 'wording'])
-      }
     }
   })
 }
@@ -107,8 +98,7 @@ export const offerCheckoutFormSchema = z.discriminatedUnion('mode', [
 const checkoutAnswer = z.union([z.string().trim().max(3000), z.boolean(), z.int(), z.array(id).max(20)])
 export const checkoutFormSubmissionSchema = z.object({
   revision: z.string().max(100),
-  answers: z.record(id, checkoutAnswer).refine((answers) => Object.keys(answers).length <= 20),
-  optIn: z.boolean()
+  answers: z.record(id, checkoutAnswer).refine((answers) => Object.keys(answers).length <= maxCheckoutQuestions)
 })
 
 export type CheckoutFormInput = z.infer<typeof checkoutFormSchema>
@@ -129,25 +119,42 @@ export type PublicCheckoutQuestion = {
   labelHtml?: string
   required: boolean
 } & (
-  | { type: 'short' | 'long' | 'checkbox' }
+  | { type: 'short' | 'long' | 'checkbox' | 'marketing' }
   | { type: 'choice' | 'multiple'; options: { id: string; label: string }[] }
   | { type: 'slider'; scale: z.infer<typeof sliderScale> }
 )
 export interface PublicCheckoutForm {
   revision: string
   questions: PublicCheckoutQuestion[]
-  optInWording?: string
 }
 export type CheckoutFormPreview = Omit<PublicCheckoutForm, 'revision'> & {
   appearance: CheckoutAppearance
   markdownStyle: MarkdownStyle
+}
+interface ConsentEvidence {
+  wording: string
+  at: string
+  segmentId: string | null
+}
+export interface CheckoutConsent extends ConsentEvidence {
+  questionId: string
+  workflowIds: string[]
 }
 export interface CheckoutFormSnapshot {
   formId: string
   revision: string
   name: string
   answers: { questionId: string; label: string; labelHtml?: string; value: CheckoutAnswer }[]
-  consent?: { wording: string; at: string; segmentId: string | null; workflowId: string | null }
+  consent?: CheckoutConsent[] | (ConsentEvidence & { workflowId: string | null })
+}
+
+export function checkoutConsents(snapshot?: CheckoutFormSnapshot): CheckoutConsent[] {
+  const consent = snapshot?.consent
+  if (!consent || Array.isArray(consent)) {
+    return consent ?? []
+  }
+  const { workflowId, ...evidence } = consent
+  return [{ ...evidence, questionId: '', workflowIds: workflowId ? [workflowId] : [] }]
 }
 
 export function checkoutFormId(defaultId?: string | null, offer?: OfferCheckoutForm) {
@@ -167,6 +174,9 @@ export function checkoutAnswerSchema(form?: PublicCheckoutForm, errors?: { requi
   const invalid = errors?.invalid ?? 'Enter a valid answer'
   for (const question of form?.questions ?? []) {
     switch (question.type) {
+      case 'marketing':
+        shape[question.id] = z.boolean({ error: invalid }).optional()
+        break
       case 'checkbox':
         shape[question.id] = z
           .boolean({ error: invalid })

@@ -2,6 +2,7 @@
 import { useClipboard } from '@vueuse/core'
 import { formatMoney } from '../../../../../shared/money'
 import { canFulfillOrderLine } from '../../../../../shared/fulfillment'
+import { checkoutConsents } from '../../../../../shared/checkout-forms'
 
 definePageMeta({ key: (route) => route.path })
 const route = useRoute()
@@ -12,6 +13,7 @@ const { copy } = useClipboard()
 const id = String(route.params.id)
 const { data, pending, error, refresh } = await useAsyncData(`admin-order-${id}`, () => api.order(id))
 const order = computed(() => data.value?.order)
+const consents = computed(() => checkoutConsents(order.value?.snapshot.checkoutForm))
 const busy = ref('')
 const returnTo = computed(() => {
   const value = route.query.ordersReturnTo
@@ -185,12 +187,7 @@ useHead({ title: () => order.value?.booking_reference || t('products.adminOrder.
           >
         </div>
       </UCard>
-      <UCard
-        v-if="
-          order.snapshot.checkoutForm &&
-          (order.snapshot.checkoutForm.answers.length || order.snapshot.checkoutForm.consent)
-        "
-      >
+      <UCard v-if="order.snapshot.checkoutForm && (order.snapshot.checkoutForm.answers.length || consents.length)">
         <template #header
           ><h2 class="font-semibold">{{ order.snapshot.checkoutForm.name }}</h2></template
         >
@@ -209,15 +206,15 @@ useHead({ title: () => order.value?.booking_reference || t('products.adminOrder.
               {{ typeof answer.value === 'boolean' ? t(answer.value ? 'products.yes' : 'products.no') : answer.value }}
             </dd>
           </div>
-          <div v-if="order.snapshot.checkoutForm.consent">
+          <div v-for="consent in consents" :key="consent.questionId">
             <dt class="text-sm text-muted">
               {{
                 t('products.checkoutForms.optedInAt', {
-                  date: new Date(order.snapshot.checkoutForm.consent.at).toLocaleString(locale)
+                  date: new Date(consent.at).toLocaleString(locale)
                 })
               }}
             </dt>
-            <dd class="whitespace-pre-wrap break-words">{{ order.snapshot.checkoutForm.consent.wording }}</dd>
+            <dd class="whitespace-pre-wrap break-words">{{ consent.wording }}</dd>
           </div>
         </dl>
       </UCard>

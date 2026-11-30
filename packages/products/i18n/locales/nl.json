@@ -1,6 +1,9 @@
 {
   "products": {
     "checkoutForms": {
+      "marketing": "Marketingaanmelding",
+      "marketingQuestionHelp": "Kopers kunnen Ja of Nee kiezen. Beheer workflowkoppelingen via Marketing → Workflows → Starttriggers.",
+      "triggerInUse": "Verwijder eerst de starttriggers bij Marketing → Workflows voordat je deze aanmeldvraag verwijdert of het vraagtype wijzigt.",
       "title": "Bestelformulieren",
       "intro": "Maak herbruikbare vragen en koppel een formulier aan een product of geplande aanbieding.",
       "form": "Bestelformulier",
@@ -44,10 +47,7 @@
       "addOption": "Optie toevoegen",
       "addQuestion": "Vraag toevoegen",
       "optedInAt": "Marketingtoestemming bij het afrekenen op {date}",
-      "optIn": "Bied een optionele marketingaanmelding aan",
-      "consentWording": "Toestemmingstekst",
       "segment": "Toevoegen aan segment",
-      "workflow": "Workflow starten",
       "inherit": "Standaardformulier van het product gebruiken",
       "none": "Geen",
       "unavailable": "Selectie niet beschikbaar",

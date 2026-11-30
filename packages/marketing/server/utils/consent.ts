@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
 import type { OrderSnapshot } from '@nuxt-customer-portal/products/shared/types'
+import { checkoutConsents } from '@nuxt-customer-portal/products/shared/checkout-forms'
 import type { Contact } from '../../shared/types'
 import { addMembership, enroll } from './repository'
 
@@ -22,8 +23,8 @@ interface OrderSource {
 const confirmLifetime = 2 * 24 * 60 * 60 * 1000
 
 async function applySources(tx: PoolClient, contact: ContactRow) {
-  const sources = await rows<{ order_id: string; segment_id: string | null; workflow_id: string | null }>(
-    'SELECT order_id,segment_id,workflow_id FROM marketing.source WHERE contact_id=$1 AND NOT processed ORDER BY consent_at,order_id',
+  const sources = await rows<{ segment_id: string | null; workflow_ids: string[] }>(
+    'SELECT segment_id,workflow_ids FROM marketing.source WHERE contact_id=$1 AND NOT processed ORDER BY consent_at,order_id,question_id',
     [contact.id],
     tx
   )
@@ -31,8 +32,8 @@ async function applySources(tx: PoolClient, contact: ContactRow) {
     if (source.segment_id) {
       await addMembership(tx, contact.store_id, contact.id, source.segment_id)
     }
-    if (source.workflow_id) {
-      await enroll(tx, contact.store_id, contact.id, source.workflow_id)
+    for (const workflowId of source.workflow_ids) {
+      await enroll(tx, contact.store_id, contact.id, workflowId)
     }
   }
   await tx.query(
@@ -43,8 +44,8 @@ async function applySources(tx: PoolClient, contact: ContactRow) {
 
 export async function ingestOrder(order: OrderSource, at = new Date()) {
   const form = order.snapshot.checkoutForm
-  const consent = form?.consent
-  if (!form || !consent || order.snapshot.storeMode !== 'live' || order.snapshot.planningChangeAppointmentId) {
+  const consents = checkoutConsents(form)
+  if (!form || !consents.length || order.snapshot.storeMode !== 'live' || order.snapshot.planningChangeAppointmentId) {
     return
   }
   await transaction(async (tx) => {
@@ -59,26 +60,31 @@ export async function ingestOrder(order: OrderSource, at = new Date()) {
       [order.store_id, email],
       tx
     )
-    const blocked =
-      contact!.status === 'suppressed' ||
-      (!!contact!.withdrawn_at && Date.parse(consent.at) <= contact!.withdrawn_at.getTime())
-    const inserted = await tx.query(
-      `INSERT INTO marketing.source(order_id,store_id,contact_id,wording,locale,form_revision,consent_at,processed,segment_id,workflow_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(order_id) DO NOTHING`,
-      [
-        order.id,
-        order.store_id,
-        contact!.id,
-        consent.wording,
-        order.snapshot.locale,
-        form.revision,
-        consent.at,
-        blocked,
-        consent.segmentId,
-        consent.workflowId
-      ]
-    )
-    if (!inserted.rowCount || blocked) {
+    let hasNewConsent = false
+    for (const consent of consents) {
+      const blocked =
+        contact!.status === 'suppressed' ||
+        (!!contact!.withdrawn_at && Date.parse(consent.at) <= contact!.withdrawn_at.getTime())
+      const inserted = await tx.query(
+        `INSERT INTO marketing.source(order_id,question_id,store_id,contact_id,wording,locale,form_revision,consent_at,processed,segment_id,workflow_ids)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(order_id,question_id) DO NOTHING`,
+        [
+          order.id,
+          consent.questionId,
+          order.store_id,
+          contact!.id,
+          consent.wording,
+          order.snapshot.locale,
+          form.revision,
+          consent.at,
+          blocked,
+          consent.segmentId,
+          consent.workflowIds
+        ]
+      )
+      hasNewConsent ||= !blocked && !!inserted.rowCount
+    }
+    if (!hasNewConsent) {
       return
     }
     if (contact!.status === 'confirmed') {

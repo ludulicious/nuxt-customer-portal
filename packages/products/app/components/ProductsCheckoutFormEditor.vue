@@ -4,6 +4,7 @@ import type { Locale } from '../../shared/types'
 import {
   checkoutFormSchemaFor,
   checkoutQuestionTypes,
+  maxCheckoutQuestions,
   type CheckoutFormInput,
   type CheckoutMarketingOptions
 } from '../../shared/checkout-forms'
@@ -48,10 +49,12 @@ watch(previewOpen, async (open) => {
   }
 })
 const types = computed(() =>
-  checkoutQuestionTypes.map((value) => ({
-    value,
-    label: t(`products.checkoutForms.${value}`)
-  }))
+  checkoutQuestionTypes
+    .filter((value) => value !== 'marketing' || props.marketing || state.questions.some((q) => q.type === 'marketing'))
+    .map((value) => ({
+      value,
+      label: t(`products.checkoutForms.${value}`)
+    }))
 )
 const blankOption = () => ({ id: crypto.randomUUID(), label: { en: '', nl: '' } })
 function addQuestion() {
@@ -60,7 +63,14 @@ function addQuestion() {
 function changeType(index: number, type: CheckoutFormInput['questions'][number]['type']) {
   const question = state.questions[index]!
   const base = { id: question.id, label: question.label, required: question.required }
-  if (type === 'choice' || type === 'multiple') {
+  if (type === 'marketing') {
+    state.questions[index] = {
+      ...base,
+      type,
+      required: false,
+      segmentId: question.type === 'marketing' ? question.segmentId : null
+    }
+  } else if (type === 'choice' || type === 'multiple') {
     state.questions[index] = {
       ...base,
       type,
@@ -84,9 +94,6 @@ function move(index: number, delta: number) {
     state.questions.splice(destination, 0, question!)
   }
 }
-function toggleMarketing(enabled: boolean) {
-  state.marketing = enabled ? { wording: { en: '', nl: '' }, segmentId: null, workflowId: null } : null
-}
 function choices(items: { id: string; name: string }[], selected: string | null) {
   const options = items.map((item) => ({ value: item.id, label: item.name }))
   if (selected && !items.some((item) => item.id === selected)) {
@@ -97,7 +104,7 @@ function choices(items: { id: string; name: string }[], selected: string | null)
 const root = useTemplateRef<HTMLElement>('root')
 async function showInvalidLanguage(event: { errors: Array<{ name?: string }> }) {
   const first = event.errors[0]?.name
-  const language = first?.match(/\.(?:label|wording)\.(en|nl)$/)?.[1]
+  const language = first?.match(/\.label\.(en|nl)$/)?.[1]
   if (language === 'en' || language === 'nl') {
     selectedLanguage.value = language
   }
@@ -161,7 +168,7 @@ onMounted(async () => {
               <UFormField :name="`questions.${index}.type`" :label="t('products.checkoutForms.type')">
                 <USelect :model-value="question.type" :items="types" @update:model-value="changeType(index, $event)" />
               </UFormField>
-              <UFormField :name="`questions.${index}.required`">
+              <UFormField v-if="question.type !== 'marketing'" :name="`questions.${index}.required`">
                 <UCheckbox v-model="question.required" :label="t('products.checkoutForms.required')" />
               </UFormField>
               <div class="flex">
@@ -253,54 +260,30 @@ onMounted(async () => {
                 <UInput v-model.number="question.scale.step" type="number" class="w-full" />
               </UFormField>
             </div>
+            <template v-else-if="question.type === 'marketing'">
+              <p class="text-sm text-muted">{{ t('products.checkoutForms.marketingQuestionHelp') }}</p>
+              <UFormField :name="`questions.${index}.segmentId`" :label="t('products.checkoutForms.segment')">
+                <USelect
+                  :model-value="question.segmentId || 'none'"
+                  :items="choices(marketing?.segments ?? [], question.segmentId)"
+                  :disabled="!marketing"
+                  class="w-full sm:w-auto"
+                  @update:model-value="question.segmentId = $event === 'none' ? null : $event"
+                />
+              </UFormField>
+            </template>
           </div>
           <UButton
             icon="i-lucide-plus"
             color="neutral"
             variant="outline"
             size="sm"
-            :disabled="state.questions.length >= 20"
+            :disabled="state.questions.length >= maxCheckoutQuestions"
             @click="addQuestion"
           >
             {{ t('products.checkoutForms.addQuestion') }}
           </UButton>
         </UFormField>
-        <UFormField v-if="marketing || state.marketing" name="marketing">
-          <UCheckbox
-            :model-value="!!state.marketing"
-            :label="t('products.checkoutForms.optIn')"
-            @update:model-value="toggleMarketing($event === true)"
-          />
-        </UFormField>
-        <UFormField
-          v-if="state.marketing"
-          :key="selectedLanguage"
-          :name="`marketing.wording.${selectedLanguage}`"
-          :label="t('products.checkoutForms.consentWording')"
-          required
-        >
-          <UTextarea v-model="state.marketing.wording[selectedLanguage]" class="w-full" />
-        </UFormField>
-        <div v-if="state.marketing" class="grid gap-3 sm:grid-cols-2">
-          <UFormField name="marketing.segmentId" :label="t('products.checkoutForms.segment')">
-            <USelect
-              :model-value="state.marketing.segmentId || 'none'"
-              :items="choices(marketing?.segments ?? [], state.marketing.segmentId)"
-              :disabled="!marketing"
-              class="w-full"
-              @update:model-value="state.marketing.segmentId = $event === 'none' ? null : $event"
-            />
-          </UFormField>
-          <UFormField name="marketing.workflowId" :label="t('products.checkoutForms.workflow')">
-            <USelect
-              :model-value="state.marketing.workflowId || 'none'"
-              :items="choices(marketing?.workflows ?? [], state.marketing.workflowId)"
-              :disabled="!marketing"
-              class="w-full"
-              @update:model-value="state.marketing.workflowId = $event === 'none' ? null : $event"
-            />
-          </UFormField>
-        </div>
         <div class="flex flex-wrap justify-end gap-2">
           <UButton
             ref="previewButton"

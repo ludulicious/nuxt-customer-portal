@@ -34,7 +34,26 @@ const emailCopySchema = z
     }
   })
 export const marketingEmailSchema = namedSchema.extend({ copy: emailCopySchema })
+const checkoutTriggerSchema = z.object({
+  type: z.literal('checkout-opt-in'),
+  formId: idSchema,
+  questionId: idSchema
+})
 export const workflowSchema = namedSchema.extend({
+  triggers: z
+    .array(checkoutTriggerSchema)
+    .max(40)
+    .superRefine((triggers, ctx) => {
+      const seen = new Set<string>()
+      triggers.forEach((trigger, index) => {
+        const key = trigger.formId + ':' + trigger.questionId
+        if (seen.has(key)) {
+          ctx.addIssue({ code: 'custom', path: [index, 'questionId'], message: 'duplicateTrigger' })
+        }
+        seen.add(key)
+      })
+    })
+    .optional(),
   steps: z
     .array(
       z.object({
@@ -89,6 +108,7 @@ export const webhookSchema = z.object({
 export type EmailCopy = z.infer<typeof emailCopySchema>
 export type MarketingEmailInput = z.infer<typeof marketingEmailSchema>
 export type WorkflowInput = z.infer<typeof workflowSchema>
+export type WorkflowTrigger = z.infer<typeof checkoutTriggerSchema>
 export type BroadcastInput = z.infer<typeof broadcastSchema>
 export type SendBroadcastInput = z.infer<typeof sendBroadcastSchema>
 export type SenderInput = z.infer<typeof senderSchema>

@@ -20,7 +20,6 @@ const pending = ref(true)
 const error = ref<'previewInvalid' | 'previewError'>()
 const retry = ref(0)
 const answers = ref<Record<string, CheckoutAnswer | undefined>>({})
-const optIn = ref(false)
 
 watch(
   [language, retry],
@@ -31,13 +30,9 @@ watch(
     error.value = undefined
     preview.value = undefined
     answers.value = {}
-    optIn.value = false
     try {
       const [result] = await Promise.all([
-        previewCheckoutForm(
-          { locale, questions: props.draft.questions, optInWording: props.draft.marketing?.wording ?? null },
-          controller.signal
-        ),
+        previewCheckoutForm({ locale, questions: props.draft.questions }, controller.signal),
         loadLocaleMessages(locale)
       ])
       if (!controller.signal.aborted) {
@@ -81,7 +76,7 @@ watch(
       "
     />
     <div
-      v-else-if="preview && (preview.questions.length || preview.optInWording)"
+      v-else-if="preview?.questions.length"
       class="checkout-theme billing-form"
       :style="checkoutThemeStyle(preview.appearance)"
       :lang="language"
@@ -94,9 +89,6 @@ watch(
         :theme="preview.markdownStyle"
         :locale="language"
       />
-      <UFormField v-if="preview.optInWording" name="optIn">
-        <UCheckbox v-model="optIn" :label="preview.optInWording" />
-      </UFormField>
     </div>
     <p v-else class="text-sm text-muted">{{ t('products.checkoutForms.previewEmpty') }}</p>
   </div>
