@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { CheckoutAnswer, PublicCheckoutQuestion } from '../../shared/checkout-forms'
 import type { MarkdownStyle } from '../../shared/markdown-style'
+import type { Locale } from '../../shared/types'
 
-const props = defineProps<{ question: PublicCheckoutQuestion; theme?: MarkdownStyle }>()
+const props = defineProps<{ question: PublicCheckoutQuestion; theme?: MarkdownStyle; locale?: Locale }>()
 const answer = defineModel<CheckoutAnswer | undefined>()
 const { t } = useI18n()
+const copy = (key: string, values: Record<string, number> = {}) => t(key, values, { locale: props.locale })
 const labelId = useId()
 
 const choices = computed(() =>
@@ -45,7 +47,7 @@ function setSlider(value: number | number[] | undefined) {
     <USelect
       v-else-if="question.type === 'choice'"
       :model-value="text || 'no-answer'"
-      :items="[{ value: 'no-answer', label: t('products.checkoutForms.selectAnswer') }, ...choices]"
+      :items="[{ value: 'no-answer', label: copy('products.checkoutForms.selectAnswer') }, ...choices]"
       :aria-labelledby="labelId"
       :aria-required="question.required"
       class="w-full"
@@ -57,16 +59,19 @@ function setSlider(value: number | number[] | undefined) {
       :items="choices"
       value-key="value"
       multiple
-      :placeholder="t('products.checkoutForms.selectAnswers')"
+      :placeholder="copy('products.checkoutForms.selectAnswers')"
+      :search-input="{ placeholder: copy('products.checkoutForms.searchAnswers') }"
       :aria-labelledby="labelId"
       :aria-required="question.required"
       class="w-full"
       @update:model-value="answer = $event"
-    />
+    >
+      <template #empty>{{ copy('products.checkoutForms.noMatchingAnswers') }}</template>
+    </USelectMenu>
     <UCheckbox
       v-else-if="question.type === 'checkbox'"
       :model-value="answer === true"
-      :label="t('products.yes')"
+      :label="copy('products.yes')"
       :aria-labelledby="labelId"
       :aria-required="question.required"
       @update:model-value="answer = $event === true"
@@ -83,7 +88,9 @@ function setSlider(value: number | number[] | undefined) {
         @update:model-value="setSlider"
       />
       <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-        <span>{{ t('products.checkoutForms.sliderRange', { min: question.scale.min, max: question.scale.max }) }}</span>
+        <span>{{
+          copy('products.checkoutForms.sliderRange', { min: question.scale.min, max: question.scale.max })
+        }}</span>
         <UButton
           v-if="answer === undefined"
           type="button"
@@ -92,11 +99,11 @@ function setSlider(value: number | number[] | undefined) {
           variant="outline"
           @click="answer = question.scale.min"
         >
-          {{ t('products.checkoutForms.sliderUseValue', { value: question.scale.min }) }}
+          {{ copy('products.checkoutForms.sliderUseValue', { value: question.scale.min }) }}
         </UButton>
         <template v-else>
           <span v-if="typeof answer === 'number'">{{
-            t('products.checkoutForms.sliderValue', { value: answer })
+            copy('products.checkoutForms.sliderValue', { value: answer })
           }}</span>
           <UButton
             v-if="!question.required"
@@ -106,7 +113,7 @@ function setSlider(value: number | number[] | undefined) {
             variant="ghost"
             @click="answer = undefined"
           >
-            {{ t('products.checkoutForms.clearAnswer') }}
+            {{ copy('products.checkoutForms.clearAnswer') }}
           </UButton>
         </template>
       </div>

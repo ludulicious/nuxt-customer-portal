@@ -98,7 +98,7 @@
       "kind": "business",
       "documentationPath": "/modules/products",
       "pageCount": 17,
-      "apiHandlerCount": 51,
+      "apiHandlerCount": 52,
       "apiFamilies": ["/api/products/**", "/api/store/**"]
     },
     {

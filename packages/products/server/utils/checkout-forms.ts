@@ -6,6 +6,7 @@ import {
   checkoutAnswerSchema,
   checkoutFormId,
   checkoutFormListSchema,
+  checkoutFormPreviewSchema,
   checkoutFormSchema,
   checkoutFormSchemaFor,
   type CheckoutAnswer,
@@ -13,12 +14,16 @@ import {
   type CheckoutForm,
   type CheckoutFormInput,
   type CheckoutFormOption,
+  type CheckoutFormPreview,
   type CheckoutFormSnapshot,
   type CheckoutFormSubmission,
   type CheckoutMarketingOptions,
+  type CheckoutQuestion,
   type PublicCheckoutForm,
   type PublicCheckoutQuestion
 } from '../../shared/checkout-forms'
+import { checkoutAppearanceSchema } from '../../shared/checkout-appearance'
+import { markdownStyleSchema } from '../../shared/markdown-style'
 import type { Locale, Page, Product } from '../../shared/types'
 import { rows, transaction } from './database'
 import { parseInput } from './validation'
@@ -181,6 +186,43 @@ export async function setProductCheckoutForm(storeId: string, productId: string,
   })
 }
 
+export function renderCheckoutQuestions(questions: CheckoutQuestion[], locale: Locale): PublicCheckoutQuestion[] {
+  return questions.map((question) => {
+    const label = checkoutCopy(question.label, locale)
+    const base = { id: question.id, label, labelHtml: renderDescription(label), required: question.required }
+    if (question.type === 'choice' || question.type === 'multiple') {
+      return {
+        ...base,
+        type: question.type,
+        options: question.options.map((item) => ({ id: item.id, label: checkoutCopy(item.label, locale) }))
+      }
+    }
+    if (question.type === 'slider') {
+      return { ...base, type: question.type, scale: question.scale }
+    }
+    return { ...base, type: question.type }
+  })
+}
+
+function checkoutCopy(value: Record<Locale, string>, locale: Locale) {
+  return value[locale] || value[locale === 'en' ? 'nl' : 'en']
+}
+
+export async function previewCheckoutForm(storeId: string, input: unknown): Promise<CheckoutFormPreview> {
+  const { locale, questions, optInWording } = parseInput(checkoutFormPreviewSchema, input)
+  const [store] = await rows<{ checkout_appearance: unknown; markdown_style: unknown }>(
+    'SELECT checkout_appearance, markdown_style FROM products.store WHERE organization_id=$1',
+    [storeId]
+  )
+  return {
+    questions: renderCheckoutQuestions(questions, locale),
+    optInWording:
+      optInWording && (await checkoutMarketingReady(storeId)) ? checkoutCopy(optInWording, locale) : undefined,
+    appearance: checkoutAppearanceSchema.parse(store?.checkout_appearance ?? {}),
+    markdownStyle: markdownStyleSchema.parse(store?.markdown_style ?? {})
+  }
+}
+
 export async function resolveCheckoutForm(
   storeId: string,
   product: Product,
@@ -198,28 +240,13 @@ export async function resolveCheckoutForm(
   if (form.archived) {
     return
   }
-  const copy = (value: Record<Locale, string>) => value[locale] || value[locale === 'en' ? 'nl' : 'en']
   const optInWording =
     form.marketing && (marketingReady ?? (await checkoutMarketingReady(storeId)))
-      ? copy(form.marketing.wording)
+      ? checkoutCopy(form.marketing.wording, locale)
       : undefined
   const publicForm: PublicCheckoutForm = {
     revision: `${form.id}:${form.revision}:${locale}:${optInWording ? 1 : 0}`,
-    questions: form.questions.map((question) => {
-      const label = copy(question.label)
-      const base = { id: question.id, label, labelHtml: renderDescription(label), required: question.required }
-      if (question.type === 'choice' || question.type === 'multiple') {
-        return {
-          ...base,
-          type: question.type,
-          options: question.options.map((item) => ({ id: item.id, label: copy(item.label) }))
-        }
-      }
-      if (question.type === 'slider') {
-        return { ...base, type: question.type, scale: question.scale }
-      }
-      return { ...base, type: question.type }
-    }),
+    questions: renderCheckoutQuestions(form.questions, locale),
     optInWording
   }
   return { form, publicForm }

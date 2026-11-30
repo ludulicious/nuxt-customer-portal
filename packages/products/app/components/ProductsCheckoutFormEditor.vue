@@ -32,11 +32,21 @@ const schema = useProductFormSchema(
   }
 )
 const selectedLanguage = ref(props.defaultLocale)
+const languages = computed(() => [
+  props.defaultLocale,
+  ...props.languages.filter((value) => value !== props.defaultLocale)
+])
 const languageOptions = computed(() =>
-  [props.defaultLocale, ...props.languages.filter((value) => value !== props.defaultLocale)].map((value) =>
-    portalLanguages.find((language) => language.value === value)!
-  )
+  languages.value.map((value) => portalLanguages.find((item) => item.value === value)!)
 )
+const previewOpen = ref(false)
+const previewButton = useTemplateRef('previewButton')
+watch(previewOpen, async (open) => {
+  if (!open) {
+    await nextTick()
+    previewButton.value?.$el.focus()
+  }
+})
 const types = computed(() =>
   checkoutQuestionTypes.map((value) => ({
     value,
@@ -291,7 +301,18 @@ onMounted(async () => {
             />
           </UFormField>
         </div>
-        <div class="flex justify-end gap-2">
+        <div class="flex flex-wrap justify-end gap-2">
+          <UButton
+            ref="previewButton"
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-eye"
+            :disabled="busy"
+            @click="previewOpen = true"
+          >
+            {{ t('products.checkoutForms.preview') }}
+          </UButton>
           <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
             t('products.cancel')
           }}</UButton>
@@ -300,4 +321,14 @@ onMounted(async () => {
       </UForm>
     </UCard>
   </div>
+  <UModal
+    v-if="previewOpen"
+    v-model:open="previewOpen"
+    :title="t('products.checkoutForms.preview')"
+    :description="t('products.checkoutForms.previewDescription')"
+  >
+    <template #body>
+      <ProductsCheckoutFormPreview :draft="state" :languages="languages" :initial-language="selectedLanguage" />
+    </template>
+  </UModal>
 </template>

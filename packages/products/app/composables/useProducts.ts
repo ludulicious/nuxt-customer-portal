@@ -2,6 +2,8 @@ import type {
   CheckoutForm,
   CheckoutFormInput,
   CheckoutFormOption,
+  CheckoutFormPreview,
+  CheckoutFormPreviewInput,
   CheckoutMarketingOptions
 } from '../../shared/checkout-forms'
 import type { ProductMediaSelection } from '../../shared/product-media'
@@ -65,6 +67,8 @@ export const useProducts = () => ({
 
   checkoutForms: (query: Record<string, unknown>, signal?: AbortSignal) =>
     $fetch<Page<CheckoutForm>, string>('/api/products/admin/checkout-forms', { query, signal }),
+  previewCheckoutForm: (body: CheckoutFormPreviewInput, signal?: AbortSignal) =>
+    $fetch<CheckoutFormPreview, string>('/api/products/admin/checkout-forms/preview', { method: 'POST', body, signal }),
   checkoutFormOptions: () =>
     $fetch<
       {
