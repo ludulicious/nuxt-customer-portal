@@ -61,7 +61,10 @@ async function change(contact: Contact, segmentId?: string) {
     :total="data?.total ?? 0"
     :page="query.page"
     :pending="pending"
-    :error="error ? t('marketing.loadFailed') : undefined"
+    :filtered="!!query.search"
+    :empty-title="t('marketing.emptyStates.contacts.title')"
+    :empty-description="t('marketing.emptyStates.contacts.description')"
+    :load-error="error ? t('marketing.loadFailed') : undefined"
     @page="setPage"
   >
     <UCard v-for="contact in data?.items" :key="contact.id">
@@ -86,7 +89,7 @@ async function change(contact: Contact, segmentId?: string) {
         </div>
       </div>
       <div v-if="selected?.id === contact.id" class="mt-4 space-y-3 border-t border-default pt-4">
-        <UAlert v-if="failure" color="error" :title="t('marketing.saveFailed')" />
+        <MarketingAlert v-if="failure" color="error" :title="t('marketing.saveFailed')" />
         <div v-if="contact.segments.length" class="flex flex-wrap gap-2">
           <UButton
             v-for="segment in options?.segments.filter((item) => contact.segments.includes(item.id))"

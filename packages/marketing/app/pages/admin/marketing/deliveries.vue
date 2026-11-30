@@ -11,7 +11,10 @@ const { data, search, pending, error, query, setPage } = useMarketingCollection(
     :total="data?.total ?? 0"
     :page="query.page"
     :pending="pending"
-    :error="error ? t('marketing.loadFailed') : undefined"
+    :filtered="!!query.search"
+    :empty-title="t('marketing.emptyStates.deliveries.title')"
+    :empty-description="t('marketing.emptyStates.deliveries.description')"
+    :load-error="error ? t('marketing.loadFailed') : undefined"
     @page="setPage"
   >
     <UCard v-for="delivery in data?.items" :key="delivery.id">

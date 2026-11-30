@@ -1,27 +1,68 @@
 <script setup lang="ts">
-defineProps<{ title: string; icon: string; total: number; page: number; pending: boolean; error?: string }>()
+defineProps<{
+  title: string
+  icon: string
+  total: number
+  page: number
+  pending: boolean
+  filtered: boolean
+  emptyTitle: string
+  emptyDescription: string
+  createLabel?: string
+  firstCreateLabel?: string
+  editing?: boolean
+  loadError?: string
+  actionError?: string
+}>()
 const search = defineModel<string>('search', { required: true })
-const emit = defineEmits<{ page: [page: number] }>()
+const emit = defineEmits<{ page: [page: number]; create: [] }>()
 const { t } = useI18n()
+const list = useTemplateRef<HTMLElement>('list')
+
+async function openCreate() {
+  emit('create')
+  await nextTick()
+  list.value?.querySelector<HTMLInputElement>('form input:not([type="hidden"]):not(:disabled)')?.focus()
+}
 </script>
 
 <template>
-  <ProductsShell :title="title" :icon="icon">
-    <template #actions><slot name="actions" /></template>
-    <template #controls>
-      <UInput
-        v-model="search"
-        :placeholder="t('marketing.search')"
-        :aria-label="t('marketing.search')"
-        icon="i-lucide-search"
-        class="w-full sm:max-w-xs"
-      />
-      <UAlert v-if="error" class="mt-3" color="error" :title="error" />
+  <ProductsShell :title="title" :icon="icon" constrained>
+    <template v-if="createLabel && (total || filtered) && !editing" #actions>
+      <UButton icon="i-lucide-plus" color="neutral" variant="outline" size="sm" @click="openCreate">
+        {{ createLabel }}
+      </UButton>
     </template>
-    <div class="space-y-3">
+    <template #controls>
+      <PortalListToolbar v-model:search="search" :search-placeholder="t('marketing.search')" />
+      <MarketingAlert
+        v-if="loadError || actionError"
+        class="mt-3"
+        color="error"
+        :title="loadError || actionError || ''"
+      />
+    </template>
+    <div ref="list" class="space-y-3">
       <slot />
       <USkeleton v-if="pending" class="h-16" />
-      <p v-else-if="!total" class="text-sm text-muted">{{ t('marketing.empty') }}</p>
+      <UEmpty
+        v-else-if="!total && !editing && !loadError"
+        :icon="filtered ? 'i-lucide-search' : icon"
+        :title="filtered ? t('marketing.empty') : emptyTitle"
+        :description="filtered ? t('marketing.emptySearchHelp') : emptyDescription"
+        variant="outline"
+        size="lg"
+        class="min-h-72"
+      >
+        <template v-if="filtered || firstCreateLabel" #actions>
+          <UButton v-if="filtered" color="neutral" variant="outline" @click="search = ''">
+            {{ t('marketing.clearSearch') }}
+          </UButton>
+          <UButton v-else size="lg" icon="i-lucide-plus" @click="openCreate">
+            {{ firstCreateLabel }}
+          </UButton>
+        </template>
+      </UEmpty>
     </div>
     <template #footer>
       <span>{{ t('marketing.records', total) }}</span>

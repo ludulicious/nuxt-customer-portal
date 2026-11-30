@@ -67,16 +67,25 @@ async function queue() {
     :total="data?.total ?? 0"
     :page="query.page"
     :pending="pending"
-    :error="error ? t('marketing.loadFailed') : failure"
+    :filtered="!!query.search"
+    :empty-title="t('marketing.emptyStates.broadcasts.title')"
+    :empty-description="t('marketing.emptyStates.broadcasts.description')"
+    :first-create-label="t('marketing.emptyStates.broadcasts.action')"
+    :create-label="t('marketing.newBroadcast')"
+    :editing="editing"
+    :load-error="error ? t('marketing.loadFailed') : undefined"
+    :action-error="previewOpen ? undefined : failure"
     @page="setPage"
+    @create="editing = true"
   >
-    <template #actions
-      ><UButton icon="i-lucide-plus" color="neutral" variant="outline" @click="editing = true">{{
-        t('marketing.newBroadcast')
-      }}</UButton></template
-    >
     <UCard v-if="editing">
-      <UAlert v-if="!sender?.configured" class="mb-3" color="warning" :title="t('marketing.senderRequired')" />
+      <MarketingAlert v-if="!sender?.configured" class="mb-3" color="warning" :title="t('marketing.senderRequired')">
+        <template #actions>
+          <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/settings">
+            {{ t('marketing.settings') }}
+          </UButton>
+        </template>
+      </MarketingAlert>
       <UForm :schema="broadcastSchema" :state="state" novalidate class="space-y-4" @submit="review($event.data)">
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField name="name" :label="t('marketing.name')" required
@@ -111,7 +120,7 @@ async function queue() {
       <template #body>
         <div v-if="preview" class="space-y-4">
           <p class="font-semibold">{{ t('marketing.recipientCount', preview.count) }}</p>
-          <UAlert v-if="failure" color="error" :title="failure" />
+          <MarketingAlert v-if="failure" color="error" :title="failure" />
           <div v-for="language in ['en', 'nl'] as const" :key="language">
             <div v-if="preview.message.copy[language].subject" class="space-y-1">
               <p class="text-sm text-muted">{{ t(`marketing.language.${language}`) }}</p>

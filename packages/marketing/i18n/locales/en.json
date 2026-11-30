@@ -5,10 +5,38 @@
     "segments": "Segments",
     "workflows": "Workflows",
     "broadcasts": "One-off emails",
+    "workspaceSettings": "Workspace settings",
     "settings": "Sender settings",
     "deliveries": "Deliveries",
     "search": "Search",
     "empty": "No records found",
+    "emptySearchHelp": "Try a different search or clear it to see all records.",
+    "clearSearch": "Clear search",
+    "emptyStates": {
+      "contacts": {
+        "title": "No marketing contacts yet",
+        "description": "Contacts appear here after buyers opt in at checkout."
+      },
+      "segments": {
+        "title": "No segments yet",
+        "description": "Use segments to group contacts for one-off emails.",
+        "action": "Create your first segment"
+      },
+      "workflows": {
+        "title": "No workflows yet",
+        "description": "Create a workflow to send a series of scheduled emails.",
+        "action": "Create your first workflow"
+      },
+      "broadcasts": {
+        "title": "No one-off emails yet",
+        "description": "Send an email to the confirmed contacts in a segment.",
+        "action": "Create your first one-off email"
+      },
+      "deliveries": {
+        "title": "No deliveries yet",
+        "description": "Queued emails and their delivery status will appear here."
+      }
+    },
     "records": "{count} records",
     "loadFailed": "Could not load marketing data",
     "saveFailed": "Could not save your changes",

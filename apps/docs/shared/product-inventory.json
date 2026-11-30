@@ -105,7 +105,7 @@
       "id": "marketing",
       "kind": "business",
       "documentationPath": "/modules/marketing",
-      "pageCount": 8,
+      "pageCount": 9,
       "apiHandlerCount": 8,
       "apiFamilies": ["/api/marketing/**"]
     },
