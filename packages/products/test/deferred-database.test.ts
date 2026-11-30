@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { Client } from 'pg'
 import { emptyProduct } from '../shared/validation'
 
@@ -17,7 +18,7 @@ test(
     process.env.BETTER_AUTH_URL = 'http://localhost:3059'
     process.env.BETTER_AUTH_SECRET = 'products-offers-test-secret-at-least-thirty-two-characters'
     process.env.IS_DEVELOPMENT = 'false'
-    const h3 = await import('h3')
+    const h3 = createRequire(new URL('../../core/package.json', import.meta.url))('h3') as typeof import('h3')
     Object.assign(globalThis, {
       createError: h3.createError,
       useRuntimeConfig: () => ({
