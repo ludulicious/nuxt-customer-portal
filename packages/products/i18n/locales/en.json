@@ -1,6 +1,9 @@
 {
   "products": {
     "checkoutForms": {
+      "marketing": "Marketing signup",
+      "marketingQuestionHelp": "Buyers can answer Yes or No. Manage workflow links under Marketing → Workflows → Start triggers.",
+      "triggerInUse": "Remove the start triggers in Marketing → Workflows before removing or changing this signup question.",
       "title": "Checkout forms",
       "intro": "Create reusable questions and attach a form to a product or scheduled offer.",
       "form": "Checkout form",
@@ -44,10 +47,7 @@
       "addOption": "Add option",
       "addQuestion": "Add question",
       "optedInAt": "Marketing opt-in at checkout on {date}",
-      "optIn": "Offer an optional marketing signup",
-      "consentWording": "Consent wording",
       "segment": "Add to segment",
-      "workflow": "Start workflow",
       "inherit": "Use the product’s default form",
       "none": "None",
       "unavailable": "Unavailable selection",

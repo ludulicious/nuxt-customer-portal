@@ -191,13 +191,11 @@ test(
         }
         const regular = await forms.saveCheckoutForm('store', {
           name: 'Regular form',
-          questions: [question],
-          marketing: null
+          questions: [question]
         })
         const promotion = await forms.saveCheckoutForm('store', {
           name: 'Offer form',
-          questions: [question, checkbox, slider, multiple],
-          marketing: null
+          questions: [question, checkbox, slider, multiple]
         })
         await assert.rejects(forms.setProductCheckoutForm('other', product.id, { checkoutFormId: regular.id }), {
           statusCode: 404
@@ -219,7 +217,7 @@ test(
         const purchaseInput = { ...purchase(offer.prices[0]!.id), locale: 'nl' }
         const submitted = {
           ...purchaseInput,
-          checkoutForm: { revision: localized!.publicForm.revision, optIn: false, answers: {} }
+          checkoutForm: { revision: localized!.publicForm.revision, answers: {} }
         }
         await assert.rejects(createCheckout(event(), submitted), { statusCode: 400 })
         await assert.rejects(
@@ -243,8 +241,7 @@ test(
           'store',
           {
             name: 'Offer form',
-            questions: [{ ...question, label: { en: 'Changed question', nl: 'Gewijzigde vraag' } }],
-            marketing: null
+            questions: [{ ...question, label: { en: 'Changed question', nl: 'Gewijzigde vraag' } }]
           },
           promotion.id
         )
@@ -506,13 +503,11 @@ test(
         const question = { id: randomUUID(), type: 'short', required: true, label: { en: 'Question', nl: 'Vraag' } }
         const regular = await forms.saveCheckoutForm('store', {
           name: 'Default after cap',
-          questions: [question],
-          marketing: null
+          questions: [question]
         })
         const promo = await forms.saveCheckoutForm('store', {
           name: 'Capped offer form',
-          questions: [question],
-          marketing: null
+          questions: [question]
         })
         await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: regular.id })
         const limited = await freshOffer(1, true)
@@ -527,7 +522,7 @@ test(
         const resolved = await forms.resolveCheckoutForm('store', before, 'en', assigned.id)
         const body = {
           ...purchase(priceId),
-          checkoutForm: { revision: resolved!.publicForm.revision, optIn: false, answers: {} }
+          checkoutForm: { revision: resolved!.publicForm.revision, answers: {} }
         }
         await assert.rejects(createCheckout(event(), body), { statusCode: 400 })
         assert.equal((await usage(assigned.id)).remainingPurchases, 1)

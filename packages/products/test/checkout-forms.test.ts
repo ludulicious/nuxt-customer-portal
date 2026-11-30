@@ -9,7 +9,7 @@ import {
   checkoutFormSubmissionSchema,
   type PublicCheckoutForm
 } from '../shared/checkout-forms'
-import { renderCheckoutQuestions } from '../server/utils/checkout-forms'
+import { captureCheckoutForm, renderCheckoutQuestions } from '../server/utils/checkout-forms'
 import { effectivePricing } from '../shared/offers'
 import type { Product } from '../shared/types'
 
@@ -63,27 +63,45 @@ test('an offer uses its own checkout form, can suppress it, and reverts to the d
   assert.equal(checkoutFormId(id, { mode: 'none' }), null)
   assert.equal(checkoutFormId(id, { mode: 'inherit' }), id)
 })
-test('a form needs localized questions or a marketing opt-in with a valid destination', () => {
-  const base = { name: 'Guide', questions: [], marketing: null }
+test('marketing questions are optional and capture consent only for affirmative answers', () => {
+  const base = { name: 'Guide', questions: [] }
   assert.equal(checkoutFormSchema.safeParse(base).success, false)
-  const localized = { en: 'Email me offers', nl: 'Stuur mij aanbiedingen' }
-  assert.equal(
-    checkoutFormSchema.safeParse({ ...base, marketing: { wording: localized, segmentId: null, workflowId: null } })
-      .success,
-    false
-  )
-  assert.equal(
-    checkoutFormSchema.safeParse({ ...base, marketing: { wording: localized, segmentId: id, workflowId: null } })
-      .success,
-    true
-  )
+  const label = { en: 'Email me offers', nl: 'Stuur mij aanbiedingen' }
+  const question = { id, label, type: 'marketing', required: false, segmentId: null } as const
+  const draft = checkoutFormSchemaFor(['en', 'nl']).parse({
+    ...base,
+    questions: [question, { ...question, id: option }]
+  })
+  assert.equal(checkoutFormSchema.safeParse({ ...base, questions: [{ ...question, required: true }] }).success, false)
+  const publicForm = { revision: 'form:1:nl:1', questions: renderCheckoutQuestions(draft.questions, 'nl') }
+  const resolved = {
+    form: { ...draft, id, revision: 1, archived: false },
+    publicForm,
+    workflowMatches: [
+      { questionId: id, workflowId: 'welcome' },
+      { questionId: id, workflowId: 'guide' }
+    ]
+  }
+  const at = new Date('2026-01-01T12:00:00Z')
+  const submission = { revision: publicForm.revision, answers: { [id]: true, [option]: false } }
+  assert.deepEqual(captureCheckoutForm(resolved, submission, at)?.consent, [
+    {
+      questionId: id,
+      wording: label.nl,
+      at: at.toISOString(),
+      segmentId: null,
+      workflowIds: ['welcome', 'guide']
+    }
+  ])
+  assert.equal(captureCheckoutForm(resolved, { ...submission, answers: {} })?.consent, undefined)
+  assert.equal(captureCheckoutForm(resolved, { ...submission, answers: { [id]: false } })?.consent, undefined)
+  assert.throws(() => captureCheckoutForm(resolved, { ...submission, answers: { [id]: 'true' } }), { statusCode: 400 })
 })
 
 test('checkout forms require translated text only for enabled store languages', () => {
   const draft = {
     name: 'Guide',
-    questions: [{ id, type: 'short', required: true, label: { en: 'Which topic?', nl: '' } }],
-    marketing: null
+    questions: [{ id, type: 'short', required: true, label: { en: 'Which topic?', nl: '' } }]
   }
   assert.equal(checkoutFormSchemaFor(['en']).safeParse(draft).success, true)
   const bilingual = checkoutFormSchemaFor(['en', 'nl']).safeParse(draft)
@@ -94,7 +112,6 @@ test('checkout forms require translated text only for enabled store languages', 
 test('checkout preview renders safe Markdown and localized choices from an unsaved draft', () => {
   const draft = checkoutFormPreviewSchema.parse({
     locale: 'nl',
-    optInWording: null,
     questions: [
       {
         id,
@@ -153,7 +170,7 @@ test('sliders accept only explicit values in their configured range and step', (
     undefined
   )
 
-  const input = { name: 'Scale', marketing: null, questions: [{ ...question, label: { en: 'Score', nl: 'Score' } }] }
+  const input = { name: 'Scale', questions: [{ ...question, label: { en: 'Score', nl: 'Score' } }] }
   assert.equal(checkoutFormSchemaFor(['en', 'nl']).safeParse(input).success, true)
   for (const scale of [
     { min: 10, max: 0, step: 1 },
@@ -190,7 +207,6 @@ test('multiple select rejects duplicates and unknown options and accepts more th
 
   const submission = {
     revision: form.revision,
-    optIn: false,
     answers: { [id]: [option, other], [option]: false, [other]: 0 }
   }
   assert.deepEqual(checkoutFormSubmissionSchema.parse(submission), submission)

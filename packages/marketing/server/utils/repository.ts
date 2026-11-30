@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import type { PoolClient, QueryResultRow } from 'pg'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
+import type { CheckoutQuestion } from '@nuxt-customer-portal/products/shared/checkout-forms'
 import type {
   Broadcast,
   BroadcastPreview,
+  CheckoutTriggerForm,
   Contact,
   Delivery,
   MarketingEmail,
@@ -13,7 +15,13 @@ import type {
   Segment,
   Workflow
 } from '../../shared/types'
-import type { BroadcastInput, MarketingEmailInput, SendBroadcastInput, WorkflowInput } from '../../shared/validation'
+import type {
+  BroadcastInput,
+  MarketingEmailInput,
+  SendBroadcastInput,
+  WorkflowInput,
+  WorkflowTrigger
+} from '../../shared/validation'
 import { renderMarketingEmail } from './email-content'
 
 type Query = { search: string; page: number }
@@ -64,6 +72,8 @@ export const listWorkflows = (storeId: string, query: Query) =>
   paginated<Workflow>(
     `w.id,w.name,w.revision,w.paused,
       (SELECT jsonb_agg(step - 'copy' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
+        ORDER BY t.form_id,t.question_id) FROM marketing.workflow_checkout_trigger t WHERE t.workflow_id=w.id), '[]') AS triggers,
       (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) AS enrolled`,
     'marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision',
     'w.store_id=$1 AND w.name ILIKE $2',
@@ -110,6 +120,25 @@ export async function marketingOptions(storeId: string) {
   ])
   return { segments, workflows }
 }
+
+export const checkoutTriggerForms = (storeId: string) =>
+  rows<CheckoutTriggerForm>(
+    `SELECT f.id,f.name,f.archived,
+       (SELECT jsonb_agg(jsonb_build_object('id',q->>'id','label',q->'label') ORDER BY position)
+        FROM jsonb_array_elements(f.definition->'questions') WITH ORDINALITY AS items(q,position)
+        WHERE q->>'type'='marketing') AS questions
+     FROM products.checkout_form f
+     WHERE f.store_id=$1 AND f.definition->'questions' @> '[{"type":"marketing"}]'
+     ORDER BY f.archived,lower(f.name),f.id`,
+    [storeId]
+  )
+
+export const checkoutWorkflowMatches = (storeId: string, formId: string, tx: PoolClient) =>
+  rows<{ questionId: string; workflowId: string }>(
+    'SELECT question_id AS "questionId",workflow_id AS "workflowId" FROM marketing.workflow_checkout_trigger WHERE store_id=$1 AND form_id=$2 ORDER BY workflow_id',
+    [storeId, formId],
+    tx
+  )
 function notFound() {
   return createError({ statusCode: 404, message: 'Marketing record not found' })
 }
@@ -193,6 +222,9 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
       if (!workflow) {
         throw notFound()
       }
+      if (input.triggers) {
+        await replaceCheckoutTriggers(tx, storeId, workflow.id, input.triggers)
+      }
       await tx.query('INSERT INTO marketing.workflow_version(workflow_id,revision,steps) VALUES($1,$2,$3)', [
         workflow.id,
         workflow.revision,
@@ -202,6 +234,52 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
     })
   } catch (error) {
     uniqueName(error)
+  }
+}
+
+async function replaceCheckoutTriggers(
+  tx: PoolClient,
+  storeId: string,
+  workflowId: string,
+  triggers: WorkflowTrigger[]
+) {
+  if (triggers.length) {
+    const forms = await rows<{ id: string; archived: boolean; questions: CheckoutQuestion[] }>(
+      `SELECT id,archived,definition->'questions' AS questions FROM products.checkout_form
+       WHERE store_id=$1 AND id=ANY($2::text[]) ORDER BY id FOR SHARE`,
+      [storeId, triggers.map((trigger) => trigger.formId)],
+      tx
+    )
+    const linked = await rows<{ formId: string; questionId: string }>(
+      'SELECT form_id AS "formId",question_id AS "questionId" FROM marketing.workflow_checkout_trigger WHERE store_id=$1 AND workflow_id=$2',
+      [storeId, workflowId],
+      tx
+    )
+    for (const trigger of triggers) {
+      const form = forms.find((item) => item.id === trigger.formId)
+      if (
+        !form?.questions.some((item) => item.id === trigger.questionId && item.type === 'marketing') ||
+        (form.archived &&
+          !linked.some((item) => item.formId === trigger.formId && item.questionId === trigger.questionId))
+      ) {
+        throw createError({
+          statusCode: 409,
+          message: 'Select an available checkout signup question',
+          data: { code: 'INVALID_CHECKOUT_TRIGGER' }
+        })
+      }
+    }
+  }
+  await tx.query('DELETE FROM marketing.workflow_checkout_trigger WHERE store_id=$1 AND workflow_id=$2', [
+    storeId,
+    workflowId
+  ])
+  if (triggers.length) {
+    await tx.query(
+      `INSERT INTO marketing.workflow_checkout_trigger (store_id,workflow_id,form_id,question_id)
+       SELECT $1,$2,form_id,question_id FROM unnest($3::text[],$4::text[]) AS pairs(form_id,question_id)`,
+      [storeId, workflowId, triggers.map(({ formId }) => formId), triggers.map(({ questionId }) => questionId)]
+    )
   }
 }
 export async function setWorkflowPaused(storeId: string, id: string, paused: boolean) {

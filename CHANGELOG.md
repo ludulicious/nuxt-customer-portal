@@ -23,6 +23,8 @@
 - Align Marketing empty states and alerts with the portal and move Sender settings to a tab under Marketing Workspace settings.
 - Create reusable multilingual Marketing email texts with placeholders. Select one for a one-off segment email or for each email action in a visual workflow.
 - Apply Marketing migration `0001_email_definitions.sql`. Existing workflow messages become reusable email texts and previously published copy is preserved.
+- Configure multiple checkout start triggers on a workflow and let buyers choose Yes or No on individual marketing signup questions.
+- Apply Marketing migration `0002_workflow_checkout_triggers.sql` to migrate existing form-to-workflow links and preserve consent records.
 - Apply the Marketing migration before enabling marketing sign-ups and delivery.
 
 ## 0.13.3 - 2026-11-16

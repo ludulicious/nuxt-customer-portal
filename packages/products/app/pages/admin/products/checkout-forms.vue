@@ -106,10 +106,9 @@ function open(form?: FormCard, duplicate = false) {
     form: form
       ? {
           name: duplicate ? t('products.checkoutForms.copyName', { name: form.name.slice(0, 100) }) : form.name,
-          questions: JSON.parse(JSON.stringify(form.questions)),
-          marketing: form.marketing
+          questions: JSON.parse(JSON.stringify(form.questions))
         }
-      : { name: '', questions: [], marketing: null }
+      : { name: '', questions: [] }
   }
 }
 async function save(form: CheckoutFormInput) {
@@ -119,8 +118,13 @@ async function save(form: CheckoutFormInput) {
     await api.saveCheckoutForm(form, editing.value?.id)
     editing.value = undefined
     await reload()
-  } catch {
-    failure.value = t('products.checkoutForms.saveFailed')
+  } catch (error) {
+    const cause = error as { data?: { data?: { code?: string } } }
+    failure.value = t(
+      cause.data?.data?.code === 'WORKFLOW_TRIGGER_IN_USE'
+        ? 'products.checkoutForms.triggerInUse'
+        : 'products.checkoutForms.saveFailed'
+    )
   } finally {
     busy.value = false
   }

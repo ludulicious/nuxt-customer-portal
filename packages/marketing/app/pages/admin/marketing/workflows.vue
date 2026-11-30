@@ -6,23 +6,27 @@ const { t } = useI18n()
 const api = useMarketing()
 const { data, search, pending, error, query, refresh, setPage } = useMarketingCollection('workflows')
 const { data: emails, error: emailError } = await useAsyncData('marketing:email-options', api.emailOptions)
+const { data: checkoutForms, error: triggerError } = await useAsyncData(
+  'marketing:checkout-trigger-forms',
+  api.checkoutTriggerForms
+)
 const editing = shallowRef<Workflow | null>()
 const busy = ref(false)
-const failure = ref(false)
+const failure = ref('')
 
 function openEditor(workflow: Workflow | null) {
   editing.value = workflow && editing.value?.id === workflow.id ? undefined : workflow
-  failure.value = false
+  failure.value = ''
 }
 
 function closeEditor() {
   editing.value = undefined
-  failure.value = false
+  failure.value = ''
 }
 
 async function change(input: WorkflowInput | Workflow) {
   busy.value = true
-  failure.value = false
+  failure.value = ''
   try {
     if ('paused' in input) {
       await api.pauseWorkflow(input.id, !input.paused)
@@ -31,8 +35,13 @@ async function change(input: WorkflowInput | Workflow) {
       closeEditor()
     }
     await Promise.all([refresh(), refreshNuxtData('marketing:options')])
-  } catch {
-    failure.value = true
+  } catch (error) {
+    const cause = error as { data?: { data?: { code?: string } } }
+    failure.value = t(
+      cause.data?.data?.code === 'INVALID_CHECKOUT_TRIGGER'
+        ? 'marketing.invalidCheckoutTrigger'
+        : 'marketing.saveFailed'
+    )
   } finally {
     busy.value = false
   }
@@ -53,14 +62,15 @@ async function change(input: WorkflowInput | Workflow) {
     :first-create-label="t('marketing.emptyStates.workflows.action')"
     :create-label="t('marketing.newWorkflow')"
     :editing="editing !== undefined"
-    :load-error="error || emailError ? t('marketing.loadFailed') : undefined"
-    :action-error="failure ? t('marketing.saveFailed') : undefined"
+    :load-error="error || emailError || triggerError ? t('marketing.loadFailed') : undefined"
+    :action-error="failure"
     @page="setPage"
     @create="openEditor(null)"
   >
     <MarketingWorkflowEditor
       v-if="editing === null"
       :emails="emails ?? []"
+      :checkout-forms="checkoutForms ?? []"
       :busy="busy"
       @publish="change"
       @cancel="closeEditor"
@@ -95,6 +105,7 @@ async function change(input: WorkflowInput | Workflow) {
         v-if="editing?.id === workflow.id"
         :workflow="workflow"
         :emails="emails ?? []"
+        :checkout-forms="checkoutForms ?? []"
         :busy="busy"
         @publish="change"
         @cancel="closeEditor"

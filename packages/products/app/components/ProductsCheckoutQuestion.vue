@@ -76,6 +76,17 @@ function setSlider(value: number | number[] | undefined) {
       :aria-required="question.required"
       @update:model-value="answer = $event === true"
     />
+    <URadioGroup
+      v-else-if="question.type === 'marketing'"
+      :model-value="typeof answer === 'boolean' ? (answer ? 'yes' : 'no') : undefined"
+      :items="[
+        { value: 'yes', label: copy('products.yes') },
+        { value: 'no', label: copy('products.no') }
+      ]"
+      :aria-labelledby="labelId"
+      orientation="horizontal"
+      @update:model-value="answer = $event === 'yes'"
+    />
     <div v-else-if="question.type === 'slider'" class="space-y-2">
       <USlider
         role="group"

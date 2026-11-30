@@ -1,13 +1,23 @@
 <script setup lang="ts">
-import type { MarketingEmailOption, WorkflowStep } from '../../shared/types'
+import type { CheckoutTriggerForm, MarketingEmailOption, WorkflowStep } from '../../shared/types'
 import { workflowSchema, type WorkflowInput } from '../../shared/validation'
 
-const props = defineProps<{ workflow?: WorkflowInput; emails: MarketingEmailOption[]; busy: boolean }>()
+const props = defineProps<{
+  workflow?: WorkflowInput
+  emails: MarketingEmailOption[]
+  checkoutForms: CheckoutTriggerForm[]
+  busy: boolean
+}>()
 const emit = defineEmits<{ publish: [workflow: WorkflowInput]; cancel: [] }>()
 const { t } = useI18n()
-const schema = useProductFormSchema(workflowSchema, (issue) =>
-  issue.path.at(-1) === 'emailId' ? t('marketing.chooseEmailRequired') : undefined
-)
+const schema = useProductFormSchema(workflowSchema, (issue) => {
+  if (issue.message === 'duplicateTrigger') {
+    return t('marketing.duplicateTrigger')
+  }
+  if (issue.path.at(-1) === 'emailId') {
+    return t('marketing.chooseEmailRequired')
+  }
+})
 let nextKey = 0
 function makeStep(step?: WorkflowStep) {
   return {
@@ -18,6 +28,7 @@ function makeStep(step?: WorkflowStep) {
 }
 const state = reactive({
   name: props.workflow?.name ?? '',
+  triggers: props.workflow?.triggers?.map((trigger) => ({ ...trigger })) ?? [],
   steps: props.workflow?.steps.map(makeStep) ?? [makeStep()]
 })
 const options = computed(() => props.emails.map((email) => ({ value: email.id, label: email.name })))
@@ -56,13 +67,7 @@ function move(index: number, delta: number) {
       <UFormField name="steps" :label="t('marketing.workflowSequence')">
         <ol class="mx-auto mt-2 max-w-xl">
           <li>
-            <div class="flex items-start gap-3 rounded-lg bg-primary/5 p-4 ring-1 ring-inset ring-primary/25">
-              <UIcon name="i-lucide-zap" class="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-              <div>
-                <p class="font-semibold">{{ t('marketing.workflowTrigger') }}</p>
-                <p class="text-sm text-muted">{{ t('marketing.workflowTriggerHelp') }}</p>
-              </div>
-            </div>
+            <MarketingWorkflowTriggers v-model="state.triggers" :forms="checkoutForms" :busy="busy" />
           </li>
           <li v-for="(step, index) in state.steps" :key="step.key">
             <div class="flex justify-center py-2" aria-hidden="true">

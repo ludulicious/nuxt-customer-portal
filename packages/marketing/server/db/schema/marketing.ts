@@ -14,7 +14,7 @@ import {
   uniqueIndex
 } from 'drizzle-orm/pg-core'
 import { organization } from '@nuxt-customer-portal/core/schema'
-import { orders } from '@nuxt-customer-portal/products/schema'
+import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
 import type { EmailSnapshot, StoredWorkflowStep } from '../../../shared/types'
 
 const schema = pgSchema('marketing')
@@ -110,6 +110,23 @@ export const workflowVersion = schema.table(
   },
   (t) => [primaryKey({ columns: [t.workflowId, t.revision] })]
 )
+export const workflowCheckoutTrigger = schema.table(
+  'workflow_checkout_trigger',
+  {
+    storeId: text('store_id').notNull(),
+    workflowId: text('workflow_id').notNull(),
+    formId: text('form_id').notNull(),
+    questionId: text('question_id').notNull()
+  },
+  (t) => [
+    primaryKey({ columns: [t.workflowId, t.formId, t.questionId] }),
+    foreignKey({ columns: [t.storeId, t.workflowId], foreignColumns: [workflow.storeId, workflow.id] }).onDelete(
+      'cascade'
+    ),
+    foreignKey({ columns: [t.storeId, t.formId], foreignColumns: [checkoutForm.storeId, checkoutForm.id] }),
+    index('marketing_workflow_checkout_trigger_lookup').on(t.storeId, t.formId, t.questionId)
+  ]
+)
 export const enrollment = schema.table(
   'enrollment',
   {
@@ -135,8 +152,9 @@ export const source = schema.table(
   'source',
   {
     orderId: text('order_id')
-      .primaryKey()
+      .notNull()
       .references(() => orders.id),
+    questionId: text('question_id').notNull().default(''),
     storeId: text('store_id').notNull(),
     contactId: text('contact_id').notNull(),
     wording: text('wording').notNull(),
@@ -146,9 +164,13 @@ export const source = schema.table(
     confirmedAt: timestampColumn('confirmed_at'),
     processed: boolean('processed').notNull().default(false),
     segmentId: text('segment_id'),
-    workflowId: text('workflow_id')
+    workflowIds: text('workflow_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'`)
   },
   (t) => [
+    primaryKey({ columns: [t.orderId, t.questionId] }),
     foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
     index('marketing_pending_source')
       .on(t.contactId, t.consentAt)

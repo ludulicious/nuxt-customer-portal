@@ -1,4 +1,5 @@
 import type {
+  CheckoutTriggerForm,
   Broadcast,
   BroadcastPreview,
   Contact,
@@ -37,6 +38,7 @@ export const useMarketing = () => ({
     $fetch<MarketingPage<Resource[Key]>, string>(`${path}/${resource}`, { query }),
   options: () => $fetch<CheckoutMarketingOptions, string>(`${path}/options`),
   emailOptions: () => $fetch<MarketingEmailOption[], string>(`${path}/email-options`),
+  checkoutTriggerForms: () => $fetch<CheckoutTriggerForm[], string>(`${path}/checkout-trigger-forms`),
   emailSettings: () => $fetch<MarketingEmailSettings, string>(`${path}/email-settings`),
   saveEmail: (body: MarketingEmailInput, id?: string) =>
     $fetch<MarketingEmail, string>(id ? `${path}/emails/${id}` : `${path}/emails`, {
