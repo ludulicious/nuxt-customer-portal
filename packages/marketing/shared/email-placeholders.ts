@@ -15,3 +15,15 @@ export const marketingEmailPlaceholders = new Set<string>(marketingEmailKeys)
 export function fillMarketingEmail(source: string, values: MarketingEmailValues) {
   return renderEmailTemplate(source, values, marketingEmailPlaceholders)
 }
+
+export const appointmentEmailExamples = {
+  contact_name: 'Alex Morgan',
+  contact_email: 'alex@example.test',
+  appointment_title: 'Online consultation',
+  appointment_date: 'Friday, 18 December 2026 at 10:00 CET',
+  appointment_url: 'https://example.test/appointments',
+  meeting_url: 'https://example.test/meeting'
+}
+export type AppointmentEmailValues = Record<keyof typeof appointmentEmailExamples, string>
+export const appointmentEmailKeys = Object.keys(appointmentEmailExamples) as Array<keyof AppointmentEmailValues>
+export const appointmentEmailPlaceholders = new Set<string>(appointmentEmailKeys)

@@ -23,7 +23,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
   await db.connect()
   let pool: { end(): Promise<void> } | undefined
   try {
-    for (const name of ['core', 'clients', 'products', 'marketing']) {
+    for (const name of ['core', 'clients', 'products', 'planning', 'marketing']) {
       const directory = new URL(`../../${name}/migrations/`, import.meta.url)
       const migrationFiles = (await readdir(directory)).filter((entry) => entry.endsWith('.sql')).sort()
       for (const file of name === 'marketing' ? ['0000_marketing.sql'] : migrationFiles) {
@@ -89,6 +89,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       'none'
     )
 
+    await db.query(await readFile(new URL('../migrations/0004_appointment_workflows.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -105,6 +106,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     const { handleMarketingWebhook, processDelivery } = await import('../server/utils/delivery')
     const { encryptPortalSecret } = await import('@nuxt-customer-portal/core/server/utils/portal-encryption')
     const migrated = (await repository.listWorkflows('other', { page: 1, search: '' })).items[0]!
+    assert.equal(migrated.kind, 'checkout')
     const [migratedQuestion] = (await forms.getCheckoutForm('other', legacyForm)).questions
     assert.equal(migratedQuestion?.type, 'marketing')
     assert.deepEqual(migratedQuestion?.label, legacyWording)
@@ -191,7 +193,9 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       }),
       { statusCode: 404 }
     )
-    assert.deepEqual(await repository.listMarketingEmailOptions('store'), [{ id: email.id, name: email.name }])
+    assert.deepEqual(await repository.listMarketingEmailOptions('store'), [
+      { id: email.id, name: email.name, kind: 'marketing' }
+    ])
     const signup = {
       type: 'marketing' as const,
       id: randomUUID(),
@@ -550,8 +554,215 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       'suppressed'
     )
     assert.equal((await db.query('SELECT count(*)::int AS count FROM marketing.webhook')).rows[0].count, 1)
+    await checkAppointmentWorkflows(db, buyer.email, email.id)
   } finally {
     await pool?.end()
     await db.end()
   }
 })
+
+async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketingEmailId: string) {
+  const repository = await import('../server/utils/repository')
+  const { collectAppointmentWorkflowRuns, processAppointmentWorkflowDelivery } =
+    await import('../server/utils/appointment-workflows')
+  const { registerPlanningOrderIntegration } = await import('@nuxt-customer-portal/products/server/utils/contracts')
+  registerPlanningOrderIntegration({
+    prepareCheckout: async () => {},
+    bind: async () => {},
+    prepareOrder: async () => {},
+    confirm: async () => {}
+  })
+  const { durationMinutes, workflowDuration } = await import('../shared/workflow-timing')
+  assert.deepEqual(workflowDuration(1563), { days: 1, hours: 2, minutes: 3 })
+  assert.equal(durationMinutes(workflowDuration(1563)), 1563)
+  const [dst] = (
+    await db.query(`SELECT marketing.appointment_reminder_due('2026-03-29T08:00:00Z','Europe/Amsterdam',1,0,0) AS spring,
+    marketing.appointment_reminder_due('2026-10-25T09:00:00Z','Europe/Amsterdam',1,2,15) AS autumn,
+    marketing.appointment_reminder_due('2026-10-25T00:30:00Z','Europe/Amsterdam',0,0,30) AS repeated_hour`)
+  ).rows
+  assert.equal(dst.spring.toISOString(), '2026-03-28T09:00:00.000Z')
+  assert.equal(dst.autumn.toISOString(), '2026-10-24T05:45:00.000Z')
+  assert.equal(dst.repeated_hour.toISOString(), '2026-10-25T00:00:00.000Z')
+
+  const productId = randomUUID()
+  const price = randomUUID()
+  const appointmentSnapshot = { title: 'Planning session', timezone: 'Europe/Amsterdam' }
+  await db.query("INSERT INTO planning.provider(store_id,user_id) VALUES('store','actor')")
+  await db.query("INSERT INTO products.product(id,store_id,slug,data) VALUES($1,'store','appointment-test',$2)", [
+    productId,
+    { planning: { enabled: true }, status: 'published', content: { en: { title: appointmentSnapshot.title } } }
+  ])
+  await db.query(
+    "INSERT INTO products.price(id,product_id,currency,amount,tax_behavior) VALUES($1,$2,'EUR',100,'inclusive')",
+    [price, productId]
+  )
+  const copy = {
+    en: { subject: 'Next appointment', body: 'See you on {{appointment_date}}.' },
+    nl: { subject: 'Je volgende afspraak', body: 'We zien je op {{appointment_date}}.' }
+  }
+  const email = await repository.saveMarketingEmail('store', { name: 'Appointment text', kind: 'appointment', copy })
+  const action = { type: 'email' as const, emailId: email.id }
+
+  const clock = Date.now()
+  const at = (minute: number) => new Date(clock + minute * 60_000)
+  const start = at(30)
+  const date = start.toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' })
+  const step = (minutes: number) => ({
+    timing: { reference: 'before-start' as const, duration: workflowDuration(minutes) },
+    action
+  })
+  const input = {
+    kind: 'appointment' as const,
+    name: 'Appointment reminders',
+    appointmentTrigger: { productId, date },
+    steps: [step(15), step(240), step(60), { timing: { reference: 'booking' as const }, action }, step(5)]
+  }
+  await assert.rejects(repository.saveWorkflow('other', input), { statusCode: 409 })
+  await assert.rejects(
+    repository.saveWorkflow('store', {
+      ...input,
+      steps: [{ ...step(15), action: { ...action, emailId: marketingEmailId } }]
+    }),
+    { statusCode: 404 }
+  )
+  await assert.rejects(
+    repository.previewBroadcast('store', {
+      name: 'Wrong email type',
+      emailId: email.id,
+      segmentId: randomUUID(),
+      purposeId: randomUUID()
+    }),
+    { statusCode: 404 }
+  )
+  const workflow = await repository.saveWorkflow('store', input)
+  const fixture = async (startsAt: Date, bookedAt: Date, mode = 'live', status = 'paid') => {
+    const id = randomUUID()
+    const orderId = randomUUID()
+    const reservationId = randomUUID()
+    const end = new Date(startsAt.getTime() + 60_000)
+    await db.query(
+      "INSERT INTO products.orders(id,store_id,request_id,request_hash,email,snapshot,status) VALUES($1,'store',$1,$1,$2,$3,$4)",
+      [orderId, buyerEmail, { storeMode: mode, locale: 'nl', billing: { name: 'Test Buyer' } }, status]
+    )
+    await db.query(
+      'INSERT INTO products.order_line(id,order_id,position,product_id,price_id,quantity,snapshot,unit_amount) VALUES($1,$2,0,$3,$4,1,$5,100)',
+      [id, orderId, productId, price, {}]
+    )
+    await db.query(
+      `INSERT INTO planning.reservation(id,store_id,user_id,product_id,token_hash,start_at,end_at,blocked_until,
+         expires_at,confirmed_at,status,order_id,snapshot) VALUES($1,'store','actor',$2,$1::uuid::text,$3,$4,$4,$4,$5,'confirmed',$6,$7)`,
+      [reservationId, productId, startsAt, end, bookedAt, orderId, appointmentSnapshot]
+    )
+    await db.query(
+      `INSERT INTO planning.appointment(id,store_id,reservation_id,order_line_id,order_id,user_id,product_id,start_at,end_at,status,snapshot)
+       VALUES($1,'store',$2,$1::uuid::text,$3,'actor',$4,$5,$6,'confirmed',$7)`,
+      [id, reservationId, orderId, productId, startsAt, end, appointmentSnapshot]
+    )
+    await db.query(
+      "INSERT INTO planning.audit(id,appointment_id,action,data,created_at) VALUES($1,$2,'booked',$3,$4)",
+      [randomUUID(), id, { reservationId }, bookedAt]
+    )
+    return { id, reservationId }
+  }
+
+  assert.equal(await collectAppointmentWorkflowRuns('store'), 0)
+  await repository.setWorkflowPaused('store', workflow.id, false)
+  // Establish a past activation so fixed offsets can be exercised without waiting.
+  await db.query('UPDATE marketing.workflow SET activated_at=$2 WHERE id=$1', [workflow.id, at(-240)])
+  await db.query('UPDATE marketing.workflow_version SET published_at=$2 WHERE workflow_id=$1', [workflow.id, at(-245)])
+  const first = await fixture(start, at(-180))
+  await fixture(at(40), at(-400))
+  await fixture(at(50), at(-180), 'sandbox')
+  await fixture(at(60), at(-180), 'live', 'pending')
+  await fixture(at(1440), at(-180))
+  assert.equal(await collectAppointmentWorkflowRuns('other'), 0)
+  assert.equal(await collectAppointmentWorkflowRuns('store'), 1)
+  assert.equal(await collectAppointmentWorkflowRuns('store'), 0)
+
+  const jobs = (
+    await db.query(
+      'SELECT d.id,d.step FROM marketing.appointment_delivery d JOIN marketing.appointment_run r ON r.id=d.run_id WHERE r.workflow_id=$1 ORDER BY d.step',
+      [workflow.id]
+    )
+  ).rows
+  assert.equal(jobs.length, 5)
+  const accepted: string[] = []
+  const send: Parameters<typeof processAppointmentWorkflowDelivery>[3] = async (id, message) => {
+    assert.equal(message.email, buyerEmail)
+    assert.equal(message.locale, 'nl')
+    assert.match(message.values.appointment_date, /\d{2}:\d{2}/)
+    assert.match(message.values.appointment_url, new RegExp(first.id))
+    accepted.push(id)
+    return randomUUID()
+  }
+  const run = (stepIndex: number, transport = send) =>
+    processAppointmentWorkflowDelivery('store', jobs[stepIndex].id, 'en', transport)
+  assert.deepEqual((await Promise.all([run(0), run(0)])).toSorted(), [false, true])
+  assert.equal(await run(1), false)
+  assert.equal(
+    (await db.query('SELECT error FROM marketing.appointment_delivery WHERE id=$1', [jobs[1].id])).rows[0].error,
+    'past_due'
+  )
+  assert.equal(
+    await run(2, async () => {
+      throw new Error('test transport unavailable')
+    }),
+    false
+  )
+  assert.equal(await run(2), false)
+  await db.query('UPDATE marketing.appointment_delivery SET available_at=now() WHERE id=$1', [jobs[2].id])
+  assert.equal(await run(2), true)
+  assert.equal(await run(3), false)
+
+  const moved = randomUUID()
+  await db.query("UPDATE planning.reservation SET status='superseded' WHERE id=$1", [first.reservationId])
+  await db.query(
+    `INSERT INTO planning.reservation(id,store_id,user_id,product_id,token_hash,start_at,end_at,blocked_until,expires_at,confirmed_at,
+      status,replaces_id,snapshot) VALUES($1,'store','actor',$2,$1::uuid::text,$3,$4,$4,$4,$5,'confirmed',$6,$7)`,
+    [moved, productId, at(10), at(11), at(-10), first.id, appointmentSnapshot]
+  )
+  await db.query(
+    'UPDATE planning.appointment SET reservation_id=$2,start_at=$3,end_at=$4,revision=revision+1 WHERE id=$1',
+    [first.id, moved, at(10), at(11)]
+  )
+  await repository.setWorkflowPaused('store', workflow.id, true)
+  assert.equal(await run(3), false)
+  await repository.setWorkflowPaused('store', workflow.id, false)
+  assert.equal(await run(3), true)
+  assert.equal(await run(0), false)
+  assert.equal(await run(2), false)
+  await db.query("UPDATE planning.appointment SET status='cancelled' WHERE id=$1", [first.id])
+  assert.equal(await run(4), false)
+  assert.equal(
+    (await db.query('SELECT status FROM marketing.appointment_delivery WHERE id=$1', [jobs[4].id])).rows[0].status,
+    'skipped'
+  )
+  assert.deepEqual(accepted, [jobs[0].id, jobs[2].id, jobs[3].id])
+  const edited = await repository.saveWorkflow('store', { ...input, steps: [...input.steps, step(3)] }, workflow.id)
+  await db.query('UPDATE marketing.workflow_version SET published_at=$3 WHERE workflow_id=$1 AND revision=$2', [
+    workflow.id,
+    edited.revision,
+    at(-60)
+  ])
+  const secondStart = at(32).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' }) === date ? at(32) : at(28)
+  const second = await fixture(secondStart, at(-30), 'live', 'accepted')
+  assert.equal(await collectAppointmentWorkflowRuns('store'), 1)
+  assert.deepEqual(
+    (
+      await db.query(
+        'SELECT appointment_id,revision FROM marketing.appointment_run WHERE workflow_id=$1 ORDER BY revision',
+        [workflow.id]
+      )
+    ).rows,
+    [
+      { appointment_id: first.id, revision: workflow.revision },
+      { appointment_id: second.id, revision: edited.revision }
+    ]
+  )
+  assert.equal(
+    (await repository.listDeliveries('store', { page: 1, search: buyerEmail })).items.some(
+      (item) => item.kind === 'appointment'
+    ),
+    true
+  )
+}

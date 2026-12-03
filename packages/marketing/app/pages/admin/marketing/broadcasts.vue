@@ -15,7 +15,11 @@ const state = reactive<BroadcastInput>({
   purposeId: '',
   emailId: ''
 })
-const emailOptions = computed(() => (emails.value ?? []).map((email) => ({ value: email.id, label: email.name })))
+const emailOptions = computed(() =>
+  (emails.value ?? [])
+    .filter((email) => email.kind === 'marketing')
+    .map((email) => ({ value: email.id, label: email.name }))
+)
 const schema = useProductFormSchema(broadcastSchema, (issue) =>
   issue.path.at(-1) === 'emailId'
     ? t('marketing.chooseEmailRequired')

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
-import { marketingEmailPlaceholders } from './email-placeholders'
+import { appointmentEmailPlaceholders, marketingEmailPlaceholders } from './email-placeholders'
+import { appointmentTimingSchema } from './workflow-timing'
 
 export const idSchema = z.uuid()
 export const namedSchema = z.object({ name: z.string().trim().min(1).max(120) })
@@ -14,38 +15,61 @@ const emailSchema = z.object({
   subject: z.string().trim().max(180),
   body: z.string().trim().max(20000)
 })
-export const marketingEmailPreviewSchema = emailSchema.superRefine((copy, ctx) => {
+export const emailKindSchema = z.enum(['marketing', 'appointment'])
+function validateEmailCopy(
+  copy: z.infer<typeof emailSchema>,
+  kind: z.infer<typeof emailKindSchema>,
+  ctx: z.RefinementCtx,
+  path: string[] = []
+) {
+  const keys = kind === 'appointment' ? appointmentEmailPlaceholders : marketingEmailPlaceholders
   for (const field of ['subject', 'body'] as const) {
     try {
-      validateEmailTemplateSyntax(copy[field], marketingEmailPlaceholders)
+      validateEmailTemplateSyntax(copy[field], keys)
     } catch {
-      ctx.addIssue({ code: 'custom', path: [field], message: 'invalidEmailTemplate' })
+      ctx.addIssue({ code: 'custom', path: [...path, field], message: 'invalidEmailTemplate' })
     }
   }
-})
-const emailCopySchema = z
-  .object({ en: marketingEmailPreviewSchema, nl: marketingEmailPreviewSchema })
-  .superRefine((copy, ctx) => {
-    for (const language of ['en', 'nl'] as const) {
-      const { subject, body } = copy[language]
-      if (subject && !body) {
-        ctx.addIssue({ code: 'custom', path: [language, 'body'], message: 'Enter a message' })
-      }
-      if (body && !subject) {
-        ctx.addIssue({ code: 'custom', path: [language, 'subject'], message: 'Enter a subject' })
-      }
+}
+
+export const marketingEmailPreviewSchema = emailSchema
+  .extend({ kind: emailKindSchema.default('marketing'), locale: z.enum(['en', 'nl']).default('en') })
+  .superRefine((copy, ctx) => validateEmailCopy(copy, copy.kind, ctx))
+
+const emailCopySchema = z.object({ en: emailSchema, nl: emailSchema }).superRefine((copy, ctx) => {
+  for (const language of ['en', 'nl'] as const) {
+    const { subject, body } = copy[language]
+    if (subject && !body) {
+      ctx.addIssue({ code: 'custom', path: [language, 'body'], message: 'Enter a message' })
     }
-    if (!copy.en.subject && !copy.nl.subject) {
-      ctx.addIssue({ code: 'custom', message: 'missingEmailCopy' })
+    if (body && !subject) {
+      ctx.addIssue({ code: 'custom', path: [language, 'subject'], message: 'Enter a subject' })
+    }
+  }
+  if (!copy.en.subject && !copy.nl.subject) {
+    ctx.addIssue({ code: 'custom', message: 'missingEmailCopy' })
+  }
+})
+export const marketingEmailSchema = namedSchema
+  .extend({
+    kind: emailKindSchema.default('marketing'),
+    copy: emailCopySchema
+  })
+  .superRefine(({ copy, kind }, ctx) => {
+    for (const language of ['en', 'nl'] as const) {
+      validateEmailCopy(copy[language], kind, ctx, ['copy', language])
     }
   })
-export const marketingEmailSchema = namedSchema.extend({ copy: emailCopySchema })
 const checkoutTriggerSchema = z.object({
   type: z.literal('checkout-opt-in'),
   formId: idSchema,
   questionId: idSchema
 })
-export const workflowSchema = namedSchema.extend({
+export const workflowActionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('email'), emailId: idSchema })
+])
+export const checkoutWorkflowSchema = namedSchema.extend({
+  kind: z.literal('checkout').optional(),
   purposeId: idSchema,
   triggers: z
     .array(checkoutTriggerSchema)
@@ -65,12 +89,28 @@ export const workflowSchema = namedSchema.extend({
     .array(
       z.object({
         waitMinutes: z.number().int().min(0).max(525600),
-        action: z.discriminatedUnion('type', [z.object({ type: z.literal('email'), emailId: idSchema })])
+        action: workflowActionSchema
       })
     )
     .min(1)
     .max(20)
 })
+export const appointmentTriggerSchema = z.object({
+  productId: idSchema,
+  date: z.iso.date().nullable()
+})
+export const appointmentWorkflowSchema = namedSchema.extend({
+  kind: z.literal('appointment'),
+  appointmentTrigger: appointmentTriggerSchema,
+  steps: z
+    .array(z.object({ timing: appointmentTimingSchema, action: workflowActionSchema }))
+    .min(1)
+    .max(20)
+})
+export const workflowSchema = z.discriminatedUnion('kind', [checkoutWorkflowSchema, appointmentWorkflowSchema])
+export type AppointmentTrigger = z.infer<typeof appointmentTriggerSchema>
+export type CheckoutWorkflowInput = z.infer<typeof checkoutWorkflowSchema>
+export type AppointmentWorkflowInput = z.infer<typeof appointmentWorkflowSchema>
 export const workflowPauseSchema = z.object({ paused: z.boolean() })
 export const membershipSchema = z.object({ contactId: idSchema, add: z.boolean() })
 export const enrollmentSchema = z.object({ contactId: idSchema })
@@ -120,8 +160,9 @@ export const webhookSchema = z.object({
 })
 
 export type PurposeInput = z.infer<typeof purposeSchema>
+export type EmailKind = z.infer<typeof emailKindSchema>
 export type EmailCopy = z.infer<typeof emailCopySchema>
-export type MarketingEmailInput = z.infer<typeof marketingEmailSchema>
+export type MarketingEmailInput = z.input<typeof marketingEmailSchema>
 export type WorkflowInput = z.infer<typeof workflowSchema>
 export type WorkflowTrigger = z.infer<typeof checkoutTriggerSchema>
 export type BroadcastInput = z.infer<typeof broadcastSchema>

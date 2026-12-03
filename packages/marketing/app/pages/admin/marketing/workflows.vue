@@ -11,9 +11,20 @@ const { data: checkoutForms, error: triggerError } = await useAsyncData(
   api.checkoutTriggerForms
 )
 const { data: options, error: optionsError } = await useAsyncData('marketing:options', api.options)
+const { data: appointmentProducts, error: appointmentError } = await useAsyncData(
+  'marketing:appointment-products',
+  api.appointmentProducts
+)
 const editing = shallowRef<Workflow | null>()
 const busy = ref(false)
 const failure = ref('')
+
+function appointmentProductName(workflow: Workflow) {
+  if (workflow.kind === 'appointment') {
+    return appointmentProducts.value?.products?.find((product) => product.id === workflow.appointmentTrigger.productId)
+      ?.name
+  }
+}
 
 function openEditor(workflow: Workflow | null) {
   editing.value = workflow && editing.value?.id === workflow.id ? undefined : workflow
@@ -41,7 +52,9 @@ async function change(input: WorkflowInput | Workflow) {
     failure.value = t(
       cause.data?.data?.code === 'INVALID_CHECKOUT_TRIGGER'
         ? 'marketing.invalidCheckoutTrigger'
-        : 'marketing.saveFailed'
+        : cause.data?.data?.code === 'INVALID_APPOINTMENT_PRODUCT'
+          ? 'marketing.chooseAppointmentProduct'
+          : 'marketing.saveFailed'
     )
   } finally {
     busy.value = false
@@ -63,7 +76,9 @@ async function change(input: WorkflowInput | Workflow) {
     :first-create-label="t('marketing.emptyStates.workflows.action')"
     :create-label="t('marketing.newWorkflow')"
     :editing="editing !== undefined"
-    :load-error="error || emailError || triggerError || optionsError ? t('marketing.loadFailed') : undefined"
+    :load-error="
+      error || emailError || triggerError || optionsError || appointmentError ? t('marketing.loadFailed') : undefined
+    "
     :action-error="failure"
     @page="setPage"
     @create="openEditor(null)"
@@ -73,6 +88,7 @@ async function change(input: WorkflowInput | Workflow) {
       :emails="emails ?? []"
       :purposes="options?.purposes ?? []"
       :checkout-forms="checkoutForms ?? []"
+      :appointment-products="appointmentProducts?.products ?? null"
       :busy="busy"
       @publish="change"
       @cancel="closeEditor"
@@ -85,7 +101,11 @@ async function change(input: WorkflowInput | Workflow) {
             <p class="text-sm text-muted">
               {{ t('marketing.workflowDetails', { revision: workflow.revision, enrolled: workflow.enrolled }) }}
             </p>
-            <p class="text-sm text-muted">
+            <p v-if="workflow.kind === 'appointment'" class="text-sm text-muted">
+              {{ t('marketing.appointmentWorkflow') }}
+              <template v-if="appointmentProductName(workflow)">· {{ appointmentProductName(workflow) }}</template>
+            </p>
+            <p v-else class="text-sm text-muted">
               {{
                 options?.purposes.find((purpose) => purpose.id === workflow.purposeId)?.name ??
                 t('marketing.purposeUnassigned')
@@ -115,6 +135,7 @@ async function change(input: WorkflowInput | Workflow) {
         :emails="emails ?? []"
         :purposes="options?.purposes ?? []"
         :checkout-forms="checkoutForms ?? []"
+        :appointment-products="appointmentProducts?.products ?? null"
         :busy="busy"
         @publish="change"
         @cancel="closeEditor"

@@ -26,6 +26,8 @@ import type {
 } from '../../shared/validation'
 import { renderMarketingEmail } from './email-content'
 import { hasPurposePermission, requirePurpose } from './purposes'
+import { requireAppointmentWorkflowProduct } from './appointment-workflows'
+import { durationMinutes } from '../../shared/workflow-timing'
 
 type Query = { search: string; page: number }
 type Choice = { id: string; name: string }
@@ -75,11 +77,13 @@ export const listSegments = (storeId: string, query: Query) =>
   )
 export const listWorkflows = (storeId: string, query: Query) =>
   paginated<Workflow>(
-    `w.id,w.name,w.revision,w.paused,v.purpose_id AS "purposeId",
+    `w.id,w.name,w.kind,w.revision,w.paused,v.purpose_id AS "purposeId",v.appointment_trigger AS "appointmentTrigger",
       (SELECT jsonb_agg(step - 'copy' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
         ORDER BY t.form_id,t.question_id) FROM marketing.workflow_checkout_trigger t WHERE t.workflow_id=w.id), '[]') AS triggers,
-      (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) AS enrolled`,
+      CASE WHEN w.kind='appointment'
+        THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
+        ELSE (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) END AS enrolled`,
     'marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision',
     'w.store_id=$1 AND w.name ILIKE $2',
     'lower(w.name),w.id',
@@ -98,7 +102,7 @@ export const listPurposes = (storeId: string, query: PurposeListQuery) =>
 
 export const listMarketingEmails = (storeId: string, query: Query) =>
   paginated<MarketingEmail>(
-    'id,name,revision,copy',
+    'id,name,kind,revision,copy',
     'marketing.email_definition',
     'store_id=$1 AND name ILIKE $2',
     'lower(name),id',
@@ -107,7 +111,7 @@ export const listMarketingEmails = (storeId: string, query: Query) =>
   )
 export const listMarketingEmailOptions = (storeId: string) =>
   rows<MarketingEmailOption>(
-    'SELECT id,name FROM marketing.email_definition WHERE store_id=$1 ORDER BY lower(name),id',
+    'SELECT id,name,kind FROM marketing.email_definition WHERE store_id=$1 ORDER BY lower(name),id',
     [storeId]
   )
 export const listBroadcasts = (storeId: string, query: Query) =>
@@ -121,9 +125,13 @@ export const listBroadcasts = (storeId: string, query: Query) =>
   )
 export const listDeliveries = (storeId: string, query: Query) =>
   paginated<Delivery>(
-    'd.id,c.email,d.kind,d.status,d.error,d.created_at AS "createdAt"',
-    'marketing.delivery d JOIN marketing.contact c ON c.id=d.contact_id',
-    'd.store_id=$1 AND c.email ILIKE $2',
+    'd.id,d.email,d.kind,d.status,d.error,d.created_at AS "createdAt"',
+    `(SELECT d.id,d.store_id,c.email,d.kind,d.status,d.error,d.created_at
+       FROM marketing.delivery d JOIN marketing.contact c ON c.id=d.contact_id
+       UNION ALL
+       SELECT a.id,r.store_id,r.email,'appointment',a.status,a.error,a.created_at
+       FROM marketing.appointment_delivery a JOIN marketing.appointment_run r ON r.id=a.run_id) d`,
+    'd.store_id=$1 AND d.email ILIKE $2',
     'd.created_at DESC,d.id',
     storeId,
     query
@@ -134,7 +142,7 @@ export async function marketingOptions(storeId: string) {
     rows<Choice & { purposeId: string | null }>(
       `SELECT w.id,w.name,v.purpose_id AS "purposeId"
        FROM marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
-       WHERE w.store_id=$1 ORDER BY lower(w.name),w.id`,
+       WHERE w.store_id=$1 AND w.kind='checkout' ORDER BY lower(w.name),w.id`,
       [storeId]
     ),
     rows<Choice>('SELECT id,name FROM marketing.purpose WHERE store_id=$1 ORDER BY lower(name),id', [storeId])
@@ -175,15 +183,16 @@ function uniqueName(error: unknown): never {
 
 export async function saveMarketingEmail(storeId: string, input: MarketingEmailInput, id?: string) {
   const copy = { ...input.copy, format: 'markdown' }
+  const kind = input.kind ?? 'marketing'
   try {
     const [saved] = id
       ? await rows<MarketingEmail>(
-          'UPDATE marketing.email_definition SET name=$3,copy=$4,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING id,name,revision,copy',
-          [storeId, id, input.name, copy]
+          'UPDATE marketing.email_definition SET name=$3,copy=$4,revision=revision+1 WHERE store_id=$1 AND id=$2 AND kind=$5 RETURNING id,name,kind,revision,copy',
+          [storeId, id, input.name, copy, kind]
         )
       : await rows<MarketingEmail>(
-          'INSERT INTO marketing.email_definition(id,store_id,name,copy) VALUES($1,$2,$3,$4) RETURNING id,name,revision,copy',
-          [randomUUID(), storeId, input.name, copy]
+          'INSERT INTO marketing.email_definition(id,store_id,name,copy,kind) VALUES($1,$2,$3,$4,$5) RETURNING id,name,kind,revision,copy',
+          [randomUUID(), storeId, input.name, copy, kind]
         )
     if (!saved) {
       throw notFound()
@@ -219,14 +228,28 @@ export async function saveSegment(storeId: string, name: string, id?: string) {
 export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: string) {
   try {
     return await transaction(async (tx) => {
-      await requirePurpose(storeId, input.purposeId, tx)
+      if (input.kind === 'appointment') {
+        await requireAppointmentWorkflowProduct(storeId, input.appointmentTrigger.productId, tx, id)
+      } else {
+        await requirePurpose(storeId, input.purposeId, tx)
+      }
+      const kind = input.kind ?? 'checkout'
+      const emailKind = kind === 'appointment' ? 'appointment' : 'marketing'
+      const orderedSteps =
+        input.kind === 'appointment'
+          ? input.steps.toSorted((a, b) => {
+              const offset = (step: typeof a) =>
+                step.timing.reference === 'booking' ? Infinity : durationMinutes(step.timing.duration)
+              return offset(b) - offset(a)
+            })
+          : input.steps
       const definitions = await rows<Pick<MarketingEmail, 'id' | 'copy'>>(
-        'SELECT id,copy FROM marketing.email_definition WHERE store_id=$1 AND id=ANY($2::text[])',
-        [storeId, input.steps.map((step) => step.action.emailId)],
+        'SELECT id,copy FROM marketing.email_definition WHERE store_id=$1 AND id=ANY($2::text[]) AND kind=$3',
+        [storeId, orderedSteps.map((step) => step.action.emailId), emailKind],
         tx
       )
       const copies = new Map(definitions.map((email) => [email.id, email.copy]))
-      const steps = input.steps.map((step) => {
+      const steps = orderedSteps.map((step) => {
         const copy = copies.get(step.action.emailId)
         if (!copy) {
           throw notFound()
@@ -235,30 +258,40 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
       })
       const [workflow] = id
         ? await rows<{ id: string; revision: number }>(
-            'UPDATE marketing.workflow SET name=$3,revision=revision+1 WHERE store_id=$1 AND id=$2 RETURNING id,revision',
-            [storeId, id, input.name],
+            'UPDATE marketing.workflow SET name=$3,revision=revision+1 WHERE store_id=$1 AND id=$2 AND kind=$4 RETURNING id,revision',
+            [storeId, id, input.name, kind],
             tx
           )
         : await rows<{ id: string; revision: number }>(
-            'INSERT INTO marketing.workflow(id,store_id,name,revision) VALUES($1,$2,$3,1) RETURNING id,revision',
-            [randomUUID(), storeId, input.name],
+            'INSERT INTO marketing.workflow(id,store_id,name,revision,kind,paused) VALUES($1,$2,$3,1,$4,$5) RETURNING id,revision',
+            [randomUUID(), storeId, input.name, kind, kind === 'appointment'],
             tx
           )
       if (!workflow) {
         throw notFound()
       }
-      const triggers =
-        input.triggers ??
-        (await rows<WorkflowTrigger>(
-          `SELECT 'checkout-opt-in' AS type,form_id AS "formId",question_id AS "questionId"
-         FROM marketing.workflow_checkout_trigger WHERE store_id=$1 AND workflow_id=$2`,
-          [storeId, workflow.id],
-          tx
-        ))
-      await replaceCheckoutTriggers(tx, storeId, workflow.id, input.purposeId, triggers)
+      if (input.kind !== 'appointment') {
+        const triggers =
+          input.triggers ??
+          (await rows<WorkflowTrigger>(
+            `SELECT 'checkout-opt-in' AS type,form_id AS "formId",question_id AS "questionId"
+           FROM marketing.workflow_checkout_trigger WHERE store_id=$1 AND workflow_id=$2`,
+            [storeId, workflow.id],
+            tx
+          ))
+        await replaceCheckoutTriggers(tx, storeId, workflow.id, input.purposeId, triggers)
+      }
       await tx.query(
-        'INSERT INTO marketing.workflow_version(workflow_id,revision,steps,store_id,purpose_id) VALUES($1,$2,$3,$4,$5)',
-        [workflow.id, workflow.revision, JSON.stringify(steps), storeId, input.purposeId]
+        `INSERT INTO marketing.workflow_version(workflow_id,revision,steps,store_id,purpose_id,appointment_trigger,published_at)
+         VALUES($1,$2,$3,$4,$5,$6,statement_timestamp())`,
+        [
+          workflow.id,
+          workflow.revision,
+          JSON.stringify(steps),
+          storeId,
+          input.kind === 'appointment' ? null : input.purposeId,
+          input.kind === 'appointment' ? input.appointmentTrigger : null
+        ]
       )
       return workflow
     })
@@ -317,7 +350,10 @@ async function replaceCheckoutTriggers(
 }
 export async function setWorkflowPaused(storeId: string, id: string, paused: boolean) {
   const [workflow] = await rows<{ paused: boolean }>(
-    'UPDATE marketing.workflow SET paused=$3 WHERE store_id=$1 AND id=$2 RETURNING paused',
+    `UPDATE marketing.workflow
+     SET paused=$3,activated_at=CASE WHEN kind='appointment' AND NOT $3
+       THEN COALESCE(activated_at,statement_timestamp()) ELSE activated_at END
+     WHERE store_id=$1 AND id=$2 RETURNING paused`,
     [storeId, id, paused]
   )
   if (!workflow) {
@@ -397,7 +433,7 @@ export async function enroll(
   const [workflow] = await rows<{ revision: number; purpose_id: string | null }>(
     `SELECT v.revision,v.purpose_id FROM marketing.workflow w
      JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
-     WHERE w.store_id=$1 AND w.id=$2 FOR SHARE OF w`,
+     WHERE w.store_id=$1 AND w.id=$2 AND w.kind='checkout' FOR SHARE OF w`,
     [storeId, workflowId],
     tx
   )
@@ -455,7 +491,7 @@ export async function marketingRecipients(storeId: string, segmentId: string, pu
 
 async function getBroadcastEmail(storeId: string, emailId: string, tx?: PoolClient) {
   const [email] = await rows<MarketingEmail>(
-    'SELECT id,name,revision,copy FROM marketing.email_definition WHERE store_id=$1 AND id=$2',
+    `SELECT id,name,kind,revision,copy FROM marketing.email_definition WHERE store_id=$1 AND id=$2 AND kind='marketing'`,
     [storeId, emailId],
     tx
   )

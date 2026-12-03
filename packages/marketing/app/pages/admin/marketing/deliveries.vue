@@ -24,7 +24,17 @@ const { data, search, pending, error, query, setPage } = useMarketingCollection(
           <p class="text-sm text-muted">
             {{ t(`marketing.kind.${delivery.kind}`) }} · {{ new Date(delivery.createdAt).toLocaleString(locale) }}
           </p>
-          <p v-if="delivery.error" class="mt-1 text-sm text-error">{{ delivery.error }}</p>
+          <p
+            v-if="delivery.error"
+            class="mt-1 text-sm"
+            :class="delivery.status === 'skipped' ? 'text-muted' : 'text-error'"
+          >
+            {{
+              delivery.kind === 'appointment'
+                ? t(`marketing.appointmentDeliveryErrors.${delivery.error}`)
+                : delivery.error
+            }}
+          </p>
         </div>
         <UBadge :color="delivery.status === 'failed' ? 'error' : 'neutral'" variant="subtle">{{
           t(`marketing.status.${delivery.status}`)
