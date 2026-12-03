@@ -15,7 +15,7 @@
     "emptyStates": {
       "contacts": {
         "title": "No marketing contacts yet",
-        "description": "Contacts appear here after buyers opt in at checkout."
+        "description": "Individual clients with email addresses and buyers who opt in at checkout appear here."
       },
       "segments": {
         "title": "No segments yet",
@@ -29,7 +29,7 @@
       },
       "broadcasts": {
         "title": "No one-off emails yet",
-        "description": "Send an email to the confirmed contacts in a segment.",
+        "description": "Send one email to segment members who subscribed to its topic.",
         "action": "Create your first one-off email"
       },
       "deliveries": {
@@ -40,6 +40,12 @@
         "title": "No email texts yet",
         "description": "Write reusable messages for workflows and one-off emails.",
         "action": "Create your first email text"
+      },
+      "purposeCreated": "Date created",
+      "purposes": {
+        "title": "No consent purposes yet",
+        "description": "Create a topic such as product offers or guide tips.",
+        "action": "Create your first consent purpose"
       }
     },
     "records": "{count} records",
@@ -62,7 +68,6 @@
     "newWorkflow": "New workflow",
     "customer": "Customer",
     "prospect": "Prospect",
-    "confirmedOnly": "The contact must confirm marketing permission before you can enroll them or add them to a segment.",
     "recipientCount": "{count} eligible recipients",
     "subject": "Subject",
     "message": "Message",
@@ -104,7 +109,8 @@
       "bounced": "Bounced",
       "complained": "Spam complaint",
       "failed": "Failed",
-      "skipped": "Skipped"
+      "skipped": "Skipped",
+      "none": "No marketing opt-in"
     },
     "kind": {
       "confirmation": "Permission confirmation",
@@ -113,11 +119,17 @@
     },
     "permission": {
       "confirm": "Confirm marketing emails",
-      "unsubscribe": "Unsubscribe from store marketing",
+      "unsubscribe": "Unsubscribe from all marketing emails",
       "confirmSuccess": "Your marketing preferences are confirmed.",
       "unsubscribeSuccess": "You’ve unsubscribed from store marketing.",
       "invalid": "This link is invalid or has expired.",
-      "error": "Could not save your preference. Try again."
+      "error": "Could not save your preference. Try again.",
+      "preferences": "Email preferences",
+      "confirmTopics": "Confirm the email topics you selected at checkout.",
+      "noTopics": "You have no active email subscriptions.",
+      "unsubscribeTopic": "Unsubscribe",
+      "unsubscribeFrom": "Unsubscribe from {topic}",
+      "topicWithdrawn": "You’ve unsubscribed from this topic."
     },
     "emails": "Email texts",
     "editEmail": "Edit email text",
@@ -137,7 +149,7 @@
     "missingEmailCopy": "Add a subject and message in at least one language.",
     "startTriggers": "Start triggers",
     "startTriggersHelp": "Any matching Yes answer can start this workflow after the buyer confirms their email permission.",
-    "manualTriggerHelp": "You can also enroll a confirmed contact from Contacts.",
+    "manualTriggerHelp": "You can also enroll contacts who subscribed to this topic.",
     "checkoutSignupTrigger": "Checkout marketing signup",
     "triggerForm": "Checkout form",
     "chooseTriggerForm": "Choose a checkout form",
@@ -145,10 +157,10 @@
     "chooseTriggerQuestion": "Choose a signup question",
     "addStartTrigger": "Add start trigger",
     "removeStartTrigger": "Remove start trigger",
-    "noTriggerForms": "Add a Marketing signup question to an active checkout form first.",
+    "noTriggerForms": "Add a signup question with this purpose to an active checkout form.",
     "openCheckoutForms": "Open Checkout forms",
     "archivedTriggerForm": "{name} (archived)",
-    "invalidCheckoutTrigger": "A signup question or checkout form changed. Choose an available one and try again.",
+    "invalidCheckoutTrigger": "Choose an available signup question with the same consent purpose as the workflow.",
     "duplicateTrigger": "This question already starts the workflow.",
     "workflowSequence": "Workflow sequence",
     "waitZero": "0 sends immediately.",
@@ -159,6 +171,27 @@
       "sender_name": "Sender name",
       "sender_email": "Sender email",
       "unsubscribe_url": "Unsubscribe link"
-    }
+    },
+    "purposeCreated": "Date created",
+    "purposes": "Consent purposes",
+    "purposesHelp": "Define the email topics people can opt into.",
+    "purpose": "Consent purpose",
+    "newPurpose": "New consent purpose",
+    "editPurpose": "Edit consent purpose",
+    "purposeLabel": "Topic name for subscribers",
+    "purposeLabelHelp": "Shown at checkout and in email preferences.",
+    "purposeLabelRequired": "Enter a topic name in at least one language.",
+    "duplicatePurpose": "A consent purpose with this name already exists.",
+    "purposeUnassigned": "Choose a consent purpose to use this workflow.",
+    "choosePurpose": "Choose a consent purpose",
+    "choosePurposeRequired": "Select a consent purpose.",
+    "purposeRequired": "Create a consent purpose to continue.",
+    "workflowPurposeHelp": "Every email in this workflow requires permission for this topic.",
+    "broadcastPurposeHelp": "Only segment members subscribed to this topic are eligible.",
+    "confirmedPurposes": "Confirmed topics",
+    "noConfirmedPurposes": "This contact has no confirmed topics.",
+    "noEligibleWorkflows": "No available workflows match this contact’s confirmed topics.",
+    "client": "Client",
+    "memberCount": "{count} contacts"
   }
 }

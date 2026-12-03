@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { CheckoutTriggerForm, MarketingEmailOption, WorkflowStep } from '../../shared/types'
+import type { CheckoutTriggerForm, MarketingEmailOption, Workflow, WorkflowStep } from '../../shared/types'
 import { workflowSchema, type WorkflowInput } from '../../shared/validation'
 
 const props = defineProps<{
-  workflow?: WorkflowInput
+  workflow?: Workflow
   emails: MarketingEmailOption[]
+  purposes: { id: string; name: string }[]
   checkoutForms: CheckoutTriggerForm[]
   busy: boolean
 }>()
@@ -13,6 +14,9 @@ const { t } = useI18n()
 const schema = useProductFormSchema(workflowSchema, (issue) => {
   if (issue.message === 'duplicateTrigger') {
     return t('marketing.duplicateTrigger')
+  }
+  if (issue.path.at(-1) === 'purposeId') {
+    return t('marketing.choosePurposeRequired')
   }
   if (issue.path.at(-1) === 'emailId') {
     return t('marketing.chooseEmailRequired')
@@ -28,9 +32,22 @@ function makeStep(step?: WorkflowStep) {
 }
 const state = reactive({
   name: props.workflow?.name ?? '',
+  purposeId: props.workflow?.purposeId ?? '',
   triggers: props.workflow?.triggers?.map((trigger) => ({ ...trigger })) ?? [],
   steps: props.workflow?.steps.map(makeStep) ?? [makeStep()]
 })
+const compatibleForms = computed(() =>
+  props.checkoutForms
+    .map((form) => ({
+      ...form,
+      questions: form.questions.filter(
+        (question) =>
+          question.purposeId === state.purposeId ||
+          state.triggers.some((trigger) => trigger.formId === form.id && trigger.questionId === question.id)
+      )
+    }))
+    .filter((form) => form.questions.length)
+)
 const options = computed(() => props.emails.map((email) => ({ value: email.id, label: email.name })))
 function move(index: number, delta: number) {
   const [step] = state.steps.splice(index, 1)
@@ -53,10 +70,39 @@ function move(index: number, delta: number) {
         />
       </div>
     </template>
-    <UForm :schema="schema" :state="state" novalidate class="space-y-5" @submit="emit('publish', $event.data)">
+    <UForm
+      :schema="schema"
+      :state="state"
+      :validate-on="['input']"
+      novalidate
+      class="space-y-5"
+      @submit="emit('publish', $event.data)"
+    >
       <UFormField name="name" :label="t('marketing.name')" required>
         <UInput v-model="state.name" class="w-full" />
       </UFormField>
+      <UFormField
+        name="purposeId"
+        :label="t('marketing.purpose')"
+        :description="t('marketing.workflowPurposeHelp')"
+        required
+      >
+        <USelectMenu
+          v-model="state.purposeId"
+          :items="purposes.map((purpose) => ({ value: purpose.id, label: purpose.name }))"
+          value-key="value"
+          :placeholder="t('marketing.choosePurpose')"
+          :aria-label="t('marketing.purpose')"
+          class="w-full"
+        />
+      </UFormField>
+      <MarketingAlert v-if="!purposes.length" color="warning" :title="t('marketing.purposeRequired')">
+        <template #actions>
+          <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/purposes">{{
+            t('marketing.purposes')
+          }}</UButton>
+        </template>
+      </MarketingAlert>
       <MarketingAlert v-if="!emails.length" color="warning" :title="t('marketing.emailRequired')">
         <template #actions>
           <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/emails">{{
@@ -67,7 +113,12 @@ function move(index: number, delta: number) {
       <UFormField name="steps" :label="t('marketing.workflowSequence')">
         <ol class="mx-auto mt-2 max-w-xl">
           <li>
-            <MarketingWorkflowTriggers v-model="state.triggers" :forms="checkoutForms" :busy="busy" />
+            <MarketingWorkflowTriggers
+              v-model="state.triggers"
+              :forms="compatibleForms"
+              :purpose-id="state.purposeId"
+              :busy="busy"
+            />
           </li>
           <li v-for="(step, index) in state.steps" :key="step.key">
             <div class="flex justify-center py-2" aria-hidden="true">

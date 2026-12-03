@@ -68,7 +68,7 @@ async function save() {
       <div class="flex items-center justify-between gap-3">
         <div>
           <h2 class="font-semibold">{{ segment.name }}</h2>
-          <p class="text-sm text-muted">{{ t('marketing.recipientCount', segment.recipients) }}</p>
+          <p class="text-sm text-muted">{{ t('marketing.memberCount', segment.members) }}</p>
         </div>
         <UButton
           color="neutral"

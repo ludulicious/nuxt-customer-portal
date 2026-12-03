@@ -1,13 +1,22 @@
+import { savePurpose } from '../../../../utils/purposes'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { marketingAdmin } from '../../../../utils/access'
 import { saveMarketingEmail, saveSegment, saveWorkflow } from '../../../../utils/repository'
-import { idSchema, marketingEmailSchema, namedSchema, workflowSchema } from '../../../../../shared/validation'
+import {
+  idSchema,
+  marketingEmailSchema,
+  purposeSchema,
+  namedSchema,
+  workflowSchema
+} from '../../../../../shared/validation'
 
 export default defineEventHandler(async (event) => {
   const { organizationId } = await marketingAdmin(event)
   const id = parseInput(idSchema, getRouterParam(event, 'id'))
   const body = await readBody(event)
   switch (getRouterParam(event, 'resource')) {
+    case 'purposes':
+      return savePurpose(organizationId, parseInput(purposeSchema, body), id)
     case 'emails':
       return saveMarketingEmail(organizationId, parseInput(marketingEmailSchema, body), id)
     case 'segments':

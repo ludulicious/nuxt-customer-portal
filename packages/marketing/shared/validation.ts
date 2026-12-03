@@ -4,6 +4,12 @@ import { marketingEmailPlaceholders } from './email-placeholders'
 
 export const idSchema = z.uuid()
 export const namedSchema = z.object({ name: z.string().trim().min(1).max(120) })
+const purposeLabel = z.string().trim().max(120)
+export const purposeSchema = namedSchema
+  .extend({
+    label: z.object({ en: purposeLabel, nl: purposeLabel })
+  })
+  .refine(({ label }) => label.en || label.nl, { path: ['label'], message: 'required' })
 const emailSchema = z.object({
   subject: z.string().trim().max(180),
   body: z.string().trim().max(20000)
@@ -40,6 +46,7 @@ const checkoutTriggerSchema = z.object({
   questionId: idSchema
 })
 export const workflowSchema = namedSchema.extend({
+  purposeId: idSchema,
   triggers: z
     .array(checkoutTriggerSchema)
     .max(40)
@@ -67,7 +74,7 @@ export const workflowSchema = namedSchema.extend({
 export const workflowPauseSchema = z.object({ paused: z.boolean() })
 export const membershipSchema = z.object({ contactId: idSchema, add: z.boolean() })
 export const enrollmentSchema = z.object({ contactId: idSchema })
-export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, emailId: idSchema })
+export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, emailId: idSchema, purposeId: idSchema })
 export const sendBroadcastSchema = broadcastSchema.extend({
   requestId: idSchema,
   expectedCount: z.number().int().positive(),
@@ -99,12 +106,20 @@ export const pageSchema = z.object({
   search: z.string().trim().max(120).default(''),
   page: z.coerce.number().int().min(1).max(100000).default(1)
 })
+export const purposeListSchema = pageSchema.extend({
+  sortBy: z.enum(['name', 'createdAt']).default('name'),
+  sortDir: z.enum(['asc', 'desc']).default('asc')
+})
+export type PurposeListQuery = z.infer<typeof purposeListSchema>
+
 export const permissionSchema = z.object({ token: z.uuid() })
+export const topicWithdrawalSchema = permissionSchema.extend({ purposeId: idSchema })
 export const webhookSchema = z.object({
   type: z.enum(['email.delivered', 'email.bounced', 'email.complained', 'email.suppressed', 'email.failed']),
   data: z.object({ email_id: z.string(), from: z.string(), to: z.array(z.string()) })
 })
 
+export type PurposeInput = z.infer<typeof purposeSchema>
 export type EmailCopy = z.infer<typeof emailCopySchema>
 export type MarketingEmailInput = z.infer<typeof marketingEmailSchema>
 export type WorkflowInput = z.infer<typeof workflowSchema>

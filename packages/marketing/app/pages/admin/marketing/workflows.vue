@@ -10,6 +10,7 @@ const { data: checkoutForms, error: triggerError } = await useAsyncData(
   'marketing:checkout-trigger-forms',
   api.checkoutTriggerForms
 )
+const { data: options, error: optionsError } = await useAsyncData('marketing:options', api.options)
 const editing = shallowRef<Workflow | null>()
 const busy = ref(false)
 const failure = ref('')
@@ -62,7 +63,7 @@ async function change(input: WorkflowInput | Workflow) {
     :first-create-label="t('marketing.emptyStates.workflows.action')"
     :create-label="t('marketing.newWorkflow')"
     :editing="editing !== undefined"
-    :load-error="error || emailError || triggerError ? t('marketing.loadFailed') : undefined"
+    :load-error="error || emailError || triggerError || optionsError ? t('marketing.loadFailed') : undefined"
     :action-error="failure"
     @page="setPage"
     @create="openEditor(null)"
@@ -70,6 +71,7 @@ async function change(input: WorkflowInput | Workflow) {
     <MarketingWorkflowEditor
       v-if="editing === null"
       :emails="emails ?? []"
+      :purposes="options?.purposes ?? []"
       :checkout-forms="checkoutForms ?? []"
       :busy="busy"
       @publish="change"
@@ -82,6 +84,12 @@ async function change(input: WorkflowInput | Workflow) {
             <h2 class="font-semibold">{{ workflow.name }}</h2>
             <p class="text-sm text-muted">
               {{ t('marketing.workflowDetails', { revision: workflow.revision, enrolled: workflow.enrolled }) }}
+            </p>
+            <p class="text-sm text-muted">
+              {{
+                options?.purposes.find((purpose) => purpose.id === workflow.purposeId)?.name ??
+                t('marketing.purposeUnassigned')
+              }}
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -105,6 +113,7 @@ async function change(input: WorkflowInput | Workflow) {
         v-if="editing?.id === workflow.id"
         :workflow="workflow"
         :emails="emails ?? []"
+        :purposes="options?.purposes ?? []"
         :checkout-forms="checkoutForms ?? []"
         :busy="busy"
         @publish="change"

@@ -15,7 +15,7 @@
     "emptyStates": {
       "contacts": {
         "title": "Nog geen marketingcontacten",
-        "description": "Contacten verschijnen hier nadat kopers zich bij het afrekenen hebben aangemeld."
+        "description": "Hier verschijnen particuliere klanten met een e-mailadres en kopers die zich bij het afrekenen aanmelden."
       },
       "segments": {
         "title": "Nog geen segmenten",
@@ -29,7 +29,7 @@
       },
       "broadcasts": {
         "title": "Nog geen losse e-mails",
-        "description": "Verstuur een e-mail naar de bevestigde contacten in een segment.",
+        "description": "Verstuur één e-mail naar segmentleden die zich voor het onderwerp hebben aangemeld.",
         "action": "Maak je eerste losse e-mail"
       },
       "deliveries": {
@@ -40,6 +40,12 @@
         "title": "Nog geen e-mailteksten",
         "description": "Schrijf herbruikbare berichten voor workflows en losse e-mails.",
         "action": "Maak je eerste e-mailtekst"
+      },
+      "purposeCreated": "Aangemaakt op",
+      "purposes": {
+        "title": "Nog geen toestemmingsdoelen",
+        "description": "Maak een onderwerp aan, zoals productaanbiedingen of tips bij een gids.",
+        "action": "Maak je eerste toestemmingsdoel aan"
       }
     },
     "records": "{count} resultaten",
@@ -62,7 +68,6 @@
     "newWorkflow": "Nieuwe workflow",
     "customer": "Klant",
     "prospect": "Prospect",
-    "confirmedOnly": "Het contact moet toestemming bevestigen voordat je het aan een workflow of segment kunt toevoegen.",
     "recipientCount": "{count} geschikte ontvangers",
     "subject": "Onderwerp",
     "message": "Bericht",
@@ -104,7 +109,8 @@
       "bounced": "Onbestelbaar",
       "complained": "Spamklacht",
       "failed": "Mislukt",
-      "skipped": "Overgeslagen"
+      "skipped": "Overgeslagen",
+      "none": "Geen marketingtoestemming"
     },
     "kind": {
       "confirmation": "Bevestiging van toestemming",
@@ -113,11 +119,17 @@
     },
     "permission": {
       "confirm": "Marketing-e-mails bevestigen",
-      "unsubscribe": "Afmelden voor winkelmarketing",
+      "unsubscribe": "Afmelden voor alle marketingmails",
       "confirmSuccess": "Je marketingvoorkeuren zijn bevestigd.",
       "unsubscribeSuccess": "Je bent afgemeld voor winkelmarketing.",
       "invalid": "Deze link is ongeldig of verlopen.",
-      "error": "Je voorkeur kon niet worden opgeslagen. Probeer het opnieuw."
+      "error": "Je voorkeur kon niet worden opgeslagen. Probeer het opnieuw.",
+      "preferences": "E-mailvoorkeuren",
+      "confirmTopics": "Bevestig de e-mailonderwerpen die je bij het afrekenen hebt gekozen.",
+      "noTopics": "Je hebt geen actieve e-mailabonnementen.",
+      "unsubscribeTopic": "Afmelden",
+      "unsubscribeFrom": "Afmelden voor {topic}",
+      "topicWithdrawn": "Je hebt je afgemeld voor dit onderwerp."
     },
     "emails": "E-mailteksten",
     "editEmail": "E-mailtekst bewerken",
@@ -137,7 +149,7 @@
     "missingEmailCopy": "Voeg in ten minste één taal een onderwerp en bericht toe.",
     "startTriggers": "Starttriggers",
     "startTriggersHelp": "Elk passend Ja-antwoord kan deze workflow starten zodra de koper de e-mailtoestemming heeft bevestigd.",
-    "manualTriggerHelp": "Je kunt een bevestigd contact ook handmatig aanmelden via Contacten.",
+    "manualTriggerHelp": "Je kunt ook contacten inschrijven die zich voor dit onderwerp hebben aangemeld.",
     "checkoutSignupTrigger": "Marketingaanmelding bij het afrekenen",
     "triggerForm": "Bestelformulier",
     "chooseTriggerForm": "Kies een bestelformulier",
@@ -145,10 +157,10 @@
     "chooseTriggerQuestion": "Kies een aanmeldvraag",
     "addStartTrigger": "Starttrigger toevoegen",
     "removeStartTrigger": "Starttrigger verwijderen",
-    "noTriggerForms": "Voeg eerst een vraag voor marketingaanmelding toe aan een actief bestelformulier.",
+    "noTriggerForms": "Voeg een aanmeldvraag met dit doel toe aan een actief afrekenformulier.",
     "openCheckoutForms": "Bestelformulieren openen",
     "archivedTriggerForm": "{name} (gearchiveerd)",
-    "invalidCheckoutTrigger": "Een aanmeldvraag of bestelformulier is gewijzigd. Kies een beschikbare vraag en probeer het opnieuw.",
+    "invalidCheckoutTrigger": "Kies een beschikbare aanmeldvraag met hetzelfde toestemmingsdoel als de workflow.",
     "duplicateTrigger": "Deze vraag start de workflow al.",
     "workflowSequence": "Stappen van de workflow",
     "waitZero": "Bij 0 wordt de e-mail direct verzonden.",
@@ -159,6 +171,27 @@
       "sender_name": "Afzendernaam",
       "sender_email": "E-mailadres van de afzender",
       "unsubscribe_url": "Afmeldlink"
-    }
+    },
+    "purposeCreated": "Aangemaakt op",
+    "purposes": "Toestemmingsdoelen",
+    "purposesHelp": "Stel de e-mailonderwerpen in waarvoor mensen zich kunnen aanmelden.",
+    "purpose": "Toestemmingsdoel",
+    "newPurpose": "Nieuw toestemmingsdoel",
+    "editPurpose": "Toestemmingsdoel bewerken",
+    "purposeLabel": "Onderwerpnaam voor abonnees",
+    "purposeLabelHelp": "Zichtbaar bij het afrekenen en in de e-mailvoorkeuren.",
+    "purposeLabelRequired": "Vul een onderwerpnaam in ten minste één taal in.",
+    "duplicatePurpose": "Er bestaat al een toestemmingsdoel met deze naam.",
+    "purposeUnassigned": "Kies een toestemmingsdoel om deze workflow te gebruiken.",
+    "choosePurpose": "Kies een toestemmingsdoel",
+    "choosePurposeRequired": "Selecteer een toestemmingsdoel.",
+    "purposeRequired": "Maak een toestemmingsdoel aan om door te gaan.",
+    "workflowPurposeHelp": "Voor elke e-mail in deze workflow is toestemming voor dit onderwerp nodig.",
+    "broadcastPurposeHelp": "Alleen segmentleden die zich voor dit onderwerp hebben aangemeld, komen in aanmerking.",
+    "confirmedPurposes": "Bevestigde onderwerpen",
+    "noConfirmedPurposes": "Deze contactpersoon heeft geen bevestigde onderwerpen.",
+    "noEligibleWorkflows": "Geen beschikbare workflows komen overeen met de bevestigde onderwerpen van deze contactpersoon.",
+    "client": "Klantprofiel",
+    "memberCount": "{count} contacten"
   }
 }

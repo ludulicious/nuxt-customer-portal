@@ -21,7 +21,17 @@ const emit = defineEmits<{ save: [form: CheckoutFormInput]; cancel: [] }>()
 const { t } = useI18n()
 const state = reactive<CheckoutFormInput>(JSON.parse(JSON.stringify(props.initial)))
 const schema = useProductFormSchema(
-  computed(() => checkoutFormSchemaFor(props.languages)),
+  computed(() =>
+    checkoutFormSchemaFor(props.languages).superRefine((form, ctx) => {
+      if (props.marketing) {
+        form.questions.forEach((question, index) => {
+          if (question.type === 'marketing' && !question.purposeId) {
+            ctx.addIssue({ code: 'custom', path: ['questions', index, 'purposeId'], message: 'required' })
+          }
+        })
+      }
+    })
+  ),
   (issue) => {
     if (issue.code === 'custom' && issue.path.at(-2) === 'scale') {
       return t(
@@ -68,7 +78,8 @@ function changeType(index: number, type: CheckoutFormInput['questions'][number][
       ...base,
       type,
       required: false,
-      segmentId: question.type === 'marketing' ? question.segmentId : null
+      segmentId: question.type === 'marketing' ? question.segmentId : null,
+      purposeId: question.type === 'marketing' ? question.purposeId : null
     }
   } else if (type === 'choice' || type === 'multiple') {
     state.questions[index] = {
@@ -142,6 +153,7 @@ onMounted(async () => {
       <UForm
         :schema="schema"
         :state="state"
+        :validate-on="['input']"
         novalidate
         class="space-y-4"
         @submit="emit('save', $event.data)"
@@ -262,6 +274,23 @@ onMounted(async () => {
             </div>
             <template v-else-if="question.type === 'marketing'">
               <p class="text-sm text-muted">{{ t('products.checkoutForms.marketingQuestionHelp') }}</p>
+              <UFormField :name="`questions.${index}.purposeId`" :label="t('products.checkoutForms.purpose')" required>
+                <USelectMenu
+                  :model-value="question.purposeId ?? undefined"
+                  :items="choices(marketing?.purposes ?? [], question.purposeId ?? null).slice(1)"
+                  value-key="value"
+                  :placeholder="t('products.checkoutForms.choosePurpose')"
+                  :aria-label="t('products.checkoutForms.purpose')"
+                  :disabled="!marketing"
+                  class="w-full sm:w-72"
+                  @update:model-value="question.purposeId = $event"
+                />
+                <template v-if="marketing && !marketing.purposes.length" #help>
+                  <NuxtLink to="/admin/marketing/purposes" class="text-primary underline">
+                    {{ t('products.checkoutForms.managePurposes') }}
+                  </NuxtLink>
+                </template>
+              </UFormField>
               <UFormField :name="`questions.${index}.segmentId`" :label="t('products.checkoutForms.segment')">
                 <USelect
                   :model-value="question.segmentId || 'none'"

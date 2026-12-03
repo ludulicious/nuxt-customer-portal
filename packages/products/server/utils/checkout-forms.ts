@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
@@ -19,6 +19,7 @@ import {
   type CheckoutFormSubmission,
   type CheckoutMarketingOptions,
   type CheckoutQuestion,
+  type CheckoutPurposeLabel,
   type PublicCheckoutForm,
   type PublicCheckoutQuestion
 } from '../../shared/checkout-forms'
@@ -32,11 +33,12 @@ import { renderDescription } from './markdown'
 interface CheckoutMarketing {
   options(storeId: string): Promise<CheckoutMarketingOptions | null>
   ready(storeId: string): Promise<boolean>
+  purposeLabels(storeId: string, ids: string[], tx?: PoolClient): Promise<CheckoutPurposeLabel[]>
   workflowMatches(
     storeId: string,
     formId: string,
     tx: PoolClient
-  ): Promise<{ questionId: string; workflowId: string }[]>
+  ): Promise<{ questionId: string; workflowId: string; purposeId: string | null }[]>
 }
 
 let marketing: CheckoutMarketing | undefined
@@ -110,7 +112,7 @@ export async function checkoutFormLanguages(storeId: string, tx?: PoolClient) {
 export async function saveCheckoutForm(storeId: string, input: unknown, id?: string) {
   const parsed = parseInput(checkoutFormSchema, input)
   const formId = id ?? randomUUID()
-  const options = parsed.questions.some((question) => question.type === 'marketing' && question.segmentId)
+  const options = parsed.questions.some((question) => question.type === 'marketing')
     ? await checkoutMarketingOptions(storeId)
     : null
   try {
@@ -119,18 +121,37 @@ export async function saveCheckoutForm(storeId: string, input: unknown, id?: str
       const { name, ...definition } = parseInput(checkoutFormSchemaFor(languages), parsed)
       const current = id ? await getCheckoutForm(storeId, id, tx, 'update') : undefined
       const signupQuestions = definition.questions.filter((question) => question.type === 'marketing')
-      if (current?.questions.some((question) => question.type === 'marketing')) {
-        const matches = await marketing?.workflowMatches(storeId, formId, tx)
-        if (matches?.some(({ questionId }) => !signupQuestions.some((question) => question.id === questionId))) {
-          throw createError({
-            statusCode: 409,
-            message: 'Remove the workflow start trigger before removing the question',
-            data: { code: 'WORKFLOW_TRIGGER_IN_USE' }
-          })
-        }
+      const matches = current?.questions.some((question) => question.type === 'marketing')
+        ? await marketing?.workflowMatches(storeId, formId, tx)
+        : undefined
+      if (matches?.some(({ questionId }) => !signupQuestions.some((question) => question.id === questionId))) {
+        throw createError({
+          statusCode: 409,
+          message: 'Remove the workflow start trigger before removing the question',
+          data: { code: 'WORKFLOW_TRIGGER_IN_USE' }
+        })
       }
       for (const question of signupQuestions) {
         const previous = current?.questions.find((item) => item.id === question.id && item.type === 'marketing')
+        if (
+          (!question.purposeId && (options || !previous)) ||
+          (question.purposeId &&
+            (previous?.type !== 'marketing' || question.purposeId !== previous.purposeId) &&
+            !options?.purposes.some((item) => item.id === question.purposeId))
+        ) {
+          throw createError({ statusCode: 409, message: 'Choose an available consent purpose' })
+        }
+        if (
+          matches?.some(
+            (match) => match.questionId === question.id && match.purposeId && match.purposeId !== question.purposeId
+          )
+        ) {
+          throw createError({
+            statusCode: 409,
+            message: 'Remove the workflow start trigger before changing the consent purpose',
+            data: { code: 'WORKFLOW_TRIGGER_IN_USE' }
+          })
+        }
         if (
           question.segmentId &&
           (previous?.type !== 'marketing' || question.segmentId !== previous.segmentId) &&
@@ -202,7 +223,11 @@ export async function setProductCheckoutForm(storeId: string, productId: string,
   })
 }
 
-export function renderCheckoutQuestions(questions: CheckoutQuestion[], locale: Locale): PublicCheckoutQuestion[] {
+export function renderCheckoutQuestions(
+  questions: CheckoutQuestion[],
+  locale: Locale,
+  purposes: CheckoutPurposeLabel[] = []
+): PublicCheckoutQuestion[] {
   return questions.map((question) => {
     const label = checkoutCopy(question.label, locale)
     const base = { id: question.id, label, labelHtml: renderDescription(label), required: question.required }
@@ -216,12 +241,22 @@ export function renderCheckoutQuestions(questions: CheckoutQuestion[], locale: L
     if (question.type === 'slider') {
       return { ...base, type: question.type, scale: question.scale }
     }
+    if (question.type === 'marketing') {
+      const topic = purposes.find((item) => item.id === question.purposeId)
+      return { ...base, type: question.type, purposeLabel: topic ? checkoutCopy(topic.label, locale) : undefined }
+    }
     return { ...base, type: question.type }
   })
 }
 
 function checkoutCopy(value: Record<Locale, string>, locale: Locale) {
   return value[locale] || value[locale === 'en' ? 'nl' : 'en']
+}
+
+function questionPurposeIds(questions: CheckoutQuestion[]) {
+  return questions.flatMap((question) =>
+    question.type === 'marketing' && question.purposeId ? [question.purposeId] : []
+  )
 }
 
 export async function previewCheckoutForm(storeId: string, input: unknown): Promise<CheckoutFormPreview> {
@@ -231,7 +266,11 @@ export async function previewCheckoutForm(storeId: string, input: unknown): Prom
     [storeId]
   )
   return {
-    questions: renderCheckoutQuestions(questions, locale),
+    questions: renderCheckoutQuestions(
+      questions,
+      locale,
+      await marketing?.purposeLabels(storeId, questionPurposeIds(questions))
+    ),
     appearance: checkoutAppearanceSchema.parse(store?.checkout_appearance ?? {}),
     markdownStyle: markdownStyleSchema.parse(store?.markdown_style ?? {})
   }
@@ -254,15 +293,26 @@ export async function resolveCheckoutForm(
   if (form.archived) {
     return
   }
-  const showSignup =
-    form.questions.some((question) => question.type === 'marketing') &&
-    (marketingReady ?? (await checkoutMarketingReady(storeId)))
+  const purposeIds = questionPurposeIds(form.questions)
+  const purposes =
+    purposeIds.length && (marketingReady ?? (await checkoutMarketingReady(storeId)))
+      ? ((await marketing?.purposeLabels(storeId, purposeIds, tx)) ?? [])
+      : []
+  const questions = renderCheckoutQuestions(
+    form.questions.filter(
+      (question) => question.type !== 'marketing' || purposes.some((purpose) => purpose.id === question.purposeId)
+    ),
+    locale,
+    purposes
+  )
+  const scopedLabels = questions.flatMap((question) => (question.type === 'marketing' ? [question.purposeLabel] : []))
+  const showSignup = scopedLabels.length > 0
+  const labelRevision = showSignup
+    ? createHash('sha256').update(JSON.stringify(scopedLabels)).digest('hex').slice(0, 16)
+    : '0'
   const publicForm: PublicCheckoutForm = {
-    revision: `${form.id}:${form.revision}:${locale}:${showSignup ? 1 : 0}`,
-    questions: renderCheckoutQuestions(
-      form.questions.filter((question) => showSignup || question.type !== 'marketing'),
-      locale
-    )
+    revision: `${form.id}:${form.revision}:${locale}:${labelRevision}`,
+    questions
   }
   const workflowMatches = showSignup && tx ? await marketing?.workflowMatches(storeId, form.id, tx) : undefined
   return { form, publicForm, workflowMatches }
@@ -295,9 +345,17 @@ export function captureCheckoutForm(
         questionId: question.id,
         wording: question.label,
         at: at.toISOString(),
+        purposeLabel: question.purposeLabel,
+        purposeId: signup?.type === 'marketing' ? signup.purposeId : null,
         segmentId: signup?.type === 'marketing' ? signup.segmentId : null,
         workflowIds:
-          workflowMatches?.filter((match) => match.questionId === question.id).map((match) => match.workflowId) ?? []
+          workflowMatches
+            ?.filter(
+              (match) =>
+                match.questionId === question.id &&
+                match.purposeId === (signup?.type === 'marketing' && signup.purposeId)
+            )
+            .map((match) => match.workflowId) ?? []
       }
     ]
   })

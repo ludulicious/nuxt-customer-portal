@@ -25,7 +25,9 @@
 - Apply Marketing migration `0001_email_definitions.sql`. Existing workflow messages become reusable email texts and previously published copy is preserved.
 - Configure multiple checkout start triggers on a workflow and let buyers choose Yes or No on individual marketing signup questions.
 - Apply Marketing migration `0002_workflow_checkout_triggers.sql` to migrate existing form-to-workflow links and preserve consent records.
-- Apply the Marketing migration before enabling marketing sign-ups and delivery.
+- Define bilingual consent purposes and match checkout opt-ins, workflow enrollment, and one-off sends to the same topic. Confirm several new topics together and unsubscribe from individual topics or all marketing.
+- Link individual clients to Marketing contacts by email. A client link grants no subscriptions.
+- Apply Marketing migration `0003_consent_purposes.sql`. Earlier consent history is preserved and queued messages without a topic are skipped. Assign purposes to existing signup questions and republish workflows before accepting new enrollments.
 
 ## 0.13.3 - 2026-11-16
 

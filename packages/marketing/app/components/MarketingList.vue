@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   title: string
+  description?: string
   icon: string
   total: number
   page: number
@@ -13,9 +14,12 @@ defineProps<{
   editing?: boolean
   loadError?: string
   actionError?: string
+  sortOptions?: { label: string; value: string }[]
+  sortBy?: string
+  sortDir?: 'asc' | 'desc'
 }>()
 const search = defineModel<string>('search', { required: true })
-const emit = defineEmits<{ page: [page: number]; create: [] }>()
+const emit = defineEmits<{ page: [page: number]; create: []; sort: [value: string]; toggleDirection: [] }>()
 const { t } = useI18n()
 const list = useTemplateRef<HTMLElement>('list')
 
@@ -27,14 +31,22 @@ async function openCreate() {
 </script>
 
 <template>
-  <ProductsShell :title="title" :icon="icon" constrained>
+  <ProductsShell :title="title" :subtitle="description" :icon="icon" constrained>
     <template v-if="createLabel && (total || filtered) && !editing" #actions>
       <UButton icon="i-lucide-plus" color="neutral" variant="outline" size="sm" @click="openCreate">
         {{ createLabel }}
       </UButton>
     </template>
     <template #controls>
-      <PortalListToolbar v-model:search="search" :search-placeholder="t('marketing.search')" />
+      <PortalListToolbar
+        v-model:search="search"
+        :search-placeholder="t('marketing.search')"
+        :sort-options="sortOptions"
+        :sort-by="sortBy"
+        :sort-dir="sortDir"
+        @sort="emit('sort', $event)"
+        @toggle-direction="emit('toggleDirection')"
+      />
       <MarketingAlert
         v-if="loadError || actionError"
         class="mt-3"

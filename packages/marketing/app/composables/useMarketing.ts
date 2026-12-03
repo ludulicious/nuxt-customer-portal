@@ -10,6 +10,7 @@ import type {
   MarketingEmailPreview,
   MarketingEmailSettings,
   MarketingPage,
+  Purpose,
   Segment,
   Sender,
   Workflow
@@ -18,6 +19,8 @@ import type {
   BroadcastInput,
   EmailCopy,
   MarketingEmailInput,
+  PurposeInput,
+  PurposeListQuery,
   SendBroadcastInput,
   SenderInput,
   WorkflowInput
@@ -40,6 +43,10 @@ export const useMarketing = () => ({
   emailOptions: () => $fetch<MarketingEmailOption[], string>(`${path}/email-options`),
   checkoutTriggerForms: () => $fetch<CheckoutTriggerForm[], string>(`${path}/checkout-trigger-forms`),
   emailSettings: () => $fetch<MarketingEmailSettings, string>(`${path}/email-settings`),
+  purposes: (query: PurposeListQuery, signal?: AbortSignal) =>
+    $fetch<MarketingPage<Purpose>, string>(`${path}/purposes`, { query, signal }),
+  savePurpose: (body: PurposeInput, id?: string) =>
+    $fetch<Purpose, string>(id ? `${path}/purposes/${id}` : `${path}/purposes`, { method: id ? 'PUT' : 'POST', body }),
   saveEmail: (body: MarketingEmailInput, id?: string) =>
     $fetch<MarketingEmail, string>(id ? `${path}/emails/${id}` : `${path}/emails`, {
       method: id ? 'PUT' : 'POST',

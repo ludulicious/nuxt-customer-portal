@@ -1,0 +1,104 @@
+<script setup lang="ts">
+import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
+import type { MarketingEmailSettings, Purpose } from '../../shared/types'
+import { purposeSchema, type PurposeInput } from '../../shared/validation'
+
+const props = defineProps<{
+  purpose: Purpose | null
+  settings: MarketingEmailSettings
+  busy: boolean
+  duplicate: boolean
+}>()
+const emit = defineEmits<{ save: [input: PurposeInput]; cancel: [] }>()
+const { t } = useI18n()
+const state = reactive<PurposeInput>({
+  name: props.purpose?.name ?? '',
+  label: { en: '', nl: '', ...props.purpose?.label }
+})
+const selectedLanguage = ref(props.settings.defaultLocale)
+const languages = computed(() =>
+  [props.settings.defaultLocale, ...portalLanguages.map((language) => language.value)]
+    .filter(
+      (language, index, values) =>
+        values.indexOf(language) === index && (props.settings.languages.includes(language) || state.label[language])
+    )
+    .map((language) => portalLanguages.find((item) => item.value === language)!)
+)
+const schema = useProductFormSchema(purposeSchema, (issue) =>
+  issue.path[0] === 'label' && issue.message === 'required' ? t('marketing.purposeLabelRequired') : undefined
+)
+const root = useTemplateRef<HTMLElement>('root')
+const form = useTemplateRef('form')
+
+watch(
+  () => props.duplicate,
+  (duplicate) => {
+    if (duplicate) {
+      form.value?.setErrors([{ name: 'name', message: t('marketing.duplicatePurpose') }])
+    }
+  }
+)
+onMounted(async () => {
+  await nextTick()
+  const el = root.value
+  if (el) {
+    el.scrollIntoView({ block: el.offsetHeight < window.innerHeight - 120 ? 'center' : 'start', behavior: 'smooth' })
+    el.querySelector('input')?.focus({ preventScroll: true })
+  }
+})
+</script>
+
+<template>
+  <div ref="root" class="scroll-mt-20" @keydown.esc.stop="!busy && emit('cancel')">
+    <UCard>
+      <template #header>
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold">{{ t(purpose ? 'marketing.editPurpose' : 'marketing.newPurpose') }}</h2>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-x"
+            :aria-label="t('marketing.cancel')"
+            :disabled="busy"
+            @click="emit('cancel')"
+          />
+        </div>
+      </template>
+      <UForm
+        ref="form"
+        :schema="schema"
+        :state="state"
+        novalidate
+        class="space-y-4"
+        @submit="emit('save', $event.data)"
+      >
+        <UFormField name="name" :label="t('marketing.name')" required>
+          <UInput v-model="state.name" class="w-full" />
+        </UFormField>
+        <UTabs
+          v-model="selectedLanguage"
+          :items="languages"
+          :content="false"
+          variant="link"
+          :ui="{ list: 'justify-start', trigger: 'grow-0' }"
+        />
+        <UFormField name="label" :label="t('marketing.purposeLabel')" :description="t('marketing.purposeLabelHelp')">
+          <UFormField :name="`label.${selectedLanguage}`">
+            <UInput v-model="state.label[selectedLanguage]" :aria-label="t('marketing.purposeLabel')" class="w-full" />
+          </UFormField>
+        </UFormField>
+        <div class="flex justify-end gap-2">
+          <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
+            t('marketing.cancel')
+          }}</UButton>
+          <UButton
+            type="submit"
+            :loading="busy"
+            :disabled="!state.name.trim() || !(state.label.en.trim() || state.label.nl.trim())"
+            >{{ t('marketing.save') }}</UButton
+          >
+        </div>
+      </UForm>
+    </UCard>
+  </div>
+</template>
