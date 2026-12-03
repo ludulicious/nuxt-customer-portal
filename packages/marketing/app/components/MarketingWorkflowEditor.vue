@@ -373,5 +373,6 @@ function move(index: number, delta: number) {
     :steps="state.steps"
     :emails="emails"
     :trigger-date="state.appointmentTrigger.date"
+    :product-id="state.appointmentTrigger.productId"
   />
 </template>

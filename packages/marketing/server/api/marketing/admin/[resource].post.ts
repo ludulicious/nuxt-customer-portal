@@ -1,5 +1,8 @@
-import { previewAppointmentSchedule } from '../../../utils/appointment-schedule-preview'
-import { appointmentSchedulePreviewSchema } from '../../../../shared/appointment-schedule-preview'
+import { previewAppointmentSchedule, previewScheduledEmail } from '../../../utils/appointment-schedule-preview'
+import {
+  appointmentSchedulePreviewSchema,
+  scheduleEmailPreviewSchema
+} from '../../../../shared/appointment-schedule-preview'
 import { savePurpose } from '../../../utils/purposes'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { marketingAdmin, liveMarketingEnabled } from '../../../utils/access'
@@ -39,6 +42,8 @@ export default defineEventHandler(async (event) => {
     }
     case 'appointment-schedule-preview':
       return previewAppointmentSchedule(parseInput(appointmentSchedulePreviewSchema, body))
+    case 'appointment-schedule-email-preview':
+      return previewScheduledEmail(organizationId, parseInput(scheduleEmailPreviewSchema, body))
     case 'segments':
       return saveSegment(organizationId, parseInput(namedSchema, body).name)
     case 'workflows':

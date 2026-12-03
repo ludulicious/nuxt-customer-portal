@@ -17,6 +17,9 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       portalDemo: { enabled: false },
       portalAuth: { registrationMode: 'invitation-only', githubEnabled: false, googleEnabled: false },
       portalEmail: {}
+    }),
+    useStorage: () => ({
+      getItem: () => readFile(new URL('../../core/server/utils/email-template.html', import.meta.url), 'utf8')
     })
   })
   const db = new Client({ connectionString: url })
@@ -584,7 +587,8 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
   assert.equal(dst.autumn.toISOString(), '2026-10-24T05:45:00.000Z')
   assert.equal(dst.repeated_hour.toISOString(), '2026-10-25T00:00:00.000Z')
 
-  const { previewAppointmentSchedule } = await import('../server/utils/appointment-schedule-preview')
+  const { previewAppointmentSchedule, previewScheduledEmail } =
+    await import('../server/utils/appointment-schedule-preview')
   const { appointmentSchedulePreviewSchema } = await import('../shared/appointment-schedule-preview')
   const previewInput = {
     appointment: '2026-03-29T10:00',
@@ -628,15 +632,25 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
   await db.query("INSERT INTO planning.provider(store_id,user_id) VALUES('store','actor')")
   await db.query("INSERT INTO products.product(id,store_id,slug,data) VALUES($1,'store','appointment-test',$2)", [
     productId,
-    { planning: { enabled: true }, status: 'published', content: { en: { title: appointmentSnapshot.title } } }
+    {
+      planning: { enabled: true },
+      status: 'published',
+      content: { en: { title: appointmentSnapshot.title }, nl: { title: 'Planningssessie' } }
+    }
   ])
   await db.query(
     "INSERT INTO products.price(id,product_id,currency,amount,tax_behavior) VALUES($1,$2,'EUR',100,'inclusive')",
     [price, productId]
   )
   const copy = {
-    en: { subject: 'Next appointment', body: 'See you on {{appointment_date}}.' },
-    nl: { subject: 'Je volgende afspraak', body: 'We zien je op {{appointment_date}}.' }
+    en: {
+      subject: 'Next appointment',
+      body: 'Hi {{contact_name}}, see you for {{appointment_title}} on {{appointment_date}}. [View details]({{appointment_url}}).'
+    },
+    nl: {
+      subject: 'Je volgende afspraak',
+      body: 'Hoi {{contact_name}}, we zien je voor {{appointment_title}} op {{appointment_date}}. [Bekijk details]({{appointment_url}}).'
+    }
   }
   const email = await repository.saveMarketingEmail('store', { name: 'Appointment text', kind: 'appointment', copy })
   const action = { type: 'email' as const, emailId: email.id }
@@ -673,6 +687,39 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
     { statusCode: 404 }
   )
   const workflow = await repository.saveWorkflow('store', input)
+  const sample = { appointmentAt: '2026-03-29T08:00:00.000Z', timezone: 'Europe/Amsterdam' }
+  const published = { kind: 'published' as const, workflowId: workflow.id, revision: workflow.revision, index: 0 }
+  await repository.saveMarketingEmail(
+    'store',
+    {
+      name: email.name,
+      kind: 'appointment',
+      copy: {
+        en: { subject: 'New draft text', body: 'See you at {{appointment_title}}.' },
+        nl: { subject: '', body: '' }
+      }
+    },
+    email.id
+  )
+  const rendered = await previewScheduledEmail('store', { ...sample, source: published })
+  assert.equal(rendered.en.subject, copy.en.subject)
+  assert.equal(rendered.nl.subject, copy.nl.subject)
+  assert.match(rendered.en.html, /Alex Morgan.*Planning session.*29 March 2026.*10:00/)
+  assert.match(rendered.nl.html, /Alex Morgan.*Planningssessie.*29 maart 2026.*10:00/)
+  assert.match(rendered.en.html, /href="https:\/\/example.test\/appointments"/)
+  assert.match(rendered.nl.html, /Je ontvangt dit bericht over een afspraak die je hebt geboekt/)
+  const draft = { kind: 'draft' as const, emailId: email.id, productId }
+  const draftPreview = await previewScheduledEmail('store', { ...sample, source: draft })
+  assert.equal(draftPreview.en.subject, 'New draft text')
+  assert.equal(draftPreview.nl.locale, 'en')
+  assert.equal(draftPreview.nl.subject, draftPreview.en.subject)
+  await assert.rejects(previewScheduledEmail('other', { ...sample, source: published }), { statusCode: 404 })
+  await assert.rejects(previewScheduledEmail('other', { ...sample, source: draft }), { statusCode: 404 })
+  await assert.rejects(previewScheduledEmail('store', { ...sample, source: { ...draft, emailId: marketingEmailId } }), {
+    statusCode: 404
+  })
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM marketing.appointment_delivery')).rows[0].count, 0)
+
   const fixture = async (startsAt: Date, bookedAt: Date, mode = 'live', status = 'paid') => {
     const id = randomUUID()
     const orderId = randomUUID()

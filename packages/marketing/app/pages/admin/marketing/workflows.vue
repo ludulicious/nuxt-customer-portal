@@ -163,5 +163,6 @@ async function change(input: WorkflowInput | Workflow) {
     :steps="previewWorkflow.steps"
     :emails="emails ?? []"
     :trigger-date="previewWorkflow.appointmentTrigger.date"
+    :published="{ id: previewWorkflow.id, revision: previewWorkflow.revision }"
   />
 </template>

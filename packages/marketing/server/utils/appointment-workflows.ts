@@ -5,7 +5,11 @@ import { baseUrl } from '@nuxt-customer-portal/products/server/utils/access'
 import { planningOrderIntegration } from '@nuxt-customer-portal/products/server/utils/contracts'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
 import type { AppointmentProduct, EmailSnapshot, Locale } from '../../shared/types'
-import { sendAppointmentWorkflowEmail, type AppointmentWorkflowMessage } from './appointment-workflow-email'
+import {
+  formatAppointmentWorkflowDate,
+  sendAppointmentWorkflowEmail,
+  type AppointmentWorkflowMessage
+} from './appointment-workflow-email'
 import { selectEmail } from './email-content'
 
 const activeProduct = `p.data->'planning'->>'enabled'='true' AND p.data->>'status'<>'archived'`
@@ -185,11 +189,7 @@ function appointmentMessage(job: ScheduledJob, fallback: Locale): AppointmentWor
       contact_name: emailRecipientName({ firstName: job.first_name, displayName: job.name, email: job.email }),
       contact_email: job.email,
       appointment_title: job.title,
-      appointment_date: new Intl.DateTimeFormat(locale === 'nl' ? 'nl-NL' : 'en-GB', {
-        dateStyle: 'full',
-        timeStyle: 'long',
-        timeZone: job.timezone
-      }).format(job.start_at),
+      appointment_date: formatAppointmentWorkflowDate(job.start_at, job.timezone, locale),
       appointment_url: `${baseUrl()}/appointments/${job.appointment_id}`,
       meeting_url: job.meeting_url ?? ''
     }

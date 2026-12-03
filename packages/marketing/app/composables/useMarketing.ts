@@ -1,6 +1,8 @@
 import type {
   AppointmentSchedulePreview,
-  AppointmentSchedulePreviewInput
+  AppointmentSchedulePreviewInput,
+  ScheduleEmailPreview,
+  ScheduleEmailPreviewInput
 } from '../../shared/appointment-schedule-preview'
 import type {
   CheckoutTriggerForm,
@@ -81,6 +83,8 @@ export const useMarketing = () => ({
     $fetch<unknown, string>(`${path}/workflows/${id}/pause`, { method: 'POST', body: { paused } }),
   previewAppointmentSchedule: (body: AppointmentSchedulePreviewInput) =>
     $fetch<AppointmentSchedulePreview, string>(`${path}/appointment-schedule-preview`, { method: 'POST', body }),
+  previewScheduledEmail: (body: ScheduleEmailPreviewInput) =>
+    $fetch<ScheduleEmailPreview, string>(`${path}/appointment-schedule-email-preview`, { method: 'POST', body }),
   previewBroadcast: (body: BroadcastInput) =>
     $fetch<BroadcastPreview, string>(`${path}/preview`, { method: 'POST', body }),
   sendBroadcast: (body: SendBroadcastInput) =>
