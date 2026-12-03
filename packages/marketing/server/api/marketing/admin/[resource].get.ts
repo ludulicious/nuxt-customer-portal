@@ -1,3 +1,4 @@
+import { appointmentWorkflowProducts } from '../../../utils/appointment-workflows'
 import { syncClientContacts } from '../../../utils/client-contacts'
 import { marketingAdmin } from '../../../utils/access'
 import {
@@ -20,6 +21,8 @@ export default defineEventHandler(async (event) => {
   const { organizationId } = await marketingAdmin(event)
   const q = parseInput(pageSchema, getQuery(event))
   switch (getRouterParam(event, 'resource')) {
+    case 'appointment-products':
+      return { products: await appointmentWorkflowProducts(organizationId) }
     case 'checkout-trigger-forms':
       return checkoutTriggerForms(organizationId)
     case 'emails':

@@ -75,7 +75,6 @@
       "en": "Engels",
       "nl": "Nederlands"
     },
-    "waitMinutes": "Wachten (minuten)",
     "addStep": "E-mailactie toevoegen",
     "publish": "Workflow publiceren",
     "moveUp": "Omhoog verplaatsen",
@@ -115,7 +114,8 @@
     "kind": {
       "confirmation": "Bevestiging van toestemming",
       "workflow": "Workflow-e-mail",
-      "broadcast": "Losse e-mail"
+      "broadcast": "Losse e-mail",
+      "appointment": "Afspraakmail uit workflow"
     },
     "permission": {
       "confirm": "Marketing-e-mails bevestigen",
@@ -163,14 +163,18 @@
     "invalidCheckoutTrigger": "Kies een beschikbare aanmeldvraag met hetzelfde toestemmingsdoel als de workflow.",
     "duplicateTrigger": "Deze vraag start de workflow al.",
     "workflowSequence": "Stappen van de workflow",
-    "waitZero": "Bij 0 wordt de e-mail direct verzonden.",
+    "waitZero": "Zet alle velden op nul om direct te verzenden.",
     "emailAction": "E-mail verzenden",
     "placeholders": {
       "contact_name": "Contactnaam",
       "contact_email": "E-mailadres van het contact",
       "sender_name": "Afzendernaam",
       "sender_email": "E-mailadres van de afzender",
-      "unsubscribe_url": "Afmeldlink"
+      "unsubscribe_url": "Afmeldlink",
+      "appointment_title": "Afspraaknaam",
+      "appointment_date": "Datum en tijd van de afspraak",
+      "appointment_url": "Afspraaklink",
+      "meeting_url": "Vergaderlink"
     },
     "purposeCreated": "Aangemaakt op",
     "purposes": "Toestemmingsdoelen",
@@ -192,6 +196,42 @@
     "noConfirmedPurposes": "Deze contactpersoon heeft geen bevestigde onderwerpen.",
     "noEligibleWorkflows": "Geen beschikbare workflows komen overeen met de bevestigde onderwerpen van deze contactpersoon.",
     "client": "Klantprofiel",
-    "memberCount": "{count} contacten"
+    "memberCount": "{count} contacten",
+    "workflowTriggerType": "Workflowtrigger",
+    "checkoutWorkflow": "Aanmelding bij afrekenen",
+    "appointmentWorkflow": "Afspraak bevestigd",
+    "appointmentWorkflowHelp": "Verstuur afspraakberichten via de afzender van het portaal. Herinneringen volgen het tijdstip van de afspraak. Nieuwe workflows zijn standaard gepauzeerd.",
+    "appointmentProduct": "Afspraakproduct",
+    "chooseAppointmentProduct": "Kies een beschikbaar afspraakproduct.",
+    "appointmentDateFilter": "Afspraakdatum",
+    "appointmentDateHelp": "Laat leeg om boekingen op elke datum mee te nemen.",
+    "appointmentStepTiming": "Verzendmoment",
+    "beforeAppointment": "Vóór de afspraak",
+    "whenBooked": "Bij het boeken",
+    "appointmentStarts": "Afspraak begint",
+    "savePausedWorkflow": "Gepauzeerde workflow opslaan",
+    "waitDuration": "Wachttijd vóór deze e-mail",
+    "durationTooLong": "Vul een duur van maximaal 365 dagen in.",
+    "beforeStartRequired": "Vul een duur groter dan nul in.",
+    "emailKindLabel": "E-mailtype",
+    "appointmentEmailHelp": "Gebruik voor instructies en herinneringen bij afspraken.",
+    "appointmentEmailRequired": "Maak eerst een e-mailtekst voor afspraken aan.",
+    "duration": {
+      "days": "Dagen",
+      "hours": "Uren",
+      "minutes": "Minuten"
+    },
+    "emailKinds": {
+      "marketing": "Marketingmail",
+      "appointment": "Afspraakmail"
+    },
+    "appointmentDeliveryErrors": {
+      "appointment_unavailable": "De afspraak is niet meer bevestigd.",
+      "appointment_started": "De afspraak is begonnen.",
+      "appointment_changed_after_attempt": "De afspraak is gewijzigd na een verzendpoging.",
+      "past_due": "Het geplande verzendmoment was al verstreken toen dit tijdstip werd geboekt.",
+      "retry_window_expired": "De termijn voor nieuwe verzendpogingen is verstreken.",
+      "appointment_email_failed": "De afzender van het portaal kon deze e-mail niet verzenden."
+    }
   }
 }

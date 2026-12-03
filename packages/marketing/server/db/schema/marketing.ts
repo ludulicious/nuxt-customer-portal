@@ -11,10 +11,12 @@ import {
   text,
   timestamp,
   unique,
-  uniqueIndex
+  uniqueIndex,
+  uuid
 } from 'drizzle-orm/pg-core'
 import { organization } from '@nuxt-customer-portal/core/schema'
 import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
+import type { AppointmentWorkflowInput, EmailKind } from '../../../shared/validation'
 import type { EmailSnapshot, Purpose, StoredWorkflowStep } from '../../../shared/types'
 
 const schema = pgSchema('marketing')
@@ -112,9 +114,13 @@ export const emailDefinition = schema.table(
     storeId: storeId(),
     name: text('name').notNull(),
     revision: integer('revision').notNull().default(1),
+    kind: text('kind').$type<EmailKind>().notNull().default('marketing'),
     copy: jsonb('copy').$type<EmailSnapshot>().notNull()
   },
-  (t) => [uniqueIndex('marketing_email_definition_name').on(t.storeId, sql`lower(${t.name})`)]
+  (t) => [
+    uniqueIndex('marketing_email_definition_name').on(t.storeId, sql`lower(${t.name})`),
+    check('email_definition_kind_check', sql`${t.kind} IN ('marketing','appointment')`)
+  ]
 )
 export const membership = schema.table(
   'membership',
@@ -136,9 +142,15 @@ export const workflow = schema.table(
     storeId: storeId(),
     name: text('name').notNull(),
     revision: integer('revision').notNull(),
-    paused: boolean('paused').notNull().default(false)
+    paused: boolean('paused').notNull().default(false),
+    kind: text('kind').$type<'checkout' | 'appointment'>().notNull().default('checkout'),
+    activatedAt: timestampColumn('activated_at')
   },
-  (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_workflow_name').on(t.storeId, sql`lower(${t.name})`)]
+  (t) => [
+    unique().on(t.storeId, t.id),
+    uniqueIndex('marketing_workflow_name').on(t.storeId, sql`lower(${t.name})`),
+    check('workflow_kind_check', sql`${t.kind} IN ('checkout','appointment')`)
+  ]
 )
 export const workflowVersion = schema.table(
   'workflow_version',
@@ -149,12 +161,15 @@ export const workflowVersion = schema.table(
     revision: integer('revision').notNull(),
     storeId: text('store_id').notNull(),
     purposeId: text('purpose_id'),
-    steps: jsonb('steps').$type<StoredWorkflowStep[]>().notNull()
+    steps: jsonb('steps').$type<StoredWorkflowStep[]>().notNull(),
+    appointmentTrigger: jsonb('appointment_trigger').$type<AppointmentWorkflowInput['appointmentTrigger']>(),
+    publishedAt: timestampColumn('published_at').notNull().defaultNow()
   },
   (t) => [
     primaryKey({ columns: [t.workflowId, t.revision] }),
     foreignKey({ columns: [t.storeId, t.workflowId], foreignColumns: [workflow.storeId, workflow.id] }),
-    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] })
+    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] }),
+    check('workflow_version_check', sql`${t.appointmentTrigger} IS NULL OR ${t.purposeId} IS NULL`)
   ]
 )
 export const workflowCheckoutTrigger = schema.table(
@@ -280,6 +295,53 @@ export const delivery = schema.table(
     index('marketing_delivery_broadcast')
       .on(t.broadcastId)
       .where(sql`${t.broadcastId} IS NOT NULL`)
+  ]
+)
+export const appointmentRun = schema.table(
+  'appointment_run',
+  {
+    id: id(),
+    storeId: text('store_id').notNull(),
+    workflowId: text('workflow_id').notNull(),
+    revision: integer('revision').notNull(),
+    appointmentId: uuid('appointment_id').notNull(),
+    email: text('email').notNull(),
+    createdAt: createdAt()
+  },
+  (t) => [
+    unique().on(t.workflowId, t.appointmentId),
+    index('marketing_appointment_run_store').on(t.storeId, t.id),
+    foreignKey({ columns: [t.storeId, t.workflowId], foreignColumns: [workflow.storeId, workflow.id] }),
+    foreignKey({
+      columns: [t.workflowId, t.revision],
+      foreignColumns: [workflowVersion.workflowId, workflowVersion.revision]
+    })
+  ]
+)
+export const appointmentDelivery = schema.table(
+  'appointment_delivery',
+  {
+    id: id(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => appointmentRun.id),
+    step: integer('step').notNull(),
+    reservationId: uuid('reservation_id').notNull(),
+    status: text('status').notNull().default('queued'),
+    availableAt: timestampColumn('available_at').notNull().defaultNow(),
+    attempts: integer('attempts').notNull().default(0),
+    firstAttemptAt: timestampColumn('first_attempt_at'),
+    payload: jsonb('payload'),
+    providerId: text('provider_id').unique(),
+    error: text('error'),
+    createdAt: createdAt()
+  },
+  (t) => [
+    unique().on(t.runId, t.step),
+    check('appointment_delivery_status_check', sql`${t.status} IN ('queued','accepted','failed','skipped')`),
+    index('marketing_appointment_delivery_work')
+      .on(t.availableAt, t.id)
+      .where(sql`${t.status}='queued' OR (${t.status}='skipped' AND ${t.error}='past_due')`)
   ]
 )
 export const webhook = schema.table(

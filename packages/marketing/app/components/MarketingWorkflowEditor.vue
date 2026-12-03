@@ -1,41 +1,93 @@
 <script setup lang="ts">
-import type { CheckoutTriggerForm, MarketingEmailOption, Workflow, WorkflowStep } from '../../shared/types'
-import { workflowSchema, type WorkflowInput } from '../../shared/validation'
+import { z } from 'zod'
+import type {
+  AppointmentProduct,
+  CheckoutTriggerForm,
+  MarketingEmailOption,
+  Workflow,
+  WorkflowStep
+} from '../../shared/types'
+import {
+  appointmentWorkflowSchema,
+  checkoutWorkflowSchema,
+  workflowActionSchema,
+  type WorkflowInput
+} from '../../shared/validation'
+import {
+  durationMinutes,
+  workflowDuration,
+  workflowDurationSchema,
+  type AppointmentTiming
+} from '../../shared/workflow-timing'
 
 const props = defineProps<{
   workflow?: Workflow
   emails: MarketingEmailOption[]
   purposes: { id: string; name: string }[]
   checkoutForms: CheckoutTriggerForm[]
+  appointmentProducts: AppointmentProduct[] | null
   busy: boolean
 }>()
 const emit = defineEmits<{ publish: [workflow: WorkflowInput]; cancel: [] }>()
 const { t } = useI18n()
-const schema = useProductFormSchema(workflowSchema, (issue) => {
-  if (issue.message === 'duplicateTrigger') {
-    return t('marketing.duplicateTrigger')
-  }
-  if (issue.path.at(-1) === 'purposeId') {
-    return t('marketing.choosePurposeRequired')
-  }
-  if (issue.path.at(-1) === 'emailId') {
-    return t('marketing.chooseEmailRequired')
-  }
-})
+const checkoutEditorSchema = checkoutWorkflowSchema
+  .omit({ steps: true })
+  .extend({
+    steps: z
+      .array(z.object({ duration: workflowDurationSchema, action: workflowActionSchema }))
+      .min(1)
+      .max(20)
+  })
+  .transform(({ steps, ...workflow }) => ({
+    ...workflow,
+    steps: steps.map(({ duration, action }) => ({ waitMinutes: durationMinutes(duration), action }))
+  }))
 let nextKey = 0
+function beforeStart(): AppointmentTiming {
+  return { reference: 'before-start', duration: { days: 1, hours: 0, minutes: 0 } }
+}
 function makeStep(step?: WorkflowStep) {
   return {
     key: nextKey++,
-    waitMinutes: step?.waitMinutes ?? 0,
-    action: { type: 'email' as const, emailId: step?.action.emailId ?? '' }
+    duration: workflowDuration(step && 'waitMinutes' in step ? step.waitMinutes : 0),
+    timing: step && 'timing' in step ? structuredClone(toRaw(step.timing)) : beforeStart(),
+    action: { type: 'email' as const, emailId: step?.action?.emailId ?? '' }
   }
 }
 const state = reactive({
+  kind: props.workflow?.kind ?? 'checkout',
   name: props.workflow?.name ?? '',
-  purposeId: props.workflow?.purposeId ?? '',
-  triggers: props.workflow?.triggers?.map((trigger) => ({ ...trigger })) ?? [],
+  purposeId: props.workflow?.kind === 'checkout' ? (props.workflow.purposeId ?? '') : '',
+  triggers: props.workflow?.kind === 'checkout' ? props.workflow.triggers.map((trigger) => ({ ...trigger })) : [],
+  appointmentTrigger:
+    props.workflow?.kind === 'appointment'
+      ? { ...props.workflow.appointmentTrigger }
+      : { productId: '', date: null as string | null },
   steps: props.workflow?.steps.map(makeStep) ?? [makeStep()]
 })
+const appointment = computed(() => state.kind === 'appointment')
+const schema = useProductFormSchema(
+  computed(() => (appointment.value ? appointmentWorkflowSchema : checkoutEditorSchema)),
+  (issue) => {
+    if (['duplicateTrigger', 'durationTooLong', 'beforeStartRequired'].includes(issue.message)) {
+      return t(`marketing.${issue.message}`)
+    }
+    if (issue.path.at(-1) === 'purposeId') {
+      return t('marketing.choosePurposeRequired')
+    }
+    if (issue.path.at(-1) === 'productId') {
+      return t('marketing.chooseAppointmentProduct')
+    }
+    if (issue.path.at(-1) === 'emailId') {
+      return t('marketing.chooseEmailRequired')
+    }
+  }
+)
+const relevantProducts = computed(() =>
+  (props.appointmentProducts ?? [])
+    .filter((product) => product.active || product.id === state.appointmentTrigger.productId)
+    .map((product) => ({ value: product.id, label: product.name }))
+)
 const compatibleForms = computed(() =>
   props.checkoutForms
     .map((form) => ({
@@ -48,7 +100,19 @@ const compatibleForms = computed(() =>
     }))
     .filter((form) => form.questions.length)
 )
-const options = computed(() => props.emails.map((email) => ({ value: email.id, label: email.name })))
+const options = computed(() =>
+  props.emails
+    .filter((email) => email.kind === (appointment.value ? 'appointment' : 'marketing'))
+    .map((email) => ({ value: email.id, label: email.name }))
+)
+watch(
+  () => state.kind,
+  () => {
+    for (const step of state.steps) {
+      step.action.emailId = ''
+    }
+  }
+)
 function move(index: number, delta: number) {
   const [step] = state.steps.splice(index, 1)
   state.steps.splice(index + delta, 0, step!)
@@ -81,7 +145,19 @@ function move(index: number, delta: number) {
       <UFormField name="name" :label="t('marketing.name')" required>
         <UInput v-model="state.name" class="w-full" />
       </UFormField>
+      <UFormField name="kind" :label="t('marketing.workflowTriggerType')" required>
+        <USelect
+          v-model="state.kind"
+          :disabled="!!workflow"
+          :items="[
+            { value: 'checkout', label: t('marketing.checkoutWorkflow') },
+            { value: 'appointment', label: t('marketing.appointmentWorkflow'), disabled: appointmentProducts === null }
+          ]"
+          class="w-full sm:w-72"
+        />
+      </UFormField>
       <UFormField
+        v-if="!appointment"
         name="purposeId"
         :label="t('marketing.purpose')"
         :description="t('marketing.workflowPurposeHelp')"
@@ -96,14 +172,18 @@ function move(index: number, delta: number) {
           class="w-full"
         />
       </UFormField>
-      <MarketingAlert v-if="!purposes.length" color="warning" :title="t('marketing.purposeRequired')">
+      <MarketingAlert v-if="!appointment && !purposes.length" color="warning" :title="t('marketing.purposeRequired')">
         <template #actions>
           <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/purposes">{{
             t('marketing.purposes')
           }}</UButton>
         </template>
       </MarketingAlert>
-      <MarketingAlert v-if="!emails.length" color="warning" :title="t('marketing.emailRequired')">
+      <MarketingAlert
+        v-if="!options.length"
+        color="warning"
+        :title="t(appointment ? 'marketing.appointmentEmailRequired' : 'marketing.emailRequired')"
+      >
         <template #actions>
           <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/emails">{{
             t('marketing.emails')
@@ -113,7 +193,39 @@ function move(index: number, delta: number) {
       <UFormField name="steps" :label="t('marketing.workflowSequence')">
         <ol class="mx-auto mt-2 max-w-xl">
           <li>
+            <div v-if="appointment" class="space-y-3 rounded-lg bg-primary/5 p-4 ring-1 ring-inset ring-primary/25">
+              <div class="flex items-start gap-3">
+                <UIcon name="i-lucide-calendar-check" class="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
+                <div>
+                  <h3 class="font-semibold">{{ t('marketing.appointmentWorkflow') }}</h3>
+                  <p class="text-sm text-muted">{{ t('marketing.appointmentWorkflowHelp') }}</p>
+                </div>
+              </div>
+              <UFormField name="appointmentTrigger.productId" :label="t('marketing.appointmentProduct')" required>
+                <USelectMenu
+                  v-model="state.appointmentTrigger.productId"
+                  :items="relevantProducts"
+                  value-key="value"
+                  :placeholder="t('marketing.chooseAppointmentProduct')"
+                  :aria-label="t('marketing.appointmentProduct')"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                name="appointmentTrigger.date"
+                :label="t('marketing.appointmentDateFilter')"
+                :description="t('marketing.appointmentDateHelp')"
+              >
+                <UInput
+                  :model-value="state.appointmentTrigger.date ?? ''"
+                  type="date"
+                  class="w-full"
+                  @update:model-value="state.appointmentTrigger.date = $event ? String($event) : null"
+                />
+              </UFormField>
+            </div>
             <MarketingWorkflowTriggers
+              v-else
               v-model="state.triggers"
               :forms="compatibleForms"
               :purpose-id="state.purposeId"
@@ -124,16 +236,36 @@ function move(index: number, delta: number) {
             <div class="flex justify-center py-2" aria-hidden="true">
               <UIcon name="i-lucide-arrow-down" class="size-5 text-muted" />
             </div>
-            <div class="flex flex-wrap items-center gap-3 rounded-lg border border-default bg-muted px-4 py-2">
-              <UIcon name="i-lucide-clock-3" class="size-5 shrink-0 text-muted" aria-hidden="true" />
-              <UFormField
-                :name="'steps.' + index + '.waitMinutes'"
-                :label="t('marketing.waitMinutes')"
-                class="min-w-0 flex-1"
-              >
-                <UInput v-model.number="step.waitMinutes" type="number" class="w-28" />
-              </UFormField>
-              <p class="text-sm text-muted">{{ t('marketing.waitZero') }}</p>
+            <div class="space-y-3 rounded-lg border border-default bg-muted p-4">
+              <div class="flex items-center gap-2">
+                <UIcon name="i-lucide-clock-3" class="size-5 shrink-0 text-muted" aria-hidden="true" />
+                <span v-if="!appointment" class="font-medium">{{ t('marketing.waitDuration') }}</span>
+                <UFormField
+                  v-else
+                  :name="`steps.${index}.timing.reference`"
+                  :label="t('marketing.appointmentStepTiming')"
+                >
+                  <USelect
+                    :model-value="step.timing.reference"
+                    :items="[
+                      { value: 'before-start', label: t('marketing.beforeAppointment') },
+                      { value: 'booking', label: t('marketing.whenBooked') }
+                    ]"
+                    @update:model-value="step.timing = $event === 'booking' ? { reference: 'booking' } : beforeStart()"
+                  />
+                </UFormField>
+              </div>
+              <MarketingWorkflowDuration
+                v-if="!appointment"
+                v-model="step.duration"
+                :field="`steps.${index}.duration`"
+              />
+              <MarketingWorkflowDuration
+                v-else-if="step.timing.reference === 'before-start'"
+                v-model="step.timing.duration"
+                :field="`steps.${index}.timing.duration`"
+              />
+              <p v-if="!appointment" class="text-sm text-muted">{{ t('marketing.waitZero') }}</p>
             </div>
             <div class="flex justify-center py-2" aria-hidden="true">
               <UIcon name="i-lucide-arrow-down" class="size-5 text-muted" />
@@ -146,6 +278,7 @@ function move(index: number, delta: number) {
                 </div>
                 <div class="flex items-center">
                   <UButton
+                    v-if="!appointment"
                     type="button"
                     color="neutral"
                     variant="ghost"
@@ -155,6 +288,7 @@ function move(index: number, delta: number) {
                     @click="move(index, -1)"
                   />
                   <UButton
+                    v-if="!appointment"
                     type="button"
                     color="neutral"
                     variant="ghost"
@@ -187,6 +321,15 @@ function move(index: number, delta: number) {
               </UFormField>
             </div>
           </li>
+          <li v-if="appointment">
+            <div class="flex justify-center py-2" aria-hidden="true">
+              <UIcon name="i-lucide-arrow-down" class="size-5 text-muted" />
+            </div>
+            <div class="flex items-center gap-3 rounded-lg border border-default bg-muted p-4 font-medium">
+              <UIcon name="i-lucide-calendar-clock" class="size-5 text-primary" aria-hidden="true" />
+              {{ t('marketing.appointmentStarts') }}
+            </div>
+          </li>
         </ol>
         <div class="mx-auto mt-4 max-w-xl">
           <UButton
@@ -205,7 +348,9 @@ function move(index: number, delta: number) {
         <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
           t('marketing.cancel')
         }}</UButton>
-        <UButton type="submit" :disabled="!options.length" :loading="busy">{{ t('marketing.publish') }}</UButton>
+        <UButton type="submit" :disabled="!options.length" :loading="busy">{{
+          t(appointment && !workflow ? 'marketing.savePausedWorkflow' : 'marketing.publish')
+        }}</UButton>
       </div>
     </UForm>
   </UCard>

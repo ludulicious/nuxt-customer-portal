@@ -1,5 +1,6 @@
 import type {
   CheckoutTriggerForm,
+  AppointmentProduct,
   Broadcast,
   BroadcastPreview,
   Contact,
@@ -18,6 +19,7 @@ import type {
 import type {
   BroadcastInput,
   EmailCopy,
+  EmailKind,
   MarketingEmailInput,
   PurposeInput,
   PurposeListQuery,
@@ -41,6 +43,7 @@ export const useMarketing = () => ({
     $fetch<MarketingPage<Resource[Key]>, string>(`${path}/${resource}`, { query }),
   options: () => $fetch<CheckoutMarketingOptions, string>(`${path}/options`),
   emailOptions: () => $fetch<MarketingEmailOption[], string>(`${path}/email-options`),
+  appointmentProducts: () => $fetch<{ products: AppointmentProduct[] | null }, string>(`${path}/appointment-products`),
   checkoutTriggerForms: () => $fetch<CheckoutTriggerForm[], string>(`${path}/checkout-trigger-forms`),
   emailSettings: () => $fetch<MarketingEmailSettings, string>(`${path}/email-settings`),
   purposes: (query: PurposeListQuery, signal?: AbortSignal) =>
@@ -52,7 +55,7 @@ export const useMarketing = () => ({
       method: id ? 'PUT' : 'POST',
       body
     }),
-  previewEmail: (body: EmailCopy[Locale]) =>
+  previewEmail: (body: EmailCopy[Locale] & { kind: EmailKind; locale: Locale }) =>
     $fetch<MarketingEmailPreview, string>(`${path}/email-preview`, { method: 'POST', body }),
   settings: () => $fetch<Sender, string>(`${path}/settings`),
   saveSettings: (body: SenderInput) => $fetch<Sender, string>(`${path}/settings`, { method: 'PUT', body }),

@@ -8,6 +8,7 @@ import {
   saveSegment,
   saveWorkflow
 } from '../../../utils/repository'
+import { previewAppointmentWorkflowEmail } from '../../../utils/appointment-workflow-email'
 import { renderMarketingEmail } from '../../../utils/email-content'
 import { senderRow } from '../../../utils/sender'
 import {
@@ -28,8 +29,12 @@ export default defineEventHandler(async (event) => {
       return savePurpose(organizationId, parseInput(purposeSchema, body))
     case 'emails':
       return saveMarketingEmail(organizationId, parseInput(marketingEmailSchema, body))
-    case 'email-preview':
-      return renderMarketingEmail(parseInput(marketingEmailPreviewSchema, body), 'markdown')
+    case 'email-preview': {
+      const { kind, locale, ...copy } = parseInput(marketingEmailPreviewSchema, body)
+      return kind === 'appointment'
+        ? previewAppointmentWorkflowEmail(copy, locale)
+        : renderMarketingEmail(copy, 'markdown')
+    }
     case 'segments':
       return saveSegment(organizationId, parseInput(namedSchema, body).name)
     case 'workflows':

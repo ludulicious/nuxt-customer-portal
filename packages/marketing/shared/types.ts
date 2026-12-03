@@ -1,4 +1,13 @@
-import type { EmailCopy, PurposeInput, WorkflowInput, WorkflowTrigger } from './validation'
+import type {
+  AppointmentWorkflowInput,
+  CheckoutWorkflowInput,
+  EmailCopy,
+  EmailKind,
+  PurposeInput,
+  WorkflowInput,
+  WorkflowTrigger
+} from './validation'
+import type { AppointmentTiming } from './workflow-timing'
 
 export type Locale = 'en' | 'nl'
 export interface Contact {
@@ -21,13 +30,25 @@ export interface Segment {
 export interface Purpose extends PurposeInput {
   id: string
 }
-export interface Workflow extends Omit<WorkflowInput, 'purposeId'> {
-  purposeId: string | null
+interface WorkflowRecord {
   id: string
   revision: number
   paused: boolean
   enrolled: number
-  triggers: WorkflowTrigger[]
+}
+export type Workflow = WorkflowRecord &
+  (
+    | (Omit<CheckoutWorkflowInput, 'purposeId' | 'kind'> & {
+        kind: 'checkout'
+        purposeId: string | null
+        triggers: WorkflowTrigger[]
+      })
+    | AppointmentWorkflowInput
+  )
+export interface AppointmentProduct {
+  id: string
+  name: string
+  active: boolean
 }
 export interface Broadcast {
   id: string
@@ -40,7 +61,7 @@ export interface Broadcast {
 export interface Delivery {
   id: string
   email: string
-  kind: 'confirmation' | 'workflow' | 'broadcast'
+  kind: 'confirmation' | 'workflow' | 'broadcast' | 'appointment'
   status: 'queued' | 'accepted' | 'delivered' | 'bounced' | 'complained' | 'failed' | 'skipped'
   error: string | null
   createdAt: string
@@ -58,12 +79,13 @@ export interface MarketingPage<T> {
 }
 export type EmailSnapshot = EmailCopy & { format?: 'markdown' }
 export interface MarketingEmail {
+  kind: EmailKind
   id: string
   name: string
   revision: number
   copy: EmailSnapshot
 }
-export type MarketingEmailOption = Pick<MarketingEmail, 'id' | 'name'>
+export type MarketingEmailOption = Pick<MarketingEmail, 'id' | 'name' | 'kind'>
 export interface MarketingEmailSettings {
   languages: Locale[]
   defaultLocale: Locale
@@ -85,7 +107,10 @@ export interface CheckoutTriggerForm {
   archived: boolean
   questions: { id: string; purposeId: string | null; label: Record<Locale, string> }[]
 }
-export type StoredWorkflowStep = { waitMinutes: number; copy: EmailSnapshot; action?: WorkflowStep['action'] }
+export type StoredWorkflowStep = ({ waitMinutes: number } | { timing: AppointmentTiming }) & {
+  copy: EmailSnapshot
+  action?: WorkflowStep['action']
+}
 
 export interface EmailPreferences {
   topics: { id: string; label: string }[]

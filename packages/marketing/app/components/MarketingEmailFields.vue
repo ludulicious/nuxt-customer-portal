@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
-import { marketingEmailKeys } from '../../shared/email-placeholders'
+import { appointmentEmailKeys, marketingEmailKeys } from '../../shared/email-placeholders'
 import { marketingEmailPreviewSchema, marketingEmailSchema, type MarketingEmailInput } from '../../shared/validation'
 import type { Locale, MarketingEmail, MarketingEmailPreview, MarketingEmailSettings } from '../../shared/types'
 
@@ -14,7 +14,8 @@ const emit = defineEmits<{ save: [input: MarketingEmailInput]; cancel: [] }>()
 const { t } = useI18n()
 const api = useMarketing()
 const conditionalExample = { opening: '{{#if contact_name}}', otherwise: '{{else}}', closing: '{{/if}}' }
-const state = reactive<MarketingEmailInput>({
+const state = reactive<MarketingEmailInput & { kind: NonNullable<MarketingEmailInput['kind']> }>({
+  kind: props.email?.kind ?? 'marketing',
   name: props.email?.name ?? '',
   copy: {
     en: { subject: '', body: '', ...props.email?.copy.en },
@@ -33,7 +34,7 @@ const locales = computed(() =>
 )
 const fields = computed(() => state.copy[selectedLanguage.value])
 const placeholders = computed(() =>
-  marketingEmailKeys.map((key) => ({
+  (state.kind === 'appointment' ? appointmentEmailKeys : marketingEmailKeys).map((key) => ({
     label: t(`marketing.placeholders.${key}`) + ' ({{' + key + '}})',
     value: '{{' + key + '}}'
   }))
@@ -53,12 +54,18 @@ const schema = useProductFormSchema(marketingEmailSchema, (issue) => {
 })
 const form = useTemplateRef('form')
 const root = useTemplateRef<HTMLElement>('root')
-const preview = shallowRef<{ language: Locale; source: typeof state.copy.en; message: MarketingEmailPreview }>()
+const preview = shallowRef<{
+  language: Locale
+  kind: typeof state.kind
+  source: typeof state.copy.en
+  message: MarketingEmailPreview
+}>()
 const previewFailure = ref(false)
 const previewPending = ref(false)
 const currentPreview = computed(() => {
   const saved = preview.value
   return saved?.language === selectedLanguage.value &&
+    saved.kind === state.kind &&
     saved.source.subject === fields.value.subject &&
     saved.source.body === fields.value.body
     ? saved.message
@@ -66,7 +73,11 @@ const currentPreview = computed(() => {
 })
 
 async function showPreview() {
-  const parsed = marketingEmailPreviewSchema.safeParse(fields.value)
+  const parsed = marketingEmailPreviewSchema.safeParse({
+    ...fields.value,
+    kind: state.kind,
+    locale: selectedLanguage.value
+  })
   if (!parsed.success) {
     form.value?.setErrors(
       parsed.error.issues.map((issue) => ({
@@ -84,7 +95,7 @@ async function showPreview() {
   previewFailure.value = false
   previewPending.value = true
   try {
-    preview.value = { language, source, message: await api.previewEmail(parsed.data) }
+    preview.value = { language, kind: parsed.data.kind, source, message: await api.previewEmail(parsed.data) }
   } catch {
     previewFailure.value = true
   } finally {
@@ -128,6 +139,21 @@ async function focusError(event: { errors: Array<{ name?: string }> }) {
         @submit="emit('save', $event.data)"
         @error="focusError"
       >
+        <UFormField
+          name="kind"
+          :label="t('marketing.emailKindLabel')"
+          :description="state.kind === 'appointment' ? t('marketing.appointmentEmailHelp') : undefined"
+        >
+          <USelect
+            v-model="state.kind"
+            :items="[
+              { value: 'marketing', label: t('marketing.emailKinds.marketing') },
+              { value: 'appointment', label: t('marketing.emailKinds.appointment') }
+            ]"
+            :disabled="!!email"
+            class="w-full sm:w-64"
+          />
+        </UFormField>
         <UFormField name="name" :label="t('marketing.name')" required>
           <UInput v-model="state.name" class="w-full" />
         </UFormField>

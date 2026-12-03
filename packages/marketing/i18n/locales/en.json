@@ -75,7 +75,6 @@
       "en": "English",
       "nl": "Dutch"
     },
-    "waitMinutes": "Wait (minutes)",
     "addStep": "Add email action",
     "publish": "Publish workflow",
     "moveUp": "Move up",
@@ -115,7 +114,8 @@
     "kind": {
       "confirmation": "Permission confirmation",
       "workflow": "Workflow email",
-      "broadcast": "One-off email"
+      "broadcast": "One-off email",
+      "appointment": "Appointment workflow email"
     },
     "permission": {
       "confirm": "Confirm marketing emails",
@@ -163,14 +163,18 @@
     "invalidCheckoutTrigger": "Choose an available signup question with the same consent purpose as the workflow.",
     "duplicateTrigger": "This question already starts the workflow.",
     "workflowSequence": "Workflow sequence",
-    "waitZero": "0 sends immediately.",
+    "waitZero": "Set every field to zero to send immediately.",
     "emailAction": "Send email",
     "placeholders": {
       "contact_name": "Contact name",
       "contact_email": "Contact email",
       "sender_name": "Sender name",
       "sender_email": "Sender email",
-      "unsubscribe_url": "Unsubscribe link"
+      "unsubscribe_url": "Unsubscribe link",
+      "appointment_title": "Appointment name",
+      "appointment_date": "Appointment date and time",
+      "appointment_url": "Appointment link",
+      "meeting_url": "Meeting link"
     },
     "purposeCreated": "Date created",
     "purposes": "Consent purposes",
@@ -192,6 +196,42 @@
     "noConfirmedPurposes": "This contact has no confirmed topics.",
     "noEligibleWorkflows": "No available workflows match this contact’s confirmed topics.",
     "client": "Client",
-    "memberCount": "{count} contacts"
+    "memberCount": "{count} contacts",
+    "workflowTriggerType": "Workflow trigger",
+    "checkoutWorkflow": "Checkout signup",
+    "appointmentWorkflow": "Appointment confirmed",
+    "appointmentWorkflowHelp": "Send booking-related emails using the portal sender. Reminders follow the appointment time. New workflows start paused.",
+    "appointmentProduct": "Appointment product",
+    "chooseAppointmentProduct": "Choose an available appointment product.",
+    "appointmentDateFilter": "Appointment date",
+    "appointmentDateHelp": "Leave empty to include bookings on any date.",
+    "appointmentStepTiming": "Send time",
+    "beforeAppointment": "Before the appointment",
+    "whenBooked": "When booked",
+    "appointmentStarts": "Appointment starts",
+    "savePausedWorkflow": "Save paused workflow",
+    "waitDuration": "Wait before this email",
+    "durationTooLong": "Enter a duration of at most 365 days.",
+    "beforeStartRequired": "Enter a duration greater than zero.",
+    "emailKindLabel": "Email type",
+    "appointmentEmailHelp": "Use for appointment instructions and reminders.",
+    "appointmentEmailRequired": "Create an appointment email text before selecting one.",
+    "duration": {
+      "days": "Days",
+      "hours": "Hours",
+      "minutes": "Minutes"
+    },
+    "emailKinds": {
+      "marketing": "Marketing email",
+      "appointment": "Appointment email"
+    },
+    "appointmentDeliveryErrors": {
+      "appointment_unavailable": "The appointment is no longer confirmed.",
+      "appointment_started": "The appointment has started.",
+      "appointment_changed_after_attempt": "The appointment changed after a delivery attempt.",
+      "past_due": "The planned send time had already passed when this time was booked.",
+      "retry_window_expired": "The delivery retry window has expired.",
+      "appointment_email_failed": "The portal sender could not deliver this email."
+    }
   }
 }
