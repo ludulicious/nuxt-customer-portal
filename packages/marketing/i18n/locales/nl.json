@@ -232,6 +232,26 @@
       "past_due": "Het geplande verzendmoment was al verstreken toen dit tijdstip werd geboekt.",
       "retry_window_expired": "De termijn voor nieuwe verzendpogingen is verstreken.",
       "appointment_email_failed": "De afzender van het portaal kon deze e-mail niet verzenden."
+    },
+    "schedulePreview": {
+      "title": "Planning bekijken",
+      "description": "Bereken wanneer elke e-mail bij een voorbeeldafspraak zou worden verzonden. De preview verstuurt geen e-mails.",
+      "appointment": "Datum en tijd van de afspraak",
+      "timezone": "Tijdzone van de afspraak",
+      "booking": "Gesimuleerd boekingsmoment",
+      "bookingHelp": "Optioneel. Stel dit in om e-mails bij het boeken te bekijken en te zien welke herinneringen bij een late boeking vervallen.",
+      "appointmentOccurrence": "Dit tijdstip van de afspraak komt twee keer voor",
+      "bookingOccurrence": "Dit boekingsmoment komt twee keer voor",
+      "calculate": "Planning berekenen",
+      "appointmentAt": "Afspraak begint {date}",
+      "dateOutsideTrigger": "Deze datum valt buiten de startvoorwaarde van de workflow.",
+      "skipped": "Vervalt omdat er later wordt geboekt",
+      "invalidTiming": "Vul voor elke herinnering in de workflow een geldige duur in.",
+      "invalidDateTime": "Vul een geldige datum en tijd in.",
+      "invalidTimezone": "Kies een geldige tijdzone.",
+      "nonexistentTime": "Dit tijdstip bestaat niet in deze tijdzone. Kies een ander tijdstip.",
+      "bookingMustPrecedeAppointment": "Kies een boekingsmoment vóór de afspraak.",
+      "failed": "Kon de planning niet berekenen"
     }
   }
 }

@@ -15,6 +15,12 @@ const { data: appointmentProducts, error: appointmentError } = await useAsyncDat
   'marketing:appointment-products',
   api.appointmentProducts
 )
+const previewOpen = ref(false)
+const previewWorkflow = shallowRef<Extract<Workflow, { kind: 'appointment' }>>()
+function openPreview(workflow: Extract<Workflow, { kind: 'appointment' }>) {
+  previewWorkflow.value = workflow
+  previewOpen.value = true
+}
 const editing = shallowRef<Workflow | null>()
 const busy = ref(false)
 const failure = ref('')
@@ -112,7 +118,16 @@ async function change(input: WorkflowInput | Workflow) {
               }}
             </p>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              v-if="workflow.kind === 'appointment'"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-calendar-clock"
+              @click="openPreview(workflow)"
+              >{{ t('marketing.schedulePreview.title') }}</UButton
+            >
             <UBadge v-if="workflow.paused" color="neutral" variant="subtle">{{ t('marketing.paused') }}</UBadge>
             <UButton size="sm" color="neutral" variant="outline" :disabled="busy" @click="change(workflow)">{{
               t(workflow.paused ? 'marketing.resume' : 'marketing.pause')
@@ -142,4 +157,11 @@ async function change(input: WorkflowInput | Workflow) {
       />
     </template>
   </MarketingList>
+  <MarketingAppointmentSchedulePreview
+    v-if="previewOpen && previewWorkflow"
+    v-model:open="previewOpen"
+    :steps="previewWorkflow.steps"
+    :emails="emails ?? []"
+    :trigger-date="previewWorkflow.appointmentTrigger.date"
+  />
 </template>
