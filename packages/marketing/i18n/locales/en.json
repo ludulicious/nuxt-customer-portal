@@ -232,6 +232,26 @@
       "past_due": "The planned send time had already passed when this time was booked.",
       "retry_window_expired": "The delivery retry window has expired.",
       "appointment_email_failed": "The portal sender could not deliver this email."
+    },
+    "schedulePreview": {
+      "title": "Preview schedule",
+      "description": "Calculate when each email would go out for an example appointment. The preview sends no emails.",
+      "appointment": "Appointment date and time",
+      "timezone": "Appointment time zone",
+      "booking": "Simulated booking time",
+      "bookingHelp": "Optional. Set this to preview booking-time emails and see which reminders a late booking would skip.",
+      "appointmentOccurrence": "This appointment time occurs twice",
+      "bookingOccurrence": "This booking time occurs twice",
+      "calculate": "Calculate schedule",
+      "appointmentAt": "Appointment starts {date}",
+      "dateOutsideTrigger": "This date falls outside the workflow’s start trigger.",
+      "skipped": "Skipped because the booking is later",
+      "invalidTiming": "Enter a valid duration for every reminder in the workflow.",
+      "invalidDateTime": "Enter a valid date and time.",
+      "invalidTimezone": "Choose a valid time zone.",
+      "nonexistentTime": "This time does not exist in this time zone. Choose another time.",
+      "bookingMustPrecedeAppointment": "Choose a booking time before the appointment.",
+      "failed": "Could not calculate the schedule"
     }
   }
 }

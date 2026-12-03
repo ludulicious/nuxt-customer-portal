@@ -30,6 +30,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ publish: [workflow: WorkflowInput]; cancel: [] }>()
 const { t } = useI18n()
+const previewOpen = ref(false)
 const checkoutEditorSchema = checkoutWorkflowSchema
   .omit({ steps: true })
   .extend({
@@ -124,14 +125,26 @@ function move(index: number, delta: number) {
     <template #header>
       <div class="flex items-center justify-between gap-3">
         <h2 class="font-semibold">{{ t(workflow ? 'marketing.editWorkflow' : 'marketing.newWorkflow') }}</h2>
-        <UButton
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-x"
-          :aria-label="t('marketing.cancel')"
-          :disabled="busy"
-          @click="emit('cancel')"
-        />
+        <div class="flex items-center gap-2">
+          <UButton
+            v-if="appointment"
+            type="button"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-calendar-clock"
+            @click="previewOpen = true"
+            >{{ t('marketing.schedulePreview.title') }}</UButton
+          >
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-x"
+            :aria-label="t('marketing.cancel')"
+            :disabled="busy"
+            @click="emit('cancel')"
+          />
+        </div>
       </div>
     </template>
     <UForm
@@ -354,4 +367,11 @@ function move(index: number, delta: number) {
       </div>
     </UForm>
   </UCard>
+  <MarketingAppointmentSchedulePreview
+    v-if="previewOpen"
+    v-model:open="previewOpen"
+    :steps="state.steps"
+    :emails="emails"
+    :trigger-date="state.appointmentTrigger.date"
+  />
 </template>

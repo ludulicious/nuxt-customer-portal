@@ -584,6 +584,44 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
   assert.equal(dst.autumn.toISOString(), '2026-10-24T05:45:00.000Z')
   assert.equal(dst.repeated_hour.toISOString(), '2026-10-25T00:00:00.000Z')
 
+  const { previewAppointmentSchedule } = await import('../server/utils/appointment-schedule-preview')
+  const { appointmentSchedulePreviewSchema } = await import('../shared/appointment-schedule-preview')
+  const previewInput = {
+    appointment: '2026-03-29T10:00',
+    timezone: 'Europe/Amsterdam',
+    timings: [
+      { reference: 'before-start', duration: { days: 0, hours: 2, minutes: 0 } },
+      { reference: 'booking' },
+      { reference: 'before-start', duration: { days: 1, hours: 0, minutes: 0 } }
+    ]
+  }
+  const calculatePreview = (overrides = {}) =>
+    previewAppointmentSchedule(appointmentSchedulePreviewSchema.parse({ ...previewInput, ...overrides }))
+  const preview = await calculatePreview({ booking: '2026-03-28T15:00' })
+  assert.equal(preview.appointmentAt, '2026-03-29T08:00:00.000Z')
+  assert.deepEqual(preview.steps, [
+    { index: 2, scheduledAt: '2026-03-28T09:00:00.000Z', skipped: true },
+    { index: 1, scheduledAt: '2026-03-28T14:00:00.000Z', skipped: false },
+    { index: 0, scheduledAt: '2026-03-29T06:00:00.000Z', skipped: false }
+  ])
+  assert.deepEqual((await calculatePreview()).steps[0], { index: 1, scheduledAt: null, skipped: false })
+  const overlap = await calculatePreview({ appointment: '2026-10-25T02:30' })
+  assert.deepEqual(overlap.appointmentChoices, ['2026-10-25T00:30:00.000Z', '2026-10-25T01:30:00.000Z'])
+  assert.equal(overlap.appointmentAt, overlap.appointmentChoices[1])
+  assert.equal(
+    (await calculatePreview({ appointment: '2026-10-25T02:30', appointmentOccurrence: 'earlier' })).appointmentAt,
+    overlap.appointmentChoices[0]
+  )
+  await assert.rejects(calculatePreview({ appointment: '2026-03-29T02:30' }), {
+    statusCode: 400,
+    data: { field: 'appointment', code: 'nonexistentTime' }
+  })
+  await assert.rejects(calculatePreview({ booking: '2026-03-29T10:00' }), {
+    statusCode: 400,
+    data: { field: 'booking', code: 'bookingMustPrecedeAppointment' }
+  })
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM marketing.appointment_delivery')).rows[0].count, 0)
+
   const productId = randomUUID()
   const price = randomUUID()
   const appointmentSnapshot = { title: 'Planning session', timezone: 'Europe/Amsterdam' }

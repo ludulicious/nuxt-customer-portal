@@ -29,6 +29,7 @@
 - Link individual clients to Marketing contacts by email. A client link grants no subscriptions.
 - Apply Marketing migration `0003_consent_purposes.sql`. Earlier consent history is preserved and queued messages without a topic are skipped. Assign purposes to existing signup questions and republish workflows before accepting new enrollments.
 - Add appointment workflows with booking-time emails and reminders scheduled before the appointment. Pending reminders follow rescheduling and stop when a booking is cancelled. Appointment emails use the portal sender.
+- Preview appointment workflow send times using an example date, time, and time zone. Simulate a late booking to see which reminders would be skipped.
 - Edit workflow timings in days, hours, and minutes. Apply Marketing migration `0004_appointment_workflows.sql` before using appointment triggers.
 
 ## 0.13.4 - 2026-12-09
