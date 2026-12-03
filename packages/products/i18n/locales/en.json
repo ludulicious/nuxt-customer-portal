@@ -72,7 +72,10 @@
       "answerInvalid": "Enter a valid answer.",
       "changed": "The checkout questions changed. Review the updated form to continue.",
       "review": "Review updated form",
-      "selectAnswer": "Choose an answer"
+      "selectAnswer": "Choose an answer",
+      "purpose": "Consent purpose",
+      "choosePurpose": "Choose a consent purpose",
+      "managePurposes": "Create a consent purpose in Marketing"
     },
     "testOrder": "Test order",
     "testOrderHelp": "This order was created while the store was in test mode.",

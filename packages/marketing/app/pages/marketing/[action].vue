@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { EmailPreferences } from '../../../shared/types'
 import { permissionSchema } from '../../../shared/validation'
 
 definePageMeta({ public: true, layout: false })
@@ -8,13 +9,16 @@ const { t, loadLocaleMessages } = useI18n()
 await loadLocaleMessages(language.value)
 const copy = (key: string) => t(`marketing.permission.${key}`, {}, { locale: language.value })
 const action = route.params.action
-if (action !== 'confirm' && action !== 'unsubscribe') {
+if (action !== 'confirm' && action !== 'unsubscribe' && action !== 'preferences') {
   throw createError({ statusCode: 404 })
 }
 const state = { token: typeof route.query.token === 'string' ? route.query.token : '' }
 const valid = permissionSchema.safeParse(state).success
 const pending = ref(false)
+const loading = ref(valid && action !== 'unsubscribe')
 const result = ref<'success' | 'invalid' | 'error'>()
+const topics = ref<EmailPreferences['topics']>([])
+const changed = ref(false)
 useHead({
   htmlAttrs: { lang: language },
   meta: [
@@ -22,14 +26,44 @@ useHead({
     { name: 'robots', content: 'noindex, nofollow' }
   ]
 })
-async function submit() {
-  pending.value = true
+onMounted(async () => {
+  if (!loading.value) {
+    return
+  }
   try {
-    const response = await $fetch<{ success: boolean }, string>(`/api/marketing/permission/${action}`, {
+    const resource = action === 'confirm' ? 'confirm-details' : 'preferences'
+    const { preferences } = await $fetch<{ preferences: EmailPreferences | null }, string>(
+      `/api/marketing/permission/${resource}`,
+      { method: 'POST', body: state }
+    )
+    topics.value = preferences?.topics ?? []
+    if (!preferences || (action === 'confirm' && !topics.value.length)) {
+      result.value = 'invalid'
+    }
+  } catch {
+    result.value = 'error'
+  } finally {
+    loading.value = false
+  }
+})
+
+async function submit(purposeId?: string) {
+  pending.value = true
+  result.value = undefined
+  try {
+    const resource = purposeId ? 'unsubscribe-topic' : action === 'confirm' ? 'confirm' : 'unsubscribe'
+    const response = await $fetch<{ success: boolean }, string>(`/api/marketing/permission/${resource}`, {
       method: 'POST',
-      body: state
+      body: { ...state, purposeId }
     })
-    result.value = response.success ? 'success' : 'invalid'
+    if (!response.success) {
+      result.value = 'invalid'
+    } else if (purposeId) {
+      topics.value = topics.value.filter((topic) => topic.id !== purposeId)
+      changed.value = true
+    } else {
+      result.value = 'success'
+    }
   } catch {
     result.value = 'error'
   } finally {
@@ -41,15 +75,49 @@ async function submit() {
 <template>
   <main class="mx-auto max-w-lg p-6 sm:py-16">
     <UCard>
-      <template #header
-        ><h1 class="text-xl font-semibold">{{ copy(action) }}</h1></template
-      >
-      <MarketingAlert v-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
-      <MarketingAlert v-else-if="result === 'success'" color="success" :title="copy(`${action}Success`)" />
+      <template #header>
+        <h1 class="text-xl font-semibold">{{ copy(action) }}</h1>
+      </template>
+      <USkeleton v-if="loading" class="h-16" />
+      <MarketingAlert v-else-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
+      <MarketingAlert
+        v-else-if="result === 'success'"
+        color="success"
+        :title="copy(action === 'confirm' ? 'confirmSuccess' : 'unsubscribeSuccess')"
+      />
       <template v-else>
         <MarketingAlert v-if="result === 'error'" class="mb-4" color="error" :title="copy('error')" />
-        <UForm :schema="permissionSchema" :state="state" novalidate @submit="submit">
-          <UButton type="submit" :loading="pending">{{ copy(action) }}</UButton>
+        <MarketingAlert v-if="changed" class="mb-4" color="success" :title="copy('topicWithdrawn')" />
+        <p v-if="action === 'confirm' && topics.length" class="text-sm text-muted">{{ copy('confirmTopics') }}</p>
+        <p v-if="action === 'preferences' && !topics.length && !result" class="mb-4 text-sm text-muted">
+          {{ copy('noTopics') }}
+        </p>
+        <ul v-if="topics.length" class="my-4 divide-y divide-default rounded-md border border-default px-3">
+          <li v-for="topic in topics" :key="topic.id" class="flex items-center justify-between gap-3 py-3">
+            <span>{{ topic.label }}</span>
+            <UButton
+              v-if="action === 'preferences'"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :aria-label="t('marketing.permission.unsubscribeFrom', { topic: topic.label }, { locale: language })"
+              :disabled="pending"
+              @click="submit(topic.id)"
+            >
+              {{ copy('unsubscribeTopic') }}
+            </UButton>
+          </li>
+        </ul>
+        <UForm
+          v-if="action !== 'confirm' || topics.length"
+          :schema="permissionSchema"
+          :state="state"
+          novalidate
+          @submit="submit()"
+        >
+          <UButton type="submit" :loading="pending">{{
+            copy(action === 'confirm' ? 'confirm' : 'unsubscribe')
+          }}</UButton>
         </UForm>
       </template>
     </UCard>

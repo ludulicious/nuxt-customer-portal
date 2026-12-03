@@ -67,19 +67,21 @@ test('marketing questions are optional and capture consent only for affirmative 
   const base = { name: 'Guide', questions: [] }
   assert.equal(checkoutFormSchema.safeParse(base).success, false)
   const label = { en: 'Email me offers', nl: 'Stuur mij aanbiedingen' }
-  const question = { id, label, type: 'marketing', required: false, segmentId: null } as const
+  const question = { id, label, type: 'marketing', required: false, segmentId: null, purposeId: id } as const
   const draft = checkoutFormSchemaFor(['en', 'nl']).parse({
     ...base,
     questions: [question, { ...question, id: option }]
   })
   assert.equal(checkoutFormSchema.safeParse({ ...base, questions: [{ ...question, required: true }] }).success, false)
-  const publicForm = { revision: 'form:1:nl:1', questions: renderCheckoutQuestions(draft.questions, 'nl') }
+  const topic = { id, label: { en: 'Product offers', nl: 'Productaanbiedingen' } }
+  const publicForm = { revision: 'form:1:nl:1', questions: renderCheckoutQuestions(draft.questions, 'nl', [topic]) }
   const resolved = {
     form: { ...draft, id, revision: 1, archived: false },
     publicForm,
     workflowMatches: [
-      { questionId: id, workflowId: 'welcome' },
-      { questionId: id, workflowId: 'guide' }
+      { questionId: id, workflowId: 'welcome', purposeId: id },
+      { questionId: id, workflowId: 'guide', purposeId: id },
+      { questionId: id, workflowId: 'other', purposeId: option }
     ]
   }
   const at = new Date('2026-01-01T12:00:00Z')
@@ -88,6 +90,8 @@ test('marketing questions are optional and capture consent only for affirmative 
     {
       questionId: id,
       wording: label.nl,
+      purposeId: id,
+      purposeLabel: topic.label.nl,
       at: at.toISOString(),
       segmentId: null,
       workflowIds: ['welcome', 'guide']

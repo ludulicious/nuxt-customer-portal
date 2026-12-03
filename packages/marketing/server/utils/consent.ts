@@ -3,11 +3,13 @@ import type { PoolClient } from 'pg'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
 import type { OrderSnapshot } from '@nuxt-customer-portal/products/shared/types'
 import { checkoutConsents } from '@nuxt-customer-portal/products/shared/checkout-forms'
-import type { Contact } from '../../shared/types'
+import type { Contact, EmailPreferences, Purpose } from '../../shared/types'
 import { addMembership, enroll } from './repository'
+import { purposeLabel } from './purposes'
 
 interface ContactRow {
   id: string
+  locale: Contact['locale']
   store_id: string
   status: Contact['status']
   confirmation_token: string | null
@@ -22,9 +24,19 @@ interface OrderSource {
 }
 const confirmLifetime = 2 * 24 * 60 * 60 * 1000
 
-async function applySources(tx: PoolClient, contact: ContactRow) {
-  const sources = await rows<{ segment_id: string | null; workflow_ids: string[] }>(
-    'SELECT segment_id,workflow_ids FROM marketing.source WHERE contact_id=$1 AND NOT processed ORDER BY consent_at,order_id,question_id',
+async function applyGrantedSources(tx: PoolClient, contact: ContactRow) {
+  const sources = await rows<{
+    order_id: string
+    question_id: string
+    purpose_id: string
+    segment_id: string | null
+    workflow_ids: string[]
+  }>(
+    `SELECT s.order_id,s.question_id,s.purpose_id,s.segment_id,s.workflow_ids
+     FROM marketing.source s JOIN marketing.permission p
+       ON p.store_id=s.store_id AND p.contact_id=s.contact_id AND p.purpose_id=s.purpose_id
+     WHERE s.contact_id=$1 AND NOT s.processed AND p.granted_at IS NOT NULL AND (p.withdrawn_at IS NULL OR p.granted_at>p.withdrawn_at)
+     ORDER BY s.consent_at,s.order_id,s.question_id`,
     [contact.id],
     tx
   )
@@ -33,13 +45,28 @@ async function applySources(tx: PoolClient, contact: ContactRow) {
       await addMembership(tx, contact.store_id, contact.id, source.segment_id)
     }
     for (const workflowId of source.workflow_ids) {
-      await enroll(tx, contact.store_id, contact.id, workflowId)
+      await enroll(tx, contact.store_id, contact.id, workflowId, source.purpose_id)
     }
+    await tx.query(
+      'UPDATE marketing.source SET processed=true,confirmed_at=now() WHERE order_id=$1 AND question_id=$2',
+      [source.order_id, source.question_id]
+    )
   }
-  await tx.query(
-    'UPDATE marketing.source SET processed=true,confirmed_at=now() WHERE contact_id=$1 AND NOT processed',
-    [contact.id]
+}
+
+async function pendingPurposes(tx: PoolClient, contactId: string, locale: Contact['locale']) {
+  const topics = await rows<Pick<Purpose, 'id' | 'label'> & { purpose_label: string | null }>(
+    `SELECT p.id,p.label,signup.purpose_label FROM marketing.purpose p
+     JOIN LATERAL (
+       SELECT s.purpose_label FROM marketing.source s
+       WHERE s.store_id=p.store_id AND s.purpose_id=p.id AND s.contact_id=$1 AND NOT s.processed
+       ORDER BY s.consent_at DESC,s.order_id,s.question_id LIMIT 1
+     ) signup ON true
+     ORDER BY lower(p.name),p.id`,
+    [contactId],
+    tx
   )
+  return topics.map((topic) => ({ id: topic.id, label: topic.purpose_label ?? purposeLabel(topic.label, locale) }))
 }
 
 export async function ingestOrder(order: OrderSource, at = new Date()) {
@@ -60,14 +87,17 @@ export async function ingestOrder(order: OrderSource, at = new Date()) {
       [order.store_id, email],
       tx
     )
+    const previous = await pendingPurposes(tx, contact!.id, contact!.locale)
     let hasNewConsent = false
     for (const consent of consents) {
-      const blocked =
-        contact!.status === 'suppressed' ||
-        (!!contact!.withdrawn_at && Date.parse(consent.at) <= contact!.withdrawn_at.getTime())
-      const inserted = await tx.query(
-        `INSERT INTO marketing.source(order_id,question_id,store_id,contact_id,wording,locale,form_revision,consent_at,processed,segment_id,workflow_ids)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(order_id,question_id) DO NOTHING`,
+      const result = await tx.query<{ processed: boolean }>(
+        `INSERT INTO marketing.source
+          (order_id,question_id,store_id,contact_id,wording,locale,form_revision,consent_at,processed,segment_id,workflow_ids,purpose_id,purpose_label)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,
+           ($9 OR p.id IS NULL OR COALESCE($8::timestamptz<=g.withdrawn_at,false)),$10,$11,p.id,$13
+         FROM (SELECT 1) x LEFT JOIN marketing.purpose p ON p.store_id=$3 AND p.id=$12
+         LEFT JOIN marketing.permission g ON g.store_id=$3 AND g.contact_id=$4 AND g.purpose_id=p.id
+         ON CONFLICT(order_id,question_id) DO NOTHING RETURNING processed`,
         [
           order.id,
           consent.questionId,
@@ -77,27 +107,33 @@ export async function ingestOrder(order: OrderSource, at = new Date()) {
           order.snapshot.locale,
           form.revision,
           consent.at,
-          blocked,
+          contact!.status === 'suppressed' ||
+            (!!contact!.withdrawn_at && Date.parse(consent.at) <= contact!.withdrawn_at.getTime()),
           consent.segmentId,
-          consent.workflowIds
+          consent.workflowIds,
+          consent.purposeId ?? null,
+          consent.purposeLabel ?? null
         ]
       )
-      hasNewConsent ||= !blocked && !!inserted.rowCount
+      hasNewConsent ||= result.rows[0]?.processed === false
     }
     if (!hasNewConsent) {
       return
     }
-    if (contact!.status === 'confirmed') {
-      await applySources(tx, contact!)
+    await applyGrantedSources(tx, contact!)
+    const pending = await pendingPurposes(tx, contact!.id, contact!.locale)
+    if (!pending.length) {
       return
     }
-    if (contact!.confirmation_token && contact!.confirmation_expires_at && contact!.confirmation_expires_at > at) {
+    const added = pending.some((topic) => !previous.some((item) => item.id === topic.id && item.label === topic.label))
+    if (!added && contact!.confirmation_expires_at && contact!.confirmation_expires_at > at) {
       return
     }
     const token = randomUUID()
     const expiry = new Date(at.getTime() + confirmLifetime)
     await tx.query(
-      "UPDATE marketing.contact SET status='pending',confirmation_token=$2,confirmation_expires_at=$3,locale=$4 WHERE id=$1",
+      `UPDATE marketing.contact SET status=CASE WHEN status='confirmed' THEN status ELSE 'pending' END,
+         confirmation_token=$2,confirmation_expires_at=$3,locale=$4 WHERE id=$1`,
       [contact!.id, token, expiry, order.snapshot.locale]
     )
     await tx.query(
@@ -123,44 +159,121 @@ export async function collectCompletedOrderConsents(storeId: string) {
   return orders.length
 }
 
-export async function confirmContact(token: string) {
+async function confirmationContact(tx: PoolClient, token: string) {
+  const [contact] = await rows<ContactRow>(
+    `SELECT * FROM marketing.contact
+     WHERE confirmation_token=$1 AND confirmation_expires_at>now() AND status IN ('pending','confirmed') FOR UPDATE`,
+    [token],
+    tx
+  )
+  return contact
+}
+
+export async function readPreferences(token: string, confirmation: boolean): Promise<EmailPreferences | null> {
   return transaction(async (tx) => {
-    const [contact] = await rows<ContactRow>(
-      "SELECT * FROM marketing.contact WHERE confirmation_token=$1 AND confirmation_expires_at>now() AND status='pending' FOR UPDATE",
-      [token],
+    const contact = confirmation ? await confirmationContact(tx, token) : await unsubscribeContactRow(tx, token)
+    if (!contact) {
+      return null
+    }
+    if (confirmation) {
+      return { topics: await pendingPurposes(tx, contact.id, contact.locale) }
+    }
+    const topics = await rows<Pick<Purpose, 'id' | 'label'>>(
+      `SELECT p.id,p.label FROM marketing.permission g JOIN marketing.purpose p ON p.id=g.purpose_id
+           WHERE g.store_id=$1 AND g.contact_id=$2 AND g.granted_at IS NOT NULL AND (g.withdrawn_at IS NULL OR g.granted_at>g.withdrawn_at)
+           ORDER BY lower(p.name),p.id`,
+      [contact.store_id, contact.id],
       tx
     )
-    if (!contact) {
+    return { topics: topics.map(({ id, label }) => ({ id, label: purposeLabel(label, contact.locale) })) }
+  })
+}
+
+export async function confirmContact(token: string) {
+  return transaction(async (tx) => {
+    const contact = await confirmationContact(tx, token)
+    if (!contact || !(await pendingPurposes(tx, contact.id, contact.locale)).length) {
       return { success: false }
     }
+    await tx.query(
+      `INSERT INTO marketing.permission(store_id,contact_id,purpose_id,granted_at)
+       SELECT store_id,contact_id,purpose_id,statement_timestamp() FROM marketing.source
+       WHERE contact_id=$1 AND NOT processed AND purpose_id IS NOT NULL
+       GROUP BY store_id,contact_id,purpose_id
+       ON CONFLICT (contact_id,purpose_id) DO UPDATE SET granted_at=EXCLUDED.granted_at`,
+      [contact.id]
+    )
     await tx.query(
       "UPDATE marketing.contact SET status='confirmed',confirmed_at=now(),confirmation_token=NULL,confirmation_expires_at=NULL WHERE id=$1",
       [contact.id]
     )
-    await applySources(tx, contact)
+    await applyGrantedSources(tx, contact)
     return { success: true }
   })
 }
 
 export async function stopContact(tx: PoolClient, contactId: string, status: 'unsubscribed' | 'suppressed') {
   await tx.query(
-    `UPDATE marketing.contact SET status=$2,withdrawn_at=now(),confirmation_token=NULL,confirmation_expires_at=NULL
+    `UPDATE marketing.contact SET status=$2,withdrawn_at=clock_timestamp(),confirmation_token=NULL,confirmation_expires_at=NULL
      WHERE id=$1 AND status<>'suppressed' AND (status<>'unsubscribed' OR $2='suppressed')`,
     [contactId, status]
+  )
+  await tx.query(
+    'UPDATE marketing.permission SET withdrawn_at=clock_timestamp() WHERE contact_id=$1 AND granted_at IS NOT NULL AND (withdrawn_at IS NULL OR granted_at>withdrawn_at)',
+    [contactId]
   )
   await tx.query("UPDATE marketing.enrollment SET state='stopped' WHERE contact_id=$1 AND state='active'", [contactId])
   await tx.query('UPDATE marketing.source SET processed=true WHERE contact_id=$1 AND NOT processed', [contactId])
 }
+
+async function unsubscribeContactRow(tx: PoolClient, token: string) {
+  const [contact] = await rows<ContactRow>(
+    'SELECT * FROM marketing.contact WHERE unsubscribe_token=$1 FOR UPDATE',
+    [token],
+    tx
+  )
+  return contact
+}
+
 export async function unsubscribeContact(token: string) {
   return transaction(async (tx) => {
-    const [contact] = await rows<{ id: string }>(
-      'SELECT id FROM marketing.contact WHERE unsubscribe_token=$1 FOR UPDATE',
-      [token],
-      tx
-    )
+    const contact = await unsubscribeContactRow(tx, token)
     if (contact) {
       await stopContact(tx, contact.id, 'unsubscribed')
     }
     return { success: !!contact }
+  })
+}
+
+export async function unsubscribePurpose(token: string, purposeId: string) {
+  return transaction(async (tx) => {
+    const contact = await unsubscribeContactRow(tx, token)
+    if (!contact) {
+      return { success: false }
+    }
+    const result = await tx.query(
+      `UPDATE marketing.permission SET withdrawn_at=CASE WHEN withdrawn_at IS NULL OR granted_at>withdrawn_at THEN clock_timestamp() ELSE withdrawn_at END
+       WHERE store_id=$1 AND contact_id=$2 AND purpose_id=$3`,
+      [contact.store_id, contact.id, purposeId]
+    )
+    if (!result.rowCount) {
+      return { success: false }
+    }
+    await tx.query(
+      `UPDATE marketing.enrollment e SET state='stopped' FROM marketing.workflow_version v
+       WHERE e.contact_id=$1 AND e.state='active' AND v.workflow_id=e.workflow_id AND v.revision=e.revision AND v.purpose_id=$2`,
+      [contact.id, purposeId]
+    )
+    await tx.query(
+      'UPDATE marketing.source SET processed=true WHERE contact_id=$1 AND purpose_id=$2 AND NOT processed',
+      [contact.id, purposeId]
+    )
+    await tx.query(
+      `UPDATE marketing.contact c SET status=CASE WHEN c.confirmation_token IS NULL THEN 'none' ELSE 'pending' END
+       WHERE c.id=$1 AND c.status='confirmed'
+         AND NOT EXISTS(SELECT 1 FROM marketing.permission g WHERE g.contact_id=c.id AND g.granted_at IS NOT NULL AND (g.withdrawn_at IS NULL OR g.granted_at>g.withdrawn_at))`,
+      [contact.id]
+    )
+    return { success: true }
   })
 }

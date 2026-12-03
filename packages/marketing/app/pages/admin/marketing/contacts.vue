@@ -13,7 +13,10 @@ const selected = ref<Contact>()
 const busy = ref(false)
 const failure = ref(false)
 const choices = computed(() => {
-  const items = state.action === 'segment' ? options.value?.segments : options.value?.workflows
+  const items =
+    state.action === 'segment'
+      ? options.value?.segments
+      : options.value?.workflows.filter((item) => item.purposeId && selected.value?.purposes.includes(item.purposeId))
   const already = state.action === 'segment' ? selected.value?.segments : selected.value?.workflows
   return (items ?? [])
     .filter((item) => !already?.includes(item.id))
@@ -75,7 +78,7 @@ async function change(contact: Contact, segmentId?: string) {
         </div>
         <div class="flex items-center gap-2">
           <UBadge color="neutral" variant="subtle">{{
-            t(contact.customer ? 'marketing.customer' : 'marketing.prospect')
+            t(contact.customer ? 'marketing.customer' : contact.client ? 'marketing.client' : 'marketing.prospect')
           }}</UBadge>
           <UBadge color="neutral" variant="subtle">{{ t(`marketing.status.${contact.status}`) }}</UBadge>
           <UButton
@@ -90,6 +93,19 @@ async function change(contact: Contact, segmentId?: string) {
       </div>
       <div v-if="selected?.id === contact.id" class="mt-4 space-y-3 border-t border-default pt-4">
         <MarketingAlert v-if="failure" color="error" :title="t('marketing.saveFailed')" />
+        <div class="space-y-2">
+          <h3 class="text-sm font-medium">{{ t('marketing.confirmedPurposes') }}</h3>
+          <div v-if="contact.purposes.length" class="flex flex-wrap gap-2">
+            <UBadge
+              v-for="purpose in options?.purposes.filter((item) => contact.purposes.includes(item.id))"
+              :key="purpose.id"
+              color="neutral"
+              variant="outline"
+              >{{ purpose.name }}</UBadge
+            >
+          </div>
+          <p v-else class="text-sm text-muted">{{ t('marketing.noConfirmedPurposes') }}</p>
+        </div>
         <div v-if="contact.segments.length" class="flex flex-wrap gap-2">
           <UButton
             v-for="segment in options?.segments.filter((item) => contact.segments.includes(item.id))"
@@ -115,7 +131,6 @@ async function change(contact: Contact, segmentId?: string) {
           </UBadge>
         </div>
         <UForm
-          v-if="contact.status === 'confirmed'"
           :schema="actionSchema"
           :state="state"
           novalidate
@@ -127,7 +142,7 @@ async function change(contact: Contact, segmentId?: string) {
               v-model="state.action"
               :items="[
                 { value: 'segment', label: t('marketing.addSegment') },
-                { value: 'workflow', label: t('marketing.startWorkflow') }
+                { value: 'workflow', label: t('marketing.startWorkflow'), disabled: !contact.purposes.length }
               ]"
             />
           </UFormField>
@@ -142,7 +157,9 @@ async function change(contact: Contact, segmentId?: string) {
           </UFormField>
           <UButton type="submit" :loading="busy" :disabled="!state.id">{{ t('marketing.apply') }}</UButton>
         </UForm>
-        <p v-else class="text-sm text-muted">{{ t('marketing.confirmedOnly') }}</p>
+        <p v-if="state.action === 'workflow' && !choices.length" class="text-sm text-muted">
+          {{ t('marketing.noEligibleWorkflows') }}
+        </p>
       </div>
     </UCard>
   </MarketingList>

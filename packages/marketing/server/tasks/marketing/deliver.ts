@@ -1,4 +1,5 @@
 import { rows } from '@nuxt-customer-portal/products/server/utils/database'
+import { syncClientContacts } from '../../utils/client-contacts'
 import { collectCompletedOrderConsents } from '../../utils/consent'
 import { processMarketingDeliveries } from '../../utils/delivery'
 import { liveMarketingEnabled } from '../../utils/access'
@@ -19,6 +20,7 @@ export default defineTask({
     if (!store) {
       return { result: { collected: 0, accepted: 0 } }
     }
+    await syncClientContacts(store.organization_id)
     const collected = await collectCompletedOrderConsents(store.organization_id)
     const accepted = await processMarketingDeliveries(store.organization_id, store.default_locale)
     return { result: { collected, accepted } }

@@ -15,7 +15,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import { organization } from '@nuxt-customer-portal/core/schema'
 import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
-import type { EmailSnapshot, StoredWorkflowStep } from '../../../shared/types'
+import type { EmailSnapshot, Purpose, StoredWorkflowStep } from '../../../shared/types'
 
 const schema = pgSchema('marketing')
 const storeId = () =>
@@ -42,7 +42,7 @@ export const contact = schema.table(
     email: text('email').notNull(),
     name: text('name').notNull(),
     locale: text('locale').notNull(),
-    status: text('status').notNull().default('pending'),
+    status: text('status').notNull().default('none'),
     confirmationToken: text('confirmation_token').unique(),
     confirmationExpiresAt: timestampColumn('confirmation_expires_at'),
     confirmedAt: timestampColumn('confirmed_at'),
@@ -52,7 +52,48 @@ export const contact = schema.table(
   (t) => [
     unique().on(t.storeId, t.email),
     unique().on(t.storeId, t.id),
-    check('contact_status_check', sql`${t.status} IN ('pending','confirmed','unsubscribed','suppressed')`)
+    check('contact_status_check', sql`${t.status} IN ('none','pending','confirmed','unsubscribed','suppressed')`)
+  ]
+)
+export const purpose = schema.table(
+  'purpose',
+  {
+    id: id(),
+    storeId: storeId(),
+    name: text('name').notNull(),
+    label: jsonb('label').$type<Purpose['label']>().notNull(),
+    createdAt: createdAt()
+  },
+  (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_purpose_name').on(t.storeId, sql`lower(${t.name})`)]
+)
+export const permission = schema.table(
+  'permission',
+  {
+    storeId: text('store_id').notNull(),
+    contactId: text('contact_id').notNull(),
+    purposeId: text('purpose_id').notNull(),
+    grantedAt: timestampColumn('granted_at'),
+    withdrawnAt: timestampColumn('withdrawn_at')
+  },
+  (t) => [
+    primaryKey({ columns: [t.contactId, t.purposeId] }),
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] })
+  ]
+)
+export const clientContact = schema.table(
+  'client_contact',
+  {
+    storeId: text('store_id').notNull(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    contactId: text('contact_id').notNull()
+  },
+  (t) => [
+    primaryKey({ columns: [t.storeId, t.clientId] }),
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    index('marketing_client_contact_lookup').on(t.storeId, t.contactId)
   ]
 )
 export const segment = schema.table(
@@ -106,9 +147,15 @@ export const workflowVersion = schema.table(
       .notNull()
       .references(() => workflow.id),
     revision: integer('revision').notNull(),
+    storeId: text('store_id').notNull(),
+    purposeId: text('purpose_id'),
     steps: jsonb('steps').$type<StoredWorkflowStep[]>().notNull()
   },
-  (t) => [primaryKey({ columns: [t.workflowId, t.revision] })]
+  (t) => [
+    primaryKey({ columns: [t.workflowId, t.revision] }),
+    foreignKey({ columns: [t.storeId, t.workflowId], foreignColumns: [workflow.storeId, workflow.id] }),
+    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] })
+  ]
 )
 export const workflowCheckoutTrigger = schema.table(
   'workflow_checkout_trigger',
@@ -157,6 +204,8 @@ export const source = schema.table(
     questionId: text('question_id').notNull().default(''),
     storeId: text('store_id').notNull(),
     contactId: text('contact_id').notNull(),
+    purposeId: text('purpose_id'),
+    purposeLabel: text('purpose_label'),
     wording: text('wording').notNull(),
     locale: text('locale').notNull(),
     formRevision: text('form_revision').notNull(),
@@ -172,6 +221,7 @@ export const source = schema.table(
   (t) => [
     primaryKey({ columns: [t.orderId, t.questionId] }),
     foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] }),
     index('marketing_pending_source')
       .on(t.contactId, t.consentAt)
       .where(sql`NOT ${t.processed}`)
@@ -185,10 +235,14 @@ export const broadcast = schema.table(
     segmentId: text('segment_id').notNull(),
     name: text('name').notNull(),
     copy: jsonb('copy').$type<EmailSnapshot>().notNull(),
+    purposeId: text('purpose_id'),
     recipientCount: integer('recipient_count').notNull(),
     createdAt: createdAt()
   },
-  (t) => [foreignKey({ columns: [t.storeId, t.segmentId], foreignColumns: [segment.storeId, segment.id] })]
+  (t) => [
+    foreignKey({ columns: [t.storeId, t.segmentId], foreignColumns: [segment.storeId, segment.id] }),
+    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] })
+  ]
 )
 export const delivery = schema.table(
   'delivery',

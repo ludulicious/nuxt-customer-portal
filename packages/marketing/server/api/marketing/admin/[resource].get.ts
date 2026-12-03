@@ -1,3 +1,4 @@
+import { syncClientContacts } from '../../../utils/client-contacts'
 import { marketingAdmin } from '../../../utils/access'
 import {
   checkoutTriggerForms,
@@ -6,11 +7,12 @@ import {
   listDeliveries,
   listMarketingEmails,
   listMarketingEmailOptions,
+  listPurposes,
   listSegments,
   listWorkflows,
   marketingOptions
 } from '../../../utils/repository'
-import { pageSchema } from '../../../../shared/validation'
+import { pageSchema, purposeListSchema } from '../../../../shared/validation'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { checkoutFormLanguages } from '@nuxt-customer-portal/products/server/utils/checkout-forms'
 
@@ -26,7 +28,10 @@ export default defineEventHandler(async (event) => {
       return listMarketingEmailOptions(organizationId)
     case 'email-settings':
       return checkoutFormLanguages(organizationId)
+    case 'purposes':
+      return listPurposes(organizationId, parseInput(purposeListSchema, getQuery(event)))
     case 'contacts':
+      await syncClientContacts(organizationId)
       return listContacts(organizationId, q)
     case 'segments':
       return listSegments(organizationId, q)

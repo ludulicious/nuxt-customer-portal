@@ -5,6 +5,7 @@ import { broadcastSchema, marketingEmailSchema, workflowSchema } from '../shared
 import { renderMarketingEmail, selectEmail } from '../server/utils/email-content'
 
 const emailId = '049c8178-cf54-4596-9665-3e89f86c951e'
+const purposeId = '7997beb2-3876-4bfc-a18e-ccd29f806c49'
 const copy = {
   en: {
     subject: 'Hello {{contact_name}}',
@@ -27,12 +28,17 @@ test('saved email texts validate placeholder and conditional syntax in each lang
 
 test('workflow and one-off inputs reference a saved email instead of embedded copy', () => {
   const step = { waitMinutes: 30, action: { type: 'email', emailId } }
-  assert.equal(workflowSchema.safeParse({ name: 'Welcome', steps: [step] }).success, true)
+  assert.equal(workflowSchema.safeParse({ name: 'Welcome', purposeId, steps: [step] }).success, true)
   assert.equal(
-    workflowSchema.safeParse({ name: 'Welcome', steps: [{ ...step, action: { type: 'other', emailId } }] }).success,
+    workflowSchema.safeParse({ name: 'Welcome', purposeId, steps: [{ ...step, action: { type: 'other', emailId } }] })
+      .success,
     false
   )
-  assert.equal(broadcastSchema.safeParse({ name: 'Welcome', segmentId: emailId, copy }).success, false)
+  const broadcast = { name: 'Welcome', segmentId: emailId, emailId, purposeId }
+  assert.equal(broadcastSchema.safeParse(broadcast).success, true)
+  assert.equal(broadcastSchema.safeParse({ ...broadcast, emailId: undefined, copy }).success, false)
+  assert.equal(broadcastSchema.safeParse({ ...broadcast, purposeId: undefined }).success, false)
+  assert.equal(workflowSchema.safeParse({ name: 'Welcome', steps: [step] }).success, false)
 })
 
 test('template delivery keeps language fallback, substitutes values as data, and sanitizes Markdown', () => {

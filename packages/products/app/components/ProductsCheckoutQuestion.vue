@@ -32,6 +32,9 @@ function setSlider(value: number | number[] | undefined) {
   <UFormField :name="`answers.${question.id}`" :required="question.required">
     <div class="mb-2 flex items-start gap-1">
       <div :id="labelId" class="min-w-0">
+        <p v-if="question.type === 'marketing' && question.purposeLabel" class="mb-1 text-sm font-medium">
+          {{ question.purposeLabel }}
+        </p>
         <ProductsMarkdown v-if="question.labelHtml" :html="question.labelHtml" :theme="theme" />
         <span v-else>{{ question.label }}</span>
       </div>

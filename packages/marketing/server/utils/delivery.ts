@@ -9,6 +9,7 @@ import { renderDescription } from '@nuxt-customer-portal/products/server/utils/m
 import { stopContact } from './consent'
 import { escapeMarkdown, renderMarketingEmail, selectEmail } from './email-content'
 import { queueWorkflowStep } from './repository'
+import { hasPurposePermission } from './purposes'
 import { senderCredentials, senderRow } from './sender'
 
 type Sender = NonNullable<Awaited<ReturnType<typeof senderRow>>>
@@ -31,7 +32,6 @@ interface Job {
   confirmation_token: string | null
   copy: EmailSnapshot | null
   attempts: number
-  created_at: Date
   first_attempt_at: Date | null
   payload: Payload | null
 }
@@ -40,26 +40,26 @@ interface Recipient {
   email: string
   name: string
   locale: Locale
-  status: 'pending' | 'confirmed' | 'unsubscribed' | 'suppressed'
+  status: 'none' | 'pending' | 'confirmed' | 'unsubscribed' | 'suppressed'
   confirmation_token: string | null
   confirmation_expires_at: Date | null
   unsubscribe_token: string
-  withdrawn_at: Date | null
 }
 
 const copy = {
   en: {
     confirmSubject: 'Confirm your email preferences',
-    confirmText: 'You asked to receive follow-ups and offers after a purchase. Confirm your choice:',
-    footer: 'You received this email because you agreed to receive store follow-ups and offers.',
-    unsubscribe: 'Unsubscribe'
+    confirmText: 'Review and confirm the email topics you selected at checkout.',
+    footer: 'You received this email because you subscribed to this topic.',
+    preferences: 'Manage email preferences',
+    unsubscribe: 'Unsubscribe from all emails'
   },
   nl: {
     confirmSubject: 'Bevestig je e-mailvoorkeuren',
-    confirmText:
-      'Je hebt na een bestelling aangegeven dat je opvolgmails en aanbiedingen wilt ontvangen. Bevestig je keuze:',
-    footer: 'Je ontvangt deze e-mail omdat je hebt ingestemd met opvolgmails en aanbiedingen van de winkel.',
-    unsubscribe: 'Afmelden'
+    confirmText: 'Bekijk en bevestig de e-mailonderwerpen die je bij het afrekenen hebt gekozen.',
+    footer: 'Je ontvangt deze e-mail omdat je je hebt aangemeld voor dit onderwerp.',
+    preferences: 'E-mailvoorkeuren beheren',
+    unsubscribe: 'Afmelden voor alle e-mails'
   }
 }
 function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback: Locale): Payload {
@@ -72,6 +72,7 @@ function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback
     return { ...payload, subject: mail.confirmSubject, text: `${mail.confirmText}\n${link}\n\n${senderLine}` }
   }
   const unsubscribeLink = `${origin}/marketing/unsubscribe?token=${recipient.unsubscribe_token}&locale=${recipient.locale}`
+  const preferencesLink = `${origin}/marketing/preferences?token=${recipient.unsubscribe_token}&locale=${recipient.locale}`
   const unsubscribePost = `${origin}/api/marketing/permission/unsubscribe?token=${recipient.unsubscribe_token}`
   const snapshot = job.copy!
   const email = renderMarketingEmail(selectEmail(snapshot, recipient.locale, fallback), snapshot.format, {
@@ -85,12 +86,12 @@ function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback
     email.html === undefined
       ? undefined
       : renderDescription(
-          `${escapeMarkdown(sender.sender_name)}\n\n${escapeMarkdown(sender.address)}\n\n${mail.footer}\n\n[${mail.unsubscribe}](${unsubscribeLink})`
+          `${escapeMarkdown(sender.sender_name)}\n\n${escapeMarkdown(sender.address)}\n\n${mail.footer}\n\n[${mail.preferences}](${preferencesLink}) · [${mail.unsubscribe}](${unsubscribeLink})`
         )
   return {
     ...payload,
     subject: email.subject,
-    text: `${email.body}\n\n${senderLine}\n${mail.footer}\n${mail.unsubscribe}: ${unsubscribeLink}`,
+    text: `${email.body}\n\n${senderLine}\n${mail.footer}\n${mail.preferences}: ${preferencesLink}\n${mail.unsubscribe}: ${unsubscribeLink}`,
     ...(footerHtml === undefined ? {} : { html: `${email.html}<hr>${footerHtml}` }),
     headers: { 'List-Unsubscribe': `<${unsubscribePost}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
   }
@@ -99,34 +100,38 @@ function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback
 async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
   if (job.kind === 'confirmation') {
     return (
-      recipient.status === 'pending' &&
+      (recipient.status === 'pending' || recipient.status === 'confirmed') &&
       recipient.confirmation_token === job.confirmation_token &&
       !!recipient.confirmation_expires_at &&
       recipient.confirmation_expires_at > new Date()
     )
   }
-  if (recipient.status !== 'confirmed' || (recipient.withdrawn_at && recipient.withdrawn_at >= job.created_at)) {
+  if (recipient.status !== 'confirmed') {
     return false
   }
   if (job.enrollment_id) {
-    const [enrollment] = await rows<{ state: string; paused: boolean }>(
-      `SELECT e.state,w.paused FROM marketing.enrollment e JOIN marketing.workflow w ON w.id=e.workflow_id
+    const [enrollment] = await rows<{ state: string; paused: boolean; purpose_id: string | null }>(
+      `SELECT e.state,w.paused,v.purpose_id FROM marketing.enrollment e JOIN marketing.workflow w ON w.id=e.workflow_id
+       JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
        WHERE e.id=$1 FOR SHARE OF w`,
       [job.enrollment_id],
       tx
     )
-    if (enrollment?.paused && enrollment.state === 'active') {
-      return 'paused'
+    if (
+      enrollment?.state !== 'active' ||
+      !(await hasPurposePermission(tx, job.store_id, recipient.id, enrollment.purpose_id, job.id))
+    ) {
+      return false
     }
-    return enrollment?.state === 'active'
+    return enrollment.paused ? 'paused' : true
   }
-  const member = await rows(
-    `SELECT m.contact_id FROM marketing.broadcast b JOIN marketing.membership m ON m.segment_id=b.segment_id
+  const [member] = await rows<{ purpose_id: string | null }>(
+    `SELECT b.purpose_id FROM marketing.broadcast b JOIN marketing.membership m ON m.segment_id=b.segment_id
      WHERE b.id=$1 AND m.contact_id=$2`,
     [job.broadcast_id, recipient.id],
     tx
   )
-  return !!member.length
+  return !!member && (await hasPurposePermission(tx, job.store_id, recipient.id, member.purpose_id, job.id))
 }
 async function lockRecipient(tx: PoolClient, job: Job) {
   const [recipient] = await rows<Recipient>(

@@ -72,7 +72,10 @@
       "answerInvalid": "Voer een geldig antwoord in.",
       "changed": "De vragen zijn gewijzigd. Bekijk het bijgewerkte formulier om verder te gaan.",
       "review": "Bijgewerkt formulier bekijken",
-      "selectAnswer": "Kies een antwoord"
+      "selectAnswer": "Kies een antwoord",
+      "purpose": "Toestemmingsdoel",
+      "choosePurpose": "Kies een toestemmingsdoel",
+      "managePurposes": "Maak een toestemmingsdoel aan in Marketing"
     },
     "testOrder": "Testbestelling",
     "testOrderHelp": "Deze bestelling is geplaatst terwijl de winkel in testmodus stond.",

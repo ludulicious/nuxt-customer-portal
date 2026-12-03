@@ -12,11 +12,16 @@ const { data: sender } = await useAsyncData('marketing:sender', api.settings)
 const state = reactive<BroadcastInput>({
   name: '',
   segmentId: '',
+  purposeId: '',
   emailId: ''
 })
 const emailOptions = computed(() => (emails.value ?? []).map((email) => ({ value: email.id, label: email.name })))
 const schema = useProductFormSchema(broadcastSchema, (issue) =>
-  issue.path.at(-1) === 'emailId' ? t('marketing.chooseEmailRequired') : undefined
+  issue.path.at(-1) === 'emailId'
+    ? t('marketing.chooseEmailRequired')
+    : issue.path.at(-1) === 'purposeId'
+      ? t('marketing.choosePurposeRequired')
+      : undefined
 )
 const editing = ref(false)
 const previewOpen = ref(false)
@@ -62,6 +67,7 @@ async function queue() {
     Object.assign(state, {
       name: '',
       segmentId: '',
+      purposeId: '',
       emailId: ''
     })
     await refresh()
@@ -131,6 +137,20 @@ async function queue() {
             />
           </UFormField>
         </div>
+        <UFormField
+          name="purposeId"
+          :label="t('marketing.purpose')"
+          :description="t('marketing.broadcastPurposeHelp')"
+          required
+        >
+          <USelectMenu
+            v-model="state.purposeId"
+            :items="(options?.purposes ?? []).map((item) => ({ value: item.id, label: item.name }))"
+            value-key="value"
+            :placeholder="t('marketing.choosePurpose')"
+            class="w-full"
+          />
+        </UFormField>
         <UFormField name="emailId" :label="t('marketing.emailDefinition')" required>
           <USelectMenu
             v-model="state.emailId"
@@ -153,7 +173,8 @@ async function queue() {
     <UCard v-for="message in data?.items" :key="message.id">
       <h2 class="font-semibold">{{ message.name }}</h2>
       <p class="text-sm text-muted">
-        {{ message.segment }} · {{ t('marketing.recipientCount', message.recipients) }} ·
+        {{ message.segment }} · <template v-if="message.purpose">{{ message.purpose }} · </template>
+        {{ t('marketing.recipientCount', message.recipients) }} ·
         {{ new Date(message.createdAt).toLocaleDateString(locale) }}
       </p>
     </UCard>
@@ -161,6 +182,9 @@ async function queue() {
       <template #body>
         <div v-if="preview" class="space-y-4">
           <p class="font-semibold">{{ t('marketing.recipientCount', preview.result.count) }}</p>
+          <p class="text-sm text-muted">
+            {{ options?.purposes.find((purpose) => purpose.id === preview?.message.purposeId)?.name }}
+          </p>
           <p class="text-sm text-muted">{{ t('marketing.previewSample') }}</p>
           <MarketingAlert v-if="failure" color="error" :title="failure" />
           <UTabs

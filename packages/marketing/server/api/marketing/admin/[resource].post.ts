@@ -1,3 +1,4 @@
+import { savePurpose } from '../../../utils/purposes'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { marketingAdmin, liveMarketingEnabled } from '../../../utils/access'
 import {
@@ -13,6 +14,7 @@ import {
   broadcastSchema,
   marketingEmailPreviewSchema,
   marketingEmailSchema,
+  purposeSchema,
   namedSchema,
   sendBroadcastSchema,
   workflowSchema
@@ -22,6 +24,8 @@ export default defineEventHandler(async (event) => {
   const { organizationId } = await marketingAdmin(event)
   const body = await readBody(event)
   switch (getRouterParam(event, 'resource')) {
+    case 'purposes':
+      return savePurpose(organizationId, parseInput(purposeSchema, body))
     case 'emails':
       return saveMarketingEmail(organizationId, parseInput(marketingEmailSchema, body))
     case 'email-preview':

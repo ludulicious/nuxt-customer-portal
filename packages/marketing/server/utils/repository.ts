@@ -12,17 +12,20 @@ import type {
   MarketingEmail,
   MarketingEmailOption,
   MarketingPage,
+  Purpose,
   Segment,
   Workflow
 } from '../../shared/types'
 import type {
   BroadcastInput,
   MarketingEmailInput,
+  PurposeListQuery,
   SendBroadcastInput,
   WorkflowInput,
   WorkflowTrigger
 } from '../../shared/validation'
 import { renderMarketingEmail } from './email-content'
+import { hasPurposePermission, requirePurpose } from './purposes'
 
 type Query = { search: string; page: number }
 type Choice = { id: string; name: string }
@@ -49,7 +52,9 @@ export async function paginated<T extends QueryResultRow>(
 export const listContacts = (storeId: string, query: Query) =>
   paginated<Contact>(
     `c.id,c.email,c.name,c.locale,c.status,
-   EXISTS(SELECT 1 FROM products.orders o WHERE o.store_id=c.store_id AND o.email=c.email AND o.status IN ('paid','accepted')
+   EXISTS(SELECT 1 FROM marketing.client_contact WHERE store_id=c.store_id AND contact_id=c.id) AS client,
+   ARRAY(SELECT purpose_id FROM marketing.permission WHERE contact_id=c.id AND granted_at IS NOT NULL AND (withdrawn_at IS NULL OR granted_at>withdrawn_at)) AS purposes,
+   EXISTS(SELECT 1 FROM products.orders o WHERE o.store_id=c.store_id AND lower(o.email)=c.email AND o.status IN ('paid','accepted')
           AND o.total>0 AND o.snapshot->>'storeMode'='live' AND o.snapshot->>'planningChangeAppointmentId' IS NULL) AS customer,
    ARRAY(SELECT segment_id FROM marketing.membership WHERE contact_id=c.id) AS segments,
    ARRAY(SELECT workflow_id FROM marketing.enrollment WHERE contact_id=c.id) AS workflows`,
@@ -61,7 +66,7 @@ export const listContacts = (storeId: string, query: Query) =>
   )
 export const listSegments = (storeId: string, query: Query) =>
   paginated<Segment>(
-    "s.id,s.name,(SELECT count(*)::int FROM marketing.membership m JOIN marketing.contact c ON c.id=m.contact_id WHERE m.segment_id=s.id AND c.status='confirmed') AS recipients",
+    's.id,s.name,(SELECT count(*)::int FROM marketing.membership m WHERE m.segment_id=s.id) AS members',
     'marketing.segment s',
     's.store_id=$1 AND s.name ILIKE $2',
     'lower(s.name),s.id',
@@ -70,7 +75,7 @@ export const listSegments = (storeId: string, query: Query) =>
   )
 export const listWorkflows = (storeId: string, query: Query) =>
   paginated<Workflow>(
-    `w.id,w.name,w.revision,w.paused,
+    `w.id,w.name,w.revision,w.paused,v.purpose_id AS "purposeId",
       (SELECT jsonb_agg(step - 'copy' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
         ORDER BY t.form_id,t.question_id) FROM marketing.workflow_checkout_trigger t WHERE t.workflow_id=w.id), '[]') AS triggers,
@@ -81,6 +86,16 @@ export const listWorkflows = (storeId: string, query: Query) =>
     storeId,
     query
   )
+export const listPurposes = (storeId: string, query: PurposeListQuery) =>
+  paginated<Purpose>(
+    'id,name,label',
+    'marketing.purpose',
+    'store_id=$1 AND name ILIKE $2',
+    `${query.sortBy === 'name' ? 'lower(name)' : 'created_at'} ${query.sortDir === 'asc' ? 'ASC' : 'DESC'},id`,
+    storeId,
+    query
+  )
+
 export const listMarketingEmails = (storeId: string, query: Query) =>
   paginated<MarketingEmail>(
     'id,name,revision,copy',
@@ -97,8 +112,8 @@ export const listMarketingEmailOptions = (storeId: string) =>
   )
 export const listBroadcasts = (storeId: string, query: Query) =>
   paginated<Broadcast>(
-    'b.id,b.name,s.name AS segment,b.recipient_count AS recipients,b.created_at AS "createdAt"',
-    'marketing.broadcast b JOIN marketing.segment s ON s.id=b.segment_id',
+    'b.id,b.name,s.name AS segment,p.name AS purpose,b.recipient_count AS recipients,b.created_at AS "createdAt"',
+    'marketing.broadcast b JOIN marketing.segment s ON s.id=b.segment_id LEFT JOIN marketing.purpose p ON p.id=b.purpose_id',
     'b.store_id=$1 AND b.name ILIKE $2',
     'b.created_at DESC,b.id',
     storeId,
@@ -114,17 +129,23 @@ export const listDeliveries = (storeId: string, query: Query) =>
     query
   )
 export async function marketingOptions(storeId: string) {
-  const [segments, workflows] = await Promise.all([
+  const [segments, workflows, purposes] = await Promise.all([
     rows<Choice>('SELECT id,name FROM marketing.segment WHERE store_id=$1 ORDER BY lower(name),id', [storeId]),
-    rows<Choice>('SELECT id,name FROM marketing.workflow WHERE store_id=$1 ORDER BY lower(name),id', [storeId])
+    rows<Choice & { purposeId: string | null }>(
+      `SELECT w.id,w.name,v.purpose_id AS "purposeId"
+       FROM marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
+       WHERE w.store_id=$1 ORDER BY lower(w.name),w.id`,
+      [storeId]
+    ),
+    rows<Choice>('SELECT id,name FROM marketing.purpose WHERE store_id=$1 ORDER BY lower(name),id', [storeId])
   ])
-  return { segments, workflows }
+  return { segments, workflows, purposes }
 }
 
 export const checkoutTriggerForms = (storeId: string) =>
   rows<CheckoutTriggerForm>(
     `SELECT f.id,f.name,f.archived,
-       (SELECT jsonb_agg(jsonb_build_object('id',q->>'id','label',q->'label') ORDER BY position)
+       (SELECT jsonb_agg(jsonb_build_object('id',q->>'id','label',q->'label','purposeId',q->>'purposeId') ORDER BY position)
         FROM jsonb_array_elements(f.definition->'questions') WITH ORDINALITY AS items(q,position)
         WHERE q->>'type'='marketing') AS questions
      FROM products.checkout_form f
@@ -134,8 +155,11 @@ export const checkoutTriggerForms = (storeId: string) =>
   )
 
 export const checkoutWorkflowMatches = (storeId: string, formId: string, tx: PoolClient) =>
-  rows<{ questionId: string; workflowId: string }>(
-    'SELECT question_id AS "questionId",workflow_id AS "workflowId" FROM marketing.workflow_checkout_trigger WHERE store_id=$1 AND form_id=$2 ORDER BY workflow_id',
+  rows<{ questionId: string; workflowId: string; purposeId: string | null }>(
+    `SELECT t.question_id AS "questionId",t.workflow_id AS "workflowId",v.purpose_id AS "purposeId"
+     FROM marketing.workflow_checkout_trigger t JOIN marketing.workflow w ON w.id=t.workflow_id
+     JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
+     WHERE t.store_id=$1 AND t.form_id=$2 ORDER BY t.workflow_id`,
     [storeId, formId],
     tx
   )
@@ -195,6 +219,7 @@ export async function saveSegment(storeId: string, name: string, id?: string) {
 export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: string) {
   try {
     return await transaction(async (tx) => {
+      await requirePurpose(storeId, input.purposeId, tx)
       const definitions = await rows<Pick<MarketingEmail, 'id' | 'copy'>>(
         'SELECT id,copy FROM marketing.email_definition WHERE store_id=$1 AND id=ANY($2::text[])',
         [storeId, input.steps.map((step) => step.action.emailId)],
@@ -222,14 +247,19 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
       if (!workflow) {
         throw notFound()
       }
-      if (input.triggers) {
-        await replaceCheckoutTriggers(tx, storeId, workflow.id, input.triggers)
-      }
-      await tx.query('INSERT INTO marketing.workflow_version(workflow_id,revision,steps) VALUES($1,$2,$3)', [
-        workflow.id,
-        workflow.revision,
-        JSON.stringify(steps)
-      ])
+      const triggers =
+        input.triggers ??
+        (await rows<WorkflowTrigger>(
+          `SELECT 'checkout-opt-in' AS type,form_id AS "formId",question_id AS "questionId"
+         FROM marketing.workflow_checkout_trigger WHERE store_id=$1 AND workflow_id=$2`,
+          [storeId, workflow.id],
+          tx
+        ))
+      await replaceCheckoutTriggers(tx, storeId, workflow.id, input.purposeId, triggers)
+      await tx.query(
+        'INSERT INTO marketing.workflow_version(workflow_id,revision,steps,store_id,purpose_id) VALUES($1,$2,$3,$4,$5)',
+        [workflow.id, workflow.revision, JSON.stringify(steps), storeId, input.purposeId]
+      )
       return workflow
     })
   } catch (error) {
@@ -241,6 +271,7 @@ async function replaceCheckoutTriggers(
   tx: PoolClient,
   storeId: string,
   workflowId: string,
+  purposeId: string,
   triggers: WorkflowTrigger[]
 ) {
   if (triggers.length) {
@@ -258,7 +289,9 @@ async function replaceCheckoutTriggers(
     for (const trigger of triggers) {
       const form = forms.find((item) => item.id === trigger.formId)
       if (
-        !form?.questions.some((item) => item.id === trigger.questionId && item.type === 'marketing') ||
+        !form?.questions.some(
+          (item) => item.id === trigger.questionId && item.type === 'marketing' && item.purposeId === purposeId
+        ) ||
         (form.archived &&
           !linked.some((item) => item.formId === trigger.formId && item.questionId === trigger.questionId))
       ) {
@@ -293,7 +326,7 @@ export async function setWorkflowPaused(storeId: string, id: string, paused: boo
   return workflow
 }
 
-export async function lockConfirmedContact(tx: PoolClient, storeId: string, contactId: string) {
+async function lockContact(tx: PoolClient, storeId: string, contactId: string) {
   const [contact] = await rows<{ status: Contact['status'] }>(
     'SELECT status FROM marketing.contact WHERE store_id=$1 AND id=$2 FOR UPDATE',
     [storeId, contactId],
@@ -302,9 +335,7 @@ export async function lockConfirmedContact(tx: PoolClient, storeId: string, cont
   if (!contact) {
     throw notFound()
   }
-  if (contact.status !== 'confirmed') {
-    throw createError({ statusCode: 409, message: 'The contact must confirm marketing permission first' })
-  }
+  return contact
 }
 export async function addMembership(tx: PoolClient, storeId: string, contactId: string, segmentId: string) {
   const result = await tx.query(
@@ -323,7 +354,7 @@ export async function setMembership(storeId: string, segmentId: string, contactI
       throw notFound()
     }
     if (add) {
-      await lockConfirmedContact(tx, storeId, contactId)
+      await lockContact(tx, storeId, contactId)
       await addMembership(tx, storeId, contactId, segmentId)
     } else {
       await tx.query('DELETE FROM marketing.membership WHERE store_id=$1 AND segment_id=$2 AND contact_id=$3', [
@@ -337,9 +368,9 @@ export async function setMembership(storeId: string, segmentId: string, contactI
 }
 export async function queueWorkflowStep(tx: PoolClient, enrollmentId: string, step: number) {
   const result = await tx.query(
-    `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,enrollment_id,step,copy,due_at)
+    `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,enrollment_id,step,copy,due_at,created_at)
      SELECT $2,e.store_id,e.contact_id,$3,'workflow',e.id,$4,v.steps->$4::integer->'copy',
-            now() + make_interval(mins => (v.steps->$4::integer->>'waitMinutes')::integer)
+            now() + make_interval(mins => (v.steps->$4::integer->>'waitMinutes')::integer),statement_timestamp()
      FROM marketing.enrollment e JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
      WHERE e.id=$1 AND e.state='active' AND v.steps->$4::integer IS NOT NULL
      ON CONFLICT (dedupe_key) DO NOTHING`,
@@ -356,12 +387,38 @@ export async function queueWorkflowStep(tx: PoolClient, enrollmentId: string, st
     )
   }
 }
-export async function enroll(tx: PoolClient, storeId: string, contactId: string, workflowId: string) {
+export async function enroll(
+  tx: PoolClient,
+  storeId: string,
+  contactId: string,
+  workflowId: string,
+  sourcePurposeId?: string
+) {
+  const [workflow] = await rows<{ revision: number; purpose_id: string | null }>(
+    `SELECT v.revision,v.purpose_id FROM marketing.workflow w
+     JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
+     WHERE w.store_id=$1 AND w.id=$2 FOR SHARE OF w`,
+    [storeId, workflowId],
+    tx
+  )
+  if (!workflow && !sourcePurposeId) {
+    throw notFound()
+  }
+  if (
+    !workflow?.purpose_id ||
+    (sourcePurposeId && workflow.purpose_id !== sourcePurposeId) ||
+    !(await hasPurposePermission(tx, storeId, contactId, workflow.purpose_id))
+  ) {
+    if (sourcePurposeId) {
+      return false
+    }
+    throw createError({ statusCode: 409, message: 'The contact must confirm this consent purpose' })
+  }
   const [enrollment] = await rows<{ id: string }>(
     `INSERT INTO marketing.enrollment(id,store_id,contact_id,workflow_id,revision)
-     SELECT $4,store_id,$3,id,revision FROM marketing.workflow WHERE store_id=$1 AND id=$2
+     VALUES($4,$1,$3,$2,$5)
      ON CONFLICT(workflow_id,contact_id) DO NOTHING RETURNING id`,
-    [storeId, workflowId, contactId, randomUUID()],
+    [storeId, workflowId, contactId, randomUUID(), workflow.revision],
     tx
   )
   if (enrollment) {
@@ -371,23 +428,23 @@ export async function enroll(tx: PoolClient, storeId: string, contactId: string,
 }
 export async function enrollManually(storeId: string, workflowId: string, contactId: string) {
   return transaction(async (tx) => {
-    await lockConfirmedContact(tx, storeId, contactId)
-    if (
-      !(await rows('SELECT id FROM marketing.workflow WHERE store_id=$1 AND id=$2', [storeId, workflowId], tx)).length
-    ) {
-      throw notFound()
+    const contact = await lockContact(tx, storeId, contactId)
+    if (contact.status !== 'confirmed') {
+      throw createError({ statusCode: 409, message: 'The contact must confirm this consent purpose' })
     }
     return { enrolled: await enroll(tx, storeId, contactId, workflowId) }
   })
 }
 
-export async function marketingRecipients(storeId: string, segmentId: string, tx?: PoolClient) {
+export async function marketingRecipients(storeId: string, segmentId: string, purposeId: string, tx?: PoolClient) {
   const [segment] = await rows<{ id: string; recipients: string[] }>(
     `SELECT s.id,ARRAY(
        SELECT c.id FROM marketing.membership m JOIN marketing.contact c ON c.id=m.contact_id
-       WHERE m.segment_id=s.id AND c.status='confirmed' ORDER BY c.id
+       JOIN marketing.permission p ON p.store_id=c.store_id AND p.contact_id=c.id
+       WHERE m.segment_id=s.id AND c.status='confirmed' AND p.purpose_id=$3
+         AND p.granted_at IS NOT NULL AND (p.withdrawn_at IS NULL OR p.granted_at>p.withdrawn_at) ORDER BY c.id
      ) AS recipients FROM marketing.segment s WHERE s.store_id=$1 AND s.id=$2`,
-    [storeId, segmentId],
+    [storeId, segmentId, purposeId],
     tx
   )
   if (!segment) {
@@ -411,7 +468,8 @@ async function getBroadcastEmail(storeId: string, emailId: string, tx?: PoolClie
 export async function previewBroadcast(storeId: string, input: BroadcastInput): Promise<BroadcastPreview> {
   const [email, recipients] = await Promise.all([
     getBroadcastEmail(storeId, input.emailId),
-    marketingRecipients(storeId, input.segmentId)
+    marketingRecipients(storeId, input.segmentId, input.purposeId),
+    requirePurpose(storeId, input.purposeId)
   ])
   const messages: BroadcastPreview['messages'] = {}
   for (const language of ['en', 'nl'] as const) {
@@ -437,13 +495,14 @@ export async function queueBroadcast(storeId: string, input: SendBroadcastInput)
     if (email.revision !== input.expectedEmailRevision) {
       throw createError({ statusCode: 409, message: 'The email changed. Preview the send again.' })
     }
-    const recipients = await marketingRecipients(storeId, input.segmentId, tx)
+    await requirePurpose(storeId, input.purposeId, tx)
+    const recipients = await marketingRecipients(storeId, input.segmentId, input.purposeId, tx)
     if (recipients.length !== input.expectedCount) {
       throw createError({ statusCode: 409, message: 'The audience changed. Preview the send again.' })
     }
     await tx.query(
-      'INSERT INTO marketing.broadcast(id,store_id,segment_id,name,copy,recipient_count) VALUES($1,$2,$3,$4,$5,$6)',
-      [input.requestId, storeId, input.segmentId, input.name, email.copy, recipients.length]
+      'INSERT INTO marketing.broadcast(id,store_id,segment_id,name,copy,recipient_count,purpose_id) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [input.requestId, storeId, input.segmentId, input.name, email.copy, recipients.length, input.purposeId]
     )
     await tx.query(
       `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,broadcast_id,copy)

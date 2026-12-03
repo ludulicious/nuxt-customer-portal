@@ -1,24 +1,37 @@
 import { rateLimit } from '@nuxt-customer-portal/products/server/utils/access'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
-import { confirmContact, unsubscribeContact } from '../../../utils/consent'
-import { permissionSchema } from '../../../../shared/validation'
+import { confirmContact, readPreferences, unsubscribeContact, unsubscribePurpose } from '../../../utils/consent'
+import { permissionSchema, topicWithdrawalSchema } from '../../../../shared/validation'
 import { liveMarketingEnabled } from '../../../utils/access'
 
 export default defineEventHandler(async (event) => {
   const action = getRouterParam(event, 'action')
-  if (action !== 'unsubscribe' && action !== 'confirm') {
-    throw createError({ statusCode: 404 })
-  }
+  setResponseHeader(event, 'Cache-Control', 'no-store')
   await rateLimit(`marketing-permission:${getRequestIP(event) || 'unknown'}`, 60)
-  const query = getQuery(event)
   const body = await readBody(event)
-  const oneClick = action === 'unsubscribe' && body?.['List-Unsubscribe'] === 'One-Click'
-  const { token } = parseInput(permissionSchema, oneClick ? query : body)
-  if (action === 'unsubscribe') {
-    return unsubscribeContact(token)
+  switch (action) {
+    case 'unsubscribe': {
+      const oneClick = body?.['List-Unsubscribe'] === 'One-Click'
+      const { token } = parseInput(permissionSchema, oneClick ? getQuery(event) : body)
+      return unsubscribeContact(token)
+    }
+    case 'unsubscribe-topic': {
+      const { token, purposeId } = parseInput(topicWithdrawalSchema, body)
+      return unsubscribePurpose(token, purposeId)
+    }
+    case 'preferences':
+    case 'confirm-details': {
+      const { token } = parseInput(permissionSchema, body)
+      return { preferences: await readPreferences(token, action === 'confirm-details') }
+    }
+    case 'confirm': {
+      const { token } = parseInput(permissionSchema, body)
+      if (!(await liveMarketingEnabled())) {
+        throw createError({ statusCode: 503, message: 'Marketing confirmation is currently unavailable' })
+      }
+      return confirmContact(token)
+    }
+    default:
+      throw createError({ statusCode: 404 })
   }
-  if (!(await liveMarketingEnabled())) {
-    throw createError({ statusCode: 503, message: 'Marketing confirmation is currently unavailable' })
-  }
-  return confirmContact(token)
 })

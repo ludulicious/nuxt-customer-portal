@@ -73,14 +73,33 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(
       await readFile(new URL('../migrations/0002_workflow_checkout_triggers.sql', import.meta.url), 'utf8')
     )
+    const legacyJob = randomUUID()
+    await db.query("UPDATE marketing.contact SET status='confirmed' WHERE id=$1", [legacyContact])
+    await db.query(
+      "INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind) VALUES($1,'other',$2,$1,'confirmation')",
+      [legacyJob, legacyContact]
+    )
+    await db.query(await readFile(new URL('../migrations/0003_consent_purposes.sql', import.meta.url), 'utf8'))
+    assert.equal(
+      (await db.query('SELECT status FROM marketing.delivery WHERE id=$1', [legacyJob])).rows[0].status,
+      'skipped'
+    )
+    assert.equal(
+      (await db.query('SELECT status FROM marketing.contact WHERE id=$1', [legacyContact])).rows[0].status,
+      'none'
+    )
+
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
     const forms = await import('@nuxt-customer-portal/products/server/utils/checkout-forms')
     const { transaction } = await import('@nuxt-customer-portal/products/server/utils/database')
+    const { checkoutPurposeLabels, savePurpose } = await import('../server/utils/purposes')
+    const { syncClientContacts } = await import('../server/utils/client-contacts')
     forms.registerCheckoutMarketing({
       options: repository.marketingOptions,
       ready: async () => true,
+      purposeLabels: checkoutPurposeLabels,
       workflowMatches: repository.checkoutWorkflowMatches
     })
     const { handleMarketingWebhook, processDelivery } = await import('../server/utils/delivery')
@@ -110,6 +129,49 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       JSON.parse(legacySteps)
     )
 
+    assert.equal(
+      (
+        await forms.resolveCheckoutForm(
+          'other',
+          { checkoutFormId: legacyForm } as import('@nuxt-customer-portal/products/shared/types').Product,
+          'en'
+        )
+      )?.publicForm.questions.length,
+      0
+    )
+    const guide = await savePurpose('store', {
+      name: 'Guide tips',
+      label: { en: 'Guide tips', nl: 'Tips bij de gids' }
+    })
+    const workshop = await savePurpose('store', {
+      name: 'Workshops',
+      label: { en: 'Workshop updates', nl: 'Workshopnieuws' }
+    })
+    const offers = await savePurpose('store', {
+      name: 'Offers',
+      label: { en: 'Product offers', nl: 'Productaanbiedingen' }
+    })
+    const foreign = await savePurpose('other', { name: 'Other offers', label: { en: 'Other offers', nl: '' } })
+    await assert.rejects(savePurpose('other', guide, guide.id), { statusCode: 404 })
+    await db.query(
+      `INSERT INTO public."user"(id,name,email,created_at,updated_at) VALUES('actor','Staff','staff@example.test',now(),now())`
+    )
+    await db.query("INSERT INTO products.store(organization_id,actor_id) VALUES('store','actor')")
+    await db.query(`INSERT INTO public.organization(id,name,slug,created_at,organization_type) VALUES
+      ('client','Personal Client','personal',now(),'CLIENT'),('company','Company','company',now(),'CLIENT')`)
+    await db.query(`INSERT INTO clients.client_profile(organization_id,official_name,client_type,first_name,last_name,invoice_email) VALUES
+       ('client','Personal Client','person','Personal','Client',' CLIENT@example.test '),
+       ('company','Company','organization',NULL,NULL,'company@example.test')`)
+    await syncClientContacts('other')
+    assert.equal((await repository.listContacts('other', { page: 1, search: 'personal' })).total, 0)
+    await syncClientContacts('store')
+    await syncClientContacts('store')
+    const [client] = (await repository.listContacts('store', { page: 1, search: 'personal' })).items
+    assert.equal(client?.email, 'client@example.test')
+    assert.equal(client?.client, true)
+    assert.equal(client?.status, 'none')
+    assert.deepEqual(client?.purposes, [])
+    assert.equal((await repository.listContacts('store', { page: 1, search: 'company' })).total, 0)
     const segment = await repository.saveSegment('store', 'Guide readers')
     const other = await repository.saveSegment('other', 'Other customers')
     const copy = {
@@ -122,7 +184,11 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       statusCode: 404
     })
     await assert.rejects(
-      repository.saveWorkflow('other', { name: 'Cross-store', steps: [{ waitMinutes: 0, action }] }),
+      repository.saveWorkflow('other', {
+        name: 'Cross-store',
+        purposeId: foreign.id,
+        steps: [{ waitMinutes: 0, action }]
+      }),
       { statusCode: 404 }
     )
     assert.deepEqual(await repository.listMarketingEmailOptions('store'), [{ id: email.id, name: email.name }])
@@ -131,22 +197,29 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       id: randomUUID(),
       required: false as const,
       segmentId: segment.id,
+      purposeId: guide.id,
       label: { en: 'Email me guide tips', nl: 'Stuur mij tips over de gids' }
     }
     const events = {
       ...signup,
       id: randomUUID(),
       segmentId: null,
+      purposeId: workshop.id,
       label: { en: 'Email me workshop updates', nl: 'Stuur mij updates over workshops' }
     }
     const form = await forms.saveCheckoutForm('store', { name: 'Guide opt-ins', questions: [signup, events] })
-    const alternate = await forms.saveCheckoutForm('store', { name: 'Workshop opt-in', questions: [events] })
+    await assert.rejects(
+      forms.saveCheckoutForm('store', { name: 'Foreign purpose', questions: [{ ...signup, purposeId: foreign.id }] }),
+      { statusCode: 409 }
+    )
+    const alternate = await forms.saveCheckoutForm('store', { name: 'Other guide opt-in', questions: [signup] })
     const first = { type: 'checkout-opt-in' as const, formId: form.id, questionId: signup.id }
     const second = { ...first, questionId: events.id }
-    const alternateTrigger = { ...second, formId: alternate.id }
+    const alternateTrigger = { ...first, formId: alternate.id }
     const workflow = await repository.saveWorkflow('store', {
       name: 'Guide follow-up',
-      triggers: [first, second, alternateTrigger],
+      purposeId: guide.id,
+      triggers: [first, alternateTrigger],
       steps: [
         { waitMinutes: 0, action },
         { waitMinutes: 1440, action }
@@ -154,13 +227,29 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     })
     const followUp = await repository.saveWorkflow('store', {
       name: 'Second guide follow-up',
+      purposeId: guide.id,
       triggers: [first],
       steps: [{ waitMinutes: 1440, action }]
     })
+    const offersWorkflow = await repository.saveWorkflow('store', {
+      name: 'Offers',
+      purposeId: offers.id,
+      steps: [{ waitMinutes: 0, action }]
+    })
+    await assert.rejects(
+      repository.saveWorkflow('store', {
+        name: 'Wrong topic trigger',
+        purposeId: guide.id,
+        steps: [{ waitMinutes: 0, action }],
+        triggers: [second]
+      }),
+      { statusCode: 409 }
+    )
     assert.equal((await repository.checkoutTriggerForms('store')).length, 2)
     await assert.rejects(
       repository.saveWorkflow('other', {
         name: 'Foreign trigger',
+        purposeId: foreign.id,
         steps: [{ waitMinutes: 0, action: { type: 'email', emailId: migratedEmail!.id } }],
         triggers: [first]
       }),
@@ -173,6 +262,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await assert.rejects(
       repository.saveWorkflow('store', {
         name: 'Archived trigger',
+        purposeId: guide.id,
         steps: [{ waitMinutes: 0, action }],
         triggers: [alternateTrigger]
       }),
@@ -191,11 +281,27 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       []
     )
     assert.ok(Array.isArray(capture?.consent) && capture.consent.length === 2)
+    assert.deepEqual(
+      capture.consent.map((evidence) => [evidence.purposeId, evidence.purposeLabel]),
+      [
+        [guide.id, guide.label.nl],
+        [workshop.id, workshop.label.nl]
+      ]
+    )
+    const priorForm = await forms.resolveCheckoutForm('store', product, 'nl')
+    await savePurpose('store', { ...guide, label: { ...guide.label, nl: 'Gidstips' } }, guide.id)
+    const changedForm = await forms.resolveCheckoutForm('store', product, 'nl')
+    assert.throws(
+      () => forms.captureCheckoutForm(changedForm, { revision: priorForm!.publicForm.revision, answers: {} }),
+      { statusCode: 409 }
+    )
+    await savePurpose('store', guide, guide.id)
     // Changes made after checkout must not redirect a buyer's pending signup.
     await repository.saveWorkflow(
       'store',
       {
         name: 'Second guide follow-up',
+        purposeId: guide.id,
         triggers: [],
         steps: [{ waitMinutes: 1440, action }]
       },
@@ -207,7 +313,8 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       email = 'buyer@example.test',
       total = 0,
       optIn = true,
-      change = false
+      change = false,
+      checkoutForm = capture
     ) => {
       const id = randomUUID()
       const snapshot = {
@@ -227,7 +334,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
                 }
               }
             : optIn
-              ? capture
+              ? checkoutForm
               : undefined
       }
       await db.query(
@@ -257,14 +364,22 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       2
     )
 
-    let buyer = (await repository.listContacts('store', { page: 1, search: '' })).items[0]!
+    let buyer = (await repository.listContacts('store', { page: 1, search: 'buyer@example.test' })).items[0]!
     assert.equal(buyer.status, 'pending')
     assert.equal(buyer.customer, false)
     await assert.rejects(repository.enrollManually('store', workflow.id, buyer.id), { statusCode: 409 })
     const [tokens] = (
       await db.query('SELECT confirmation_token,unsubscribe_token FROM marketing.contact WHERE id=$1', [buyer.id])
     ).rows
+    await repository.setMembership('store', segment.id, client!.id, true)
+    assert.deepEqual(await repository.marketingRecipients('store', segment.id, guide.id), [])
+    assert.deepEqual((await consent.readPreferences(tokens.confirmation_token, true))?.topics, [
+      { id: guide.id, label: guide.label.nl },
+      { id: workshop.id, label: workshop.label.nl }
+    ])
     assert.equal((await consent.confirmContact(tokens.confirmation_token)).success, true)
+    await assert.rejects(repository.enrollManually('store', offersWorkflow.id, buyer.id), { statusCode: 409 })
+    assert.deepEqual(await repository.marketingRecipients('store', segment.id, offers.id), [])
     assert.equal((await consent.confirmContact(tokens.confirmation_token)).success, false)
     await assert.rejects(repository.setMembership('other', other.id, buyer.id, true), { statusCode: 404 })
     assert.deepEqual(
@@ -273,7 +388,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     )
     await order('accepted', 'live', buyer.email, 3900)
     await consent.collectCompletedOrderConsents('store')
-    buyer = (await repository.listContacts('store', { page: 1, search: '' })).items[0]!
+    buyer = (await repository.listContacts('store', { page: 1, search: 'buyer@example.test' })).items[0]!
     assert.equal(buyer.customer, true)
     assert.deepEqual(new Set(buyer.workflows), new Set([workflow.id, followUp.id]))
     assert.deepEqual(buyer.segments, [segment.id])
@@ -291,6 +406,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       'store',
       {
         name: 'Guide follow-up',
+        purposeId: guide.id,
         steps: [{ waitMinutes: 0, action }]
       },
       workflow.id
@@ -298,6 +414,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     const send = async (_apiKey: string, _id: string, payload: { subject: string; text: string; html?: string }) => {
       assert.equal(payload.subject, 'Guide follow-up')
       assert.match(payload.text, /Afmelden.*\/marketing\/unsubscribe/)
+      assert.match(payload.text, /E-mailvoorkeuren beheren.*\/marketing\/preferences/)
       assert.match(payload.html ?? '', /<strong>Hello Buyer<\/strong>/)
       assert.match(payload.html ?? '', /href="[^"]+\/marketing\/unsubscribe/)
       return { id: 'resend-message', status: 200 }
@@ -326,7 +443,11 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     ])
     assert.deepEqual(results.toSorted(), [false, true])
     assert.equal(
-      (await db.query("SELECT count(*)::int AS count FROM marketing.delivery WHERE kind='workflow'")).rows[0].count,
+      (
+        await db.query(
+          "SELECT count(*)::int AS count FROM marketing.delivery WHERE kind='workflow' AND store_id='store'"
+        )
+      ).rows[0].count,
       3
     )
 
@@ -334,6 +455,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     const broadcast = {
       name: 'Guide update',
       segmentId: segment.id,
+      purposeId: guide.id,
       emailId: email.id,
       requestId,
       expectedCount: 1,
@@ -353,27 +475,51 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     assert.deepEqual(await repository.queueBroadcast('store', broadcast), { id: requestId, recipients: 1 })
     assert.deepEqual(await repository.queueBroadcast('store', broadcast), { id: requestId, recipients: 1 })
     const broadcastJob = (await db.query("SELECT id FROM marketing.delivery WHERE kind='broadcast'")).rows[0].id
-    assert.equal((await consent.unsubscribeContact(tokens.unsubscribe_token)).success, true)
+    assert.equal((await consent.unsubscribePurpose(tokens.unsubscribe_token, guide.id)).success, true)
+    assert.deepEqual(await repository.marketingRecipients('store', segment.id, guide.id), [])
+    assert.deepEqual(await repository.marketingRecipients('store', segment.id, workshop.id), [buyer.id])
+    assert.deepEqual((await consent.readPreferences(tokens.unsubscribe_token, false))?.topics, [
+      { id: workshop.id, label: workshop.label.nl }
+    ])
     assert.equal(
-      await processDelivery(broadcastJob, sender, '', 'en', async () =>
-        assert.fail('Unsubscribed contact must not receive email')
-      ),
-      false
+      (await repository.listContacts('store', { page: 1, search: buyer.email })).items[0]?.status,
+      'confirmed'
     )
-
-    // Reconfirming later must not revive queued broadcasts from before withdrawal.
-    const secondBroadcast = { ...broadcast, requestId: randomUUID() }
-    await db.query("UPDATE marketing.contact SET status='confirmed',withdrawn_at=NULL WHERE id=$1", [buyer.id])
+    // Old order evidence cannot restore a revoked purpose.
+    await order('paid', 'live', buyer.email)
+    await consent.collectCompletedOrderConsents('store')
+    assert.equal(
+      (await db.query('SELECT confirmation_token FROM marketing.contact WHERE id=$1', [buyer.id])).rows[0]
+        .confirmation_token,
+      null
+    )
+    // An affirmative answer for a new purpose must be confirmed even with another active topic.
+    const reOptIn = {
+      ...capture!,
+      consent: [{ ...capture.consent[0]!, at: new Date(Date.now() + 1000).toISOString() }]
+    }
+    await order('paid', 'live', buyer.email, 0, true, false, reOptIn)
+    await consent.collectCompletedOrderConsents('store')
+    const reToken = (await db.query('SELECT confirmation_token FROM marketing.contact WHERE id=$1', [buyer.id])).rows[0]
+      .confirmation_token
+    assert.deepEqual((await consent.readPreferences(reToken, true))?.topics, [{ id: guide.id, label: guide.label.nl }])
+    assert.equal((await consent.confirmContact(reToken)).success, true)
+    assert.deepEqual(await repository.marketingRecipients('store', segment.id, guide.id), [buyer.id])
+    let unexpectedSends = 0
+    const forbiddenSend = async () => {
+      unexpectedSends++
+      return { status: 500 }
+    }
+    assert.equal(await processDelivery(broadcastJob, sender, '', 'en', forbiddenSend), false)
+    const secondBroadcast = { ...broadcast, requestId: randomUUID(), purposeId: workshop.id }
     await repository.queueBroadcast('store', secondBroadcast)
-    await consent.unsubscribeContact(tokens.unsubscribe_token)
-    await db.query("UPDATE marketing.contact SET status='confirmed' WHERE id=$1", [buyer.id])
-    const oldBroadcast = (
+    const workshopJob = (
       await db.query('SELECT id FROM marketing.delivery WHERE broadcast_id=$1', [secondBroadcast.requestId])
     ).rows[0].id
-    assert.equal(
-      await processDelivery(oldBroadcast, sender, '', 'en', async () => assert.fail('Old broadcast was revoked')),
-      false
-    )
+    assert.equal((await consent.unsubscribeContact(tokens.unsubscribe_token)).success, true)
+    assert.equal(await processDelivery(workshopJob, sender, '', 'en', forbiddenSend), false)
+    assert.equal(unexpectedSends, 0)
+    assert.deepEqual((await consent.readPreferences(tokens.unsubscribe_token, false))?.topics, [])
 
     const key = Buffer.from('signed-test-secret')
     await db.query(
@@ -399,7 +545,10 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     })
     await handleMarketingWebhook('store', body, { id, timestamp, signature })
     await handleMarketingWebhook('store', body, { id, timestamp, signature })
-    assert.equal((await repository.listContacts('store', { page: 1, search: '' })).items[0]?.status, 'suppressed')
+    assert.equal(
+      (await repository.listContacts('store', { page: 1, search: 'buyer@example.test' })).items[0]?.status,
+      'suppressed'
+    )
     assert.equal((await db.query('SELECT count(*)::int AS count FROM marketing.webhook')).rows[0].count, 1)
   } finally {
     await pool?.end()

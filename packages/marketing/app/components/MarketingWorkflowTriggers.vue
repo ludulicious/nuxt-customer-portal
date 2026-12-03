@@ -2,13 +2,21 @@
 import type { CheckoutTriggerForm } from '../../shared/types'
 import type { WorkflowTrigger } from '../../shared/validation'
 
-const props = defineProps<{ forms: CheckoutTriggerForm[]; busy: boolean }>()
+const props = defineProps<{ forms: CheckoutTriggerForm[]; purposeId: string; busy: boolean }>()
 const triggers = defineModel<WorkflowTrigger[]>({ required: true })
 const { t, locale } = useI18n()
-const canAdd = computed(() => props.forms.some((form) => !form.archived))
+const canAdd = computed(() =>
+  props.forms.some(
+    (form) => !form.archived && form.questions.some((question) => question.purposeId === props.purposeId)
+  )
+)
 function formOptions(trigger: WorkflowTrigger) {
   return props.forms
-    .filter((form) => !form.archived || form.id === trigger.formId)
+    .filter(
+      (form) =>
+        form.id === trigger.formId ||
+        (!form.archived && form.questions.some((question) => question.purposeId === props.purposeId))
+    )
     .map((form) => ({
       value: form.id,
       label: form.archived ? t('marketing.archivedTriggerForm', { name: form.name }) : form.name,
@@ -18,10 +26,13 @@ function formOptions(trigger: WorkflowTrigger) {
 function questionOptions(trigger: WorkflowTrigger) {
   const form = props.forms.find((item) => item.id === trigger.formId)
   const language = locale.value === 'nl' ? 'nl' : 'en'
-  return (form?.questions ?? []).map((question) => ({
-    value: question.id,
-    label: question.label[language] || question.label[language === 'en' ? 'nl' : 'en']
-  }))
+  return (form?.questions ?? [])
+    .filter((question) => question.purposeId === props.purposeId || question.id === trigger.questionId)
+    .map((question) => ({
+      value: question.id,
+      label: question.label[language] || question.label[language === 'en' ? 'nl' : 'en'],
+      disabled: question.purposeId !== props.purposeId
+    }))
 }
 function selectForm(trigger: WorkflowTrigger, formId: string) {
   trigger.formId = formId

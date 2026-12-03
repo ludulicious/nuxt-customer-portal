@@ -41,7 +41,13 @@ const checkoutQuestions = z
       z.object({ ...questionBase, type: z.literal('slider'), scale: sliderScale }),
       z.object({ ...questionBase, type: z.literal('choice'), options: questionOptions }),
       z.object({ ...questionBase, type: z.literal('multiple'), options: questionOptions }),
-      z.object({ ...questionBase, type: z.literal('marketing'), required: z.literal(false), segmentId: id.nullable() })
+      z.object({
+        ...questionBase,
+        type: z.literal('marketing'),
+        required: z.literal(false),
+        segmentId: id.nullable(),
+        purposeId: id.nullish()
+      })
     ])
   )
   .max(maxCheckoutQuestions)
@@ -109,9 +115,11 @@ export type OfferCheckoutForm = z.infer<typeof offerCheckoutFormSchema>
 export type CheckoutFormSubmission = z.infer<typeof checkoutFormSubmissionSchema>
 export type CheckoutForm = CheckoutFormInput & { id: string; revision: number; archived: boolean }
 export type CheckoutFormOption = Pick<CheckoutForm, 'id' | 'name'>
+export type CheckoutPurposeLabel = { id: string; label: Record<Locale, string> }
 export interface CheckoutMarketingOptions {
   segments: CheckoutFormOption[]
-  workflows: CheckoutFormOption[]
+  purposes: CheckoutFormOption[]
+  workflows: (CheckoutFormOption & { purposeId: string | null })[]
 }
 export type PublicCheckoutQuestion = {
   id: string
@@ -119,7 +127,8 @@ export type PublicCheckoutQuestion = {
   labelHtml?: string
   required: boolean
 } & (
-  | { type: 'short' | 'long' | 'checkbox' | 'marketing' }
+  | { type: 'short' | 'long' | 'checkbox' }
+  | { type: 'marketing'; purposeLabel?: string }
   | { type: 'choice' | 'multiple'; options: { id: string; label: string }[] }
   | { type: 'slider'; scale: z.infer<typeof sliderScale> }
 )
@@ -137,6 +146,8 @@ interface ConsentEvidence {
   segmentId: string | null
 }
 export interface CheckoutConsent extends ConsentEvidence {
+  purposeId?: string | null
+  purposeLabel?: string
   questionId: string
   workflowIds: string[]
 }

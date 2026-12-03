@@ -214,7 +214,10 @@ useHead({ title: () => order.value?.booking_reference || t('products.adminOrder.
                 })
               }}
             </dt>
-            <dd class="whitespace-pre-wrap break-words">{{ consent.wording }}</dd>
+            <dd class="whitespace-pre-wrap break-words">
+              <p v-if="consent.purposeLabel" class="font-medium">{{ consent.purposeLabel }}</p>
+              {{ consent.wording }}
+            </dd>
           </div>
         </dl>
       </UCard>

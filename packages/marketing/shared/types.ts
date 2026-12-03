@@ -1,4 +1,4 @@
-import type { EmailCopy, WorkflowInput, WorkflowTrigger } from './validation'
+import type { EmailCopy, PurposeInput, WorkflowInput, WorkflowTrigger } from './validation'
 
 export type Locale = 'en' | 'nl'
 export interface Contact {
@@ -6,17 +6,23 @@ export interface Contact {
   email: string
   name: string
   locale: Locale
-  status: 'pending' | 'confirmed' | 'unsubscribed' | 'suppressed'
+  status: 'none' | 'pending' | 'confirmed' | 'unsubscribed' | 'suppressed'
+  client: boolean
   customer: boolean
+  purposes: string[]
   segments: string[]
   workflows: string[]
 }
 export interface Segment {
   id: string
   name: string
-  recipients: number
+  members: number
 }
-export interface Workflow extends WorkflowInput {
+export interface Purpose extends PurposeInput {
+  id: string
+}
+export interface Workflow extends Omit<WorkflowInput, 'purposeId'> {
+  purposeId: string | null
   id: string
   revision: number
   paused: boolean
@@ -27,6 +33,7 @@ export interface Broadcast {
   id: string
   name: string
   segment: string
+  purpose: string | null
   recipients: number
   createdAt: string
 }
@@ -76,6 +83,10 @@ export interface CheckoutTriggerForm {
   id: string
   name: string
   archived: boolean
-  questions: { id: string; label: Record<Locale, string> }[]
+  questions: { id: string; purposeId: string | null; label: Record<Locale, string> }[]
 }
 export type StoredWorkflowStep = { waitMinutes: number; copy: EmailSnapshot; action?: WorkflowStep['action'] }
+
+export interface EmailPreferences {
+  topics: { id: string; label: string }[]
+}
