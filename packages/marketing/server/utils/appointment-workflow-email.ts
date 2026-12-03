@@ -1,6 +1,6 @@
 import { renderEmailTemplate } from '@nuxt-customer-portal/core/shared/email-template'
 import type { PortalEmailDefinition } from '@nuxt-customer-portal/core/shared/types/feature'
-import { sendPortalEmail } from '@nuxt-customer-portal/core/server/utils/portal-email'
+import { renderPortalEmail, sendPortalEmail } from '@nuxt-customer-portal/core/server/utils/portal-email'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import {
   appointmentEmailExamples,
@@ -65,7 +65,15 @@ export interface AppointmentWorkflowMessage {
   values: AppointmentEmailValues
 }
 
-export async function sendAppointmentWorkflowEmail(id: string, message: AppointmentWorkflowMessage) {
+export function formatAppointmentWorkflowDate(at: Date, timezone: string, locale: Locale) {
+  return new Intl.DateTimeFormat(locale === 'nl' ? 'nl-NL' : 'en-GB', {
+    dateStyle: 'full',
+    timeStyle: 'long',
+    timeZone: timezone
+  }).format(at)
+}
+
+function appointmentWorkflowEmailInput(message: AppointmentWorkflowMessage) {
   // Render the subject with plain values and escape customer data inserted into Markdown.
   const subject = renderEmailTemplate(message.copy.subject, message.values, appointmentEmailPlaceholders).replace(
     /[\r\n]+/g,
@@ -74,17 +82,28 @@ export async function sendAppointmentWorkflowEmail(id: string, message: Appointm
   const body = renderDescription(
     renderEmailTemplate(message.copy.body, markdownValues(message.values), appointmentEmailPlaceholders)
   )
-  const result = await sendPortalEmail({
+  return {
     moduleId: 'marketing',
     definition: emailDefinition,
     locale: message.locale,
-    to: message.email,
     text: {
       subject: '{{subject_line}}',
       body: '{{appointment_message}}',
       footer: emailDefinition.defaults[message.locale].footer
     },
-    values: { subject_line: subject, appointment_message: body },
+    values: { subject_line: subject, appointment_message: body }
+  }
+}
+
+export async function renderAppointmentWorkflowMessage(message: AppointmentWorkflowMessage) {
+  const { subject, html } = await renderPortalEmail(appointmentWorkflowEmailInput(message))
+  return { locale: message.locale, subject, html }
+}
+
+export async function sendAppointmentWorkflowEmail(id: string, message: AppointmentWorkflowMessage) {
+  const result = await sendPortalEmail({
+    ...appointmentWorkflowEmailInput(message),
+    to: message.email,
     idempotencyKey: `appointment-workflow:${id}`
   })
   if (!result.id) {

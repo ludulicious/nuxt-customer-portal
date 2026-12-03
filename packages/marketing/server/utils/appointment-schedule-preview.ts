@@ -1,8 +1,16 @@
 import { createError } from 'h3'
+import { checkoutFormLanguages } from '@nuxt-customer-portal/products/server/utils/checkout-forms'
+import type { ProductData } from '@nuxt-customer-portal/products/shared/types'
+import { appointmentEmailExamples } from '../../shared/email-placeholders'
+import type { EmailSnapshot, Locale } from '../../shared/types'
+import { selectEmail } from './email-content'
+import { formatAppointmentWorkflowDate, renderAppointmentWorkflowMessage } from './appointment-workflow-email'
 import { rows } from '@nuxt-customer-portal/products/server/utils/database'
 import type {
   AppointmentSchedulePreview,
-  AppointmentSchedulePreviewInput
+  AppointmentSchedulePreviewInput,
+  ScheduleEmailPreview,
+  ScheduleEmailPreviewInput
 } from '../../shared/appointment-schedule-preview'
 
 function invalidPreview(field: 'appointment' | 'booking' | 'timezone', code: string) {
@@ -73,4 +81,62 @@ export async function previewAppointmentSchedule(
       skipped: !!(bookingAt && scheduled_at && scheduled_at < bookingAt)
     }))
   }
+}
+
+interface PreviewEmailSource {
+  copy: EmailSnapshot
+  content: ProductData['content'] | null
+}
+
+async function scheduleEmailSource(storeId: string, source: ScheduleEmailPreviewInput['source']) {
+  const [email] =
+    source.kind === 'published'
+      ? await rows<PreviewEmailSource>(
+          `SELECT (v.steps->$4::int)->'copy' AS copy,p.data->'content' AS content FROM marketing.workflow w
+           JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.store_id=w.store_id AND v.revision=$3
+           LEFT JOIN products.product p ON p.id=v.appointment_trigger->>'productId' AND p.store_id=w.store_id
+           WHERE w.store_id=$1 AND w.id=$2 AND w.kind='appointment'`,
+          [storeId, source.workflowId, source.revision, source.index]
+        )
+      : await rows<PreviewEmailSource>(
+          `SELECT e.copy,p.data->'content' AS content FROM marketing.email_definition e
+           LEFT JOIN products.product p ON p.store_id=e.store_id AND p.id=$3
+           WHERE e.store_id=$1 AND e.id=$2 AND e.kind='appointment' AND ($3::text IS NULL OR p.id IS NOT NULL)`,
+          [storeId, source.emailId, source.productId ?? null]
+        )
+  if (!email?.copy) {
+    throw createError({ statusCode: 404, message: 'Appointment email not found' })
+  }
+  return email
+}
+
+export async function previewScheduledEmail(
+  storeId: string,
+  input: ScheduleEmailPreviewInput
+): Promise<ScheduleEmailPreview> {
+  const [email, { defaultLocale }] = await Promise.all([
+    scheduleEmailSource(storeId, input.source),
+    checkoutFormLanguages(storeId)
+  ])
+  const at = new Date(input.appointmentAt)
+  const render = (requestedLocale: Locale) => {
+    const copy = selectEmail(email.copy, requestedLocale, defaultLocale)
+    const locale = copy === email.copy.nl ? 'nl' : 'en'
+    const title =
+      email.content?.[requestedLocale]?.title ||
+      email.content?.[defaultLocale]?.title ||
+      (requestedLocale === 'nl' ? 'Online consult' : appointmentEmailExamples.appointment_title)
+    return renderAppointmentWorkflowMessage({
+      email: appointmentEmailExamples.contact_email,
+      locale,
+      copy,
+      values: {
+        ...appointmentEmailExamples,
+        appointment_title: title,
+        appointment_date: formatAppointmentWorkflowDate(at, input.timezone, locale)
+      }
+    })
+  }
+  const [en, nl] = await Promise.all([render('en'), render('nl')])
+  return { en, nl }
 }

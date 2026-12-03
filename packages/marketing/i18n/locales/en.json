@@ -251,7 +251,14 @@
       "invalidTimezone": "Choose a valid time zone.",
       "nonexistentTime": "This time does not exist in this time zone. Choose another time.",
       "bookingMustPrecedeAppointment": "Choose a booking time before the appointment.",
-      "failed": "Could not calculate the schedule"
+      "failed": "Could not calculate the schedule",
+      "openEmail": "Preview email {name}",
+      "loadingEmail": "Loading email preview",
+      "failedEmail": "Could not load the email preview",
+      "retryEmail": "Try again",
+      "emailLanguage": "Email preview language",
+      "emailFallback": "This email uses the {language} fallback.",
+      "emailBody": "Customer email preview"
     }
   }
 }

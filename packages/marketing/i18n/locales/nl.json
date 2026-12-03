@@ -251,7 +251,14 @@
       "invalidTimezone": "Kies een geldige tijdzone.",
       "nonexistentTime": "Dit tijdstip bestaat niet in deze tijdzone. Kies een ander tijdstip.",
       "bookingMustPrecedeAppointment": "Kies een boekingsmoment vóór de afspraak.",
-      "failed": "Kon de planning niet berekenen"
+      "failed": "Kon de planning niet berekenen",
+      "openEmail": "Bekijk e-mailvoorbeeld {name}",
+      "loadingEmail": "E-mailvoorbeeld laden",
+      "failedEmail": "Kon het e-mailvoorbeeld niet laden",
+      "retryEmail": "Opnieuw proberen",
+      "emailLanguage": "Taal van het e-mailvoorbeeld",
+      "emailFallback": "Deze e-mail gebruikt {language} als terugvaltaal.",
+      "emailBody": "Voorbeeld van de klantmail"
     }
   }
 }
