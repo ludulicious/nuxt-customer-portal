@@ -90,9 +90,8 @@ const { draggedId, orderedIds, start, over, finish, cancel } = useDragOrder({
   container: sequence,
   selector: '[data-workflow-step]'
 })
-// Keep the native drag source in place until the drop commits the new order.
-const draggedPosition = computed(() => stepIds.value.indexOf(draggedId.value))
-const dropPosition = computed(() => orderedIds.value.indexOf(draggedId.value))
+const stepsById = computed(() => new Map(state.steps.map((step, index) => [step.key, { step, index }])))
+const displayedSteps = computed(() => orderedIds.value.map((id) => stepsById.value.get(id)!))
 const reorderHelpId = useId()
 const orderAnnouncement = ref('')
 const schema = useProductFormSchema(
@@ -164,8 +163,7 @@ function reorderSteps(ids: string[], movedId: string) {
   if (position === stepIds.value.indexOf(movedId)) {
     return
   }
-  const stepsById = new Map(state.steps.map((step) => [step.key, step]))
-  state.steps = ids.map((id) => stepsById.get(id)!)
+  state.steps = ids.map((id) => stepsById.value.get(id)!.step)
   workflowForm.value?.clear(/^steps\./)
   orderAnnouncement.value = t('marketing.actionMoved', { position: position + 1, count: ids.length })
 }
@@ -284,7 +282,7 @@ function removeWait(index: number) {
         <p :id="reorderHelpId" class="sr-only">{{ t('marketing.reorderHelp') }}</p>
         <p class="sr-only" role="status">{{ orderAnnouncement }}</p>
         <div ref="sequence" class="relative mx-auto mt-2 max-w-xl" @dragenter="over" @dragover="over" @drop="dropStep">
-          <TransitionGroup tag="ol" move-class="workflow-sort-move">
+          <TransitionGroup tag="ol" move-class="products-sort-move">
             <li key="trigger">
               <div v-if="appointment" class="space-y-3 rounded-lg bg-primary/5 p-4 ring-1 ring-inset ring-primary/25">
                 <div class="flex items-start gap-3">
@@ -332,18 +330,14 @@ function removeWait(index: number) {
               />
             </li>
             <li
-              v-for="(step, index) in state.steps"
+              v-for="({ step, index }, position) in displayedSteps"
               :key="step.key"
               :data-workflow-step="step.key"
-              class="relative"
-              :class="{ 'opacity-40': draggedId === step.key }"
+              :draggable="!sortingDisabled"
+              :class="{ 'products-sort-slot rounded-lg': draggedId === step.key }"
+              @dragstart.self="start($event, step.key)"
+              @dragend="cancel"
             >
-              <div
-                v-if="dropPosition === index && draggedPosition !== index"
-                aria-hidden="true"
-                class="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-primary"
-                :class="draggedPosition > index ? 'top-0' : 'bottom-0'"
-              />
               <div class="flex justify-center py-2" aria-hidden="true">
                 <UIcon name="i-lucide-arrow-down" class="size-5 text-muted" />
               </div>
@@ -376,15 +370,12 @@ function removeWait(index: number) {
                     <button
                       v-if="!appointment && state.steps.length > 1"
                       type="button"
-                      :draggable="!sortingDisabled"
                       :disabled="sortingDisabled"
                       class="grid size-9 shrink-0 cursor-grab place-items-center rounded text-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
-                      :aria-label="t('marketing.reorderAction', { number: index + 1 })"
+                      :aria-label="t('marketing.reorderAction', { number: position + 1 })"
                       :aria-describedby="reorderHelpId"
-                      :title="t('marketing.reorderAction', { number: index + 1 })"
+                      :title="t('marketing.reorderAction', { number: position + 1 })"
                       aria-keyshortcuts="ArrowUp ArrowDown"
-                      @dragstart.stop="start($event, step.key)"
-                      @dragend="cancel"
                       @keydown.esc.stop.prevent="cancel"
                       @keydown.up.prevent="moveStep(index, -1, $event)"
                       @keydown.down.prevent="moveStep(index, 1, $event)"
@@ -525,14 +516,3 @@ function removeWait(index: number) {
     :product-id="state.appointmentTrigger.productId"
   />
 </template>
-
-<style scoped>
-.workflow-sort-move {
-  transition: transform 160ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .workflow-sort-move {
-    transition: none;
-  }
-}
-</style>
