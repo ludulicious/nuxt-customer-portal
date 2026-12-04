@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { Contact, ContactAction } from '../../../../shared/types'
 import { contactListSchema } from '../../../../shared/validation'
 
 const { t } = useI18n()
@@ -8,10 +7,7 @@ const route = useRoute()
 const router = useRouter()
 const filterSchema = contactListSchema.pick({ segmentId: true, optIn: true }).catch({})
 const filters = computed(() => filterSchema.parse(route.query))
-const { search, data, pending, error, query, refresh, setPage } = useMarketingCollection(
-  'contacts',
-  () => filters.value
-)
+const { search, data, pending, error, query, setPage } = useMarketingCollection('contacts', () => filters.value)
 const { data: options, error: optionsError } = await useAsyncData('marketing:options', api.options)
 const filterValues = computed(() => ({
   segmentId: filters.value.segmentId ?? 'all',
@@ -38,10 +34,7 @@ const filterOptions = computed(() => [
     ]
   }
 ])
-const actionsOpen = ref(false)
-const selected = shallowRef<Contact & { isSelf: boolean }>()
-const action = ref<ContactAction>('edit')
-const contact = computed(() => data.value?.items.find(({ id }) => id === selected.value?.id) ?? selected.value)
+const detailTo = useMarketingRecordLink('contacts')
 
 function setFilter(key: string, value: string | undefined) {
   const search = query.value.search || undefined
@@ -54,49 +47,6 @@ function clearFilters() {
   return router.replace({
     query: { ...route.query, search: undefined, segmentId: undefined, optIn: undefined, page: undefined }
   })
-}
-
-function openActions(item: Contact & { isSelf: boolean }, nextAction: ContactAction) {
-  selected.value = item
-  action.value = nextAction
-  actionsOpen.value = true
-}
-
-function actionItems(item: Contact & { isSelf: boolean }) {
-  return [
-    [
-      {
-        label: t('marketing.contactActions.edit'),
-        icon: 'i-lucide-pencil',
-        disabled: item.isSelf,
-        onSelect: () => openActions(item, 'edit')
-      },
-      {
-        label: t('marketing.invitation.action'),
-        icon: 'i-lucide-mail-plus',
-        disabled: item.isSelf,
-        onSelect: () => openActions(item, 'invite')
-      },
-      {
-        label: t('marketing.startWorkflow'),
-        icon: 'i-lucide-workflow',
-        disabled: item.isSelf,
-        onSelect: () => openActions(item, 'enroll')
-      }
-    ],
-    [
-      {
-        label: t('marketing.contactActions.history'),
-        icon: 'i-lucide-history',
-        onSelect: () => openActions(item, 'history')
-      },
-      {
-        label: t('marketing.contactActions.progress'),
-        icon: 'i-lucide-list-checks',
-        onSelect: () => openActions(item, 'progress')
-      }
-    ]
-  ]
 }
 </script>
 
@@ -113,24 +63,35 @@ function actionItems(item: Contact & { isSelf: boolean }) {
     :filter-values="filterValues"
     :empty-title="t('marketing.emptyStates.contacts.title')"
     :empty-description="t('marketing.emptyStates.contacts.description')"
-    :load-error="error ? t('marketing.loadFailed') : undefined"
+    :load-error="error || optionsError ? t('marketing.loadFailed') : undefined"
     @page="setPage"
     @filter="setFilter"
     @clear-filters="clearFilters"
   >
     <UCard v-for="item in data?.items" :key="item.id">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0 break-words">
+        <NuxtLink :to="detailTo(item.id)" class="min-w-0 flex-1 break-words hover:text-primary">
           <h2 class="font-semibold">{{ item.name || item.email }}</h2>
           <p v-if="item.name" class="text-sm text-muted">{{ item.email }}</p>
-        </div>
+        </NuxtLink>
         <div class="flex flex-wrap items-center gap-2">
           <UBadge color="neutral" variant="subtle">{{
             t(item.customer ? 'marketing.customer' : item.client ? 'marketing.client' : 'marketing.prospect')
           }}</UBadge>
           <UBadge color="neutral" variant="subtle">{{ t(`marketing.status.${item.status}`) }}</UBadge>
           <UBadge v-if="item.isSelf" color="neutral" variant="subtle">{{ t('marketing.contactActions.you') }}</UBadge>
-          <UDropdownMenu :items="actionItems(item)" :content="{ align: 'end' }">
+          <UDropdownMenu
+            :items="[
+              { label: t('marketing.openDetails'), icon: 'i-lucide-external-link', to: detailTo(item.id) },
+              {
+                label: t('marketing.contactActions.edit'),
+                icon: 'i-lucide-pencil',
+                disabled: item.isSelf,
+                to: detailTo(item.id, true)
+              }
+            ]"
+            :content="{ align: 'end' }"
+          >
             <UButton
               color="neutral"
               variant="ghost"
@@ -142,14 +103,5 @@ function actionItems(item: Contact & { isSelf: boolean }) {
         </div>
       </div>
     </UCard>
-    <MarketingContactActions
-      v-if="actionsOpen && contact"
-      v-model:open="actionsOpen"
-      :contact="contact"
-      :action="action"
-      :options="options"
-      :options-error="!!optionsError"
-      :refresh="refresh"
-    />
   </MarketingList>
 </template>

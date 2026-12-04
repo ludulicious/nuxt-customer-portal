@@ -37,6 +37,7 @@ import { hasPurposePermission, requirePurpose } from './purposes'
 import { requireAppointmentWorkflowProduct } from './appointment-workflows'
 import { durationMinutes } from '../../shared/workflow-timing'
 import { validSignupCondition } from '../../shared/signup-form'
+import type { MarketingRecords, MarketingResource } from '../../shared/records'
 
 type Query = { search: string; page: number }
 type Choice = { id: string; name: string }
@@ -61,9 +62,8 @@ export async function paginated<T extends QueryResultRow>(
   return { items, total: count?.count ?? 0, page: query.page }
 }
 
-export const listContacts = (storeId: string, query: ContactListQuery) =>
-  paginated<Contact>(
-    `c.id,c.email,c.name,c.locale,c.status,
+const contactRecord = {
+  select: `c.id,c.email,c.name,c.locale,c.status,
    EXISTS(SELECT 1 FROM marketing.client_contact WHERE store_id=c.store_id AND contact_id=c.id) AS client,
    ARRAY(SELECT purpose_id FROM marketing.permission WHERE contact_id=c.id AND granted_at IS NOT NULL AND (withdrawn_at IS NULL OR granted_at>withdrawn_at)) AS purposes,
    (c.status IN ('unsubscribed','suppressed') OR (c.status='pending' AND c.withdrawn_at IS NOT NULL)) AS "invitationBlocked",
@@ -77,7 +77,73 @@ export const listContacts = (storeId: string, query: ContactListQuery) =>
           AND o.total>0 AND o.snapshot->>'storeMode'='live' AND o.snapshot->>'planningChangeAppointmentId' IS NULL) AS customer,
    ARRAY(SELECT segment_id FROM marketing.membership WHERE contact_id=c.id) AS segments,
    ARRAY(SELECT workflow_id FROM marketing.enrollment WHERE contact_id=c.id) AS workflows`,
-    'marketing.contact c',
+  from: 'marketing.contact c',
+  prefix: 'c.'
+}
+const segmentRecord = {
+  select: 's.id,s.name,(SELECT count(*)::int FROM marketing.membership m WHERE m.segment_id=s.id) AS members',
+  from: 'marketing.segment s',
+  prefix: 's.'
+}
+const workflowRecord = {
+  select: `w.id,w.name,w.kind,w.revision,w.paused,v.purpose_id AS "purposeId",v.appointment_trigger AS "appointmentTrigger",
+      (SELECT jsonb_agg(step - 'copy' - 'segmentName' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
+        ORDER BY t.form_id,t.question_id) FROM marketing.workflow_checkout_trigger t WHERE t.workflow_id=w.id), '[]') AS triggers,
+      ARRAY(SELECT t.form_id FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id ORDER BY t.form_id) AS "signupFormIds",
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('formId',t.form_id,'condition',t.condition) ORDER BY t.form_id)
+        FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id),'[]') AS "signupTriggers",
+      CASE WHEN w.kind='appointment'
+        THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
+        ELSE (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) END AS enrolled`,
+  from: 'marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision',
+  prefix: 'w.'
+}
+const purposeRecord = {
+  select: 'id,name,label,invitation_email_id AS "invitationEmailId"',
+  from: 'marketing.purpose',
+  prefix: ''
+}
+const signupFormRecord = {
+  select: 'id,name,slug,purpose_id AS "purposeId",copy,published,revision,questions',
+  from: 'marketing.signup_form',
+  prefix: ''
+}
+const emailRecord = { select: 'id,name,kind,revision,copy', from: 'marketing.email_definition', prefix: '' }
+const broadcastRecord = {
+  select: 'b.id,b.name,s.name AS segment,p.name AS purpose,b.recipient_count AS recipients,b.created_at AS "createdAt"',
+  from: 'marketing.broadcast b JOIN marketing.segment s ON s.id=b.segment_id LEFT JOIN marketing.purpose p ON p.id=b.purpose_id',
+  prefix: 'b.'
+}
+const detailQueries = {
+  contacts: contactRecord,
+  segments: segmentRecord,
+  workflows: workflowRecord,
+  purposes: purposeRecord,
+  'signup-forms': signupFormRecord,
+  emails: emailRecord,
+  broadcasts: broadcastRecord
+}
+export async function getMarketingRecord<Resource extends MarketingResource>(
+  storeId: string,
+  resource: Resource,
+  id: string
+) {
+  const { select, from, prefix } = detailQueries[resource]
+  const [record] = await rows<MarketingRecords[Resource]>(
+    `SELECT ${select} FROM ${from} WHERE ${prefix}store_id=$1 AND ${prefix}id=$2`,
+    [storeId, id]
+  )
+  if (!record) {
+    throw notFound()
+  }
+  return record
+}
+
+export const listContacts = (storeId: string, query: ContactListQuery) =>
+  paginated<Contact>(
+    contactRecord.select,
+    contactRecord.from,
     `c.store_id=$1 AND (c.email ILIKE $2 OR c.name ILIKE $2)
      AND ($3::text IS NULL OR EXISTS (
        SELECT 1 FROM marketing.membership m WHERE m.store_id=c.store_id AND m.contact_id=c.id AND m.segment_id=$3
@@ -90,8 +156,8 @@ export const listContacts = (storeId: string, query: ContactListQuery) =>
   )
 export const listSegments = (storeId: string, query: Query) =>
   paginated<Segment>(
-    's.id,s.name,(SELECT count(*)::int FROM marketing.membership m WHERE m.segment_id=s.id) AS members',
-    'marketing.segment s',
+    segmentRecord.select,
+    segmentRecord.from,
     's.store_id=$1 AND s.name ILIKE $2',
     'lower(s.name),s.id',
     storeId,
@@ -99,17 +165,8 @@ export const listSegments = (storeId: string, query: Query) =>
   )
 export const listWorkflows = (storeId: string, query: Query) =>
   paginated<Workflow>(
-    `w.id,w.name,w.kind,w.revision,w.paused,v.purpose_id AS "purposeId",v.appointment_trigger AS "appointmentTrigger",
-      (SELECT jsonb_agg(step - 'copy' - 'segmentName' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
-      COALESCE((SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
-        ORDER BY t.form_id,t.question_id) FROM marketing.workflow_checkout_trigger t WHERE t.workflow_id=w.id), '[]') AS triggers,
-      ARRAY(SELECT t.form_id FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id ORDER BY t.form_id) AS "signupFormIds",
-      COALESCE((SELECT jsonb_agg(jsonb_build_object('formId',t.form_id,'condition',t.condition) ORDER BY t.form_id)
-        FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id),'[]') AS "signupTriggers",
-      CASE WHEN w.kind='appointment'
-        THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
-        ELSE (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) END AS enrolled`,
-    'marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision',
+    workflowRecord.select,
+    workflowRecord.from,
     'w.store_id=$1 AND w.name ILIKE $2',
     'lower(w.name),w.id',
     storeId,
@@ -117,8 +174,8 @@ export const listWorkflows = (storeId: string, query: Query) =>
   )
 export const listPurposes = (storeId: string, query: PurposeListQuery) =>
   paginated<Purpose>(
-    'id,name,label,invitation_email_id AS "invitationEmailId"',
-    'marketing.purpose',
+    purposeRecord.select,
+    purposeRecord.from,
     'store_id=$1 AND name ILIKE $2',
     `${query.sortBy === 'name' ? 'lower(name)' : 'created_at'} ${query.sortDir === 'asc' ? 'ASC' : 'DESC'},id`,
     storeId,
@@ -126,8 +183,8 @@ export const listPurposes = (storeId: string, query: PurposeListQuery) =>
   )
 export const listSignupForms = (storeId: string, query: Query) =>
   paginated<SignupForm>(
-    'id,name,slug,purpose_id AS "purposeId",copy,published,revision,questions',
-    'marketing.signup_form',
+    signupFormRecord.select,
+    signupFormRecord.from,
     'store_id=$1 AND name ILIKE $2',
     'lower(name),id',
     storeId,
@@ -136,8 +193,8 @@ export const listSignupForms = (storeId: string, query: Query) =>
 
 export const listMarketingEmails = (storeId: string, query: Query) =>
   paginated<MarketingEmail>(
-    'id,name,kind,revision,copy',
-    'marketing.email_definition',
+    emailRecord.select,
+    emailRecord.from,
     'store_id=$1 AND name ILIKE $2',
     'lower(name),id',
     storeId,
@@ -150,8 +207,8 @@ export const listMarketingEmailOptions = (storeId: string) =>
   )
 export const listBroadcasts = (storeId: string, query: Query) =>
   paginated<Broadcast>(
-    'b.id,b.name,s.name AS segment,p.name AS purpose,b.recipient_count AS recipients,b.created_at AS "createdAt"',
-    'marketing.broadcast b JOIN marketing.segment s ON s.id=b.segment_id LEFT JOIN marketing.purpose p ON p.id=b.purpose_id',
+    broadcastRecord.select,
+    broadcastRecord.from,
     'b.store_id=$1 AND b.name ILIKE $2',
     'b.created_at DESC,b.id',
     storeId,

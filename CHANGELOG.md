@@ -42,6 +42,7 @@
 - Preview appointment workflow send times using an example date, time, and time zone. Simulate a late booking to see which reminders would be skipped. Open any scheduled email to preview the branded English or Dutch message with the example appointment details.
 - Edit workflow timings in days, hours, and minutes. Apply Marketing migration `0004_appointment_workflows.sql` before using appointment triggers.
 - Reorder Marketing signup workflow actions and standalone waits with the Store media library’s drag preview. Place waits before, between, or after actions, with an action separating each pair of waits.
+- Open contacts, workflows, signup forms, segments, email texts, consent purposes, and one-off emails on dedicated detail pages. Edit records or preview and compose emails from their own pages.
 
 ## 0.13.4 - 2026-12-09
 
