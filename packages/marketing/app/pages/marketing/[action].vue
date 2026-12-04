@@ -58,7 +58,13 @@ async function submit(purposeId?: string) {
   pending.value = true
   result.value = undefined
   try {
-    const resource = purposeId ? 'unsubscribe-topic' : confirmation ? action : 'unsubscribe'
+    const resource = purposeId
+      ? 'unsubscribe-topic'
+      : confirmation
+        ? action
+        : action === 'preferences'
+          ? 'unsubscribe-preferences'
+          : 'unsubscribe'
     const response = await $fetch<{ success: boolean }, string>(`/api/marketing/permission/${resource}`, {
       method: 'POST',
       body: { ...state, purposeId }

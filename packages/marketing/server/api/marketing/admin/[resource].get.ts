@@ -1,6 +1,7 @@
 import { appointmentWorkflowProducts } from '../../../utils/appointment-workflows'
 import { syncClientContacts } from '../../../utils/client-contacts'
 import { marketingAdmin } from '../../../utils/access'
+import { contactActor, isOwnContact } from '../../../utils/contact-access'
 import {
   checkoutTriggerForms,
   listBroadcasts,
@@ -18,7 +19,7 @@ import { parseInput } from '@nuxt-customer-portal/products/server/utils/validati
 import { checkoutFormLanguages } from '@nuxt-customer-portal/products/server/utils/checkout-forms'
 
 export default defineEventHandler(async (event) => {
-  const { organizationId } = await marketingAdmin(event)
+  const { organizationId, session } = await marketingAdmin(event)
   const q = parseInput(pageSchema, getQuery(event))
   switch (getRouterParam(event, 'resource')) {
     case 'appointment-products':
@@ -35,8 +36,13 @@ export default defineEventHandler(async (event) => {
       return listPurposes(organizationId, parseInput(purposeListSchema, getQuery(event)))
     case 'contacts': {
       const contactQuery = parseInput(contactListSchema, getQuery(event))
+      const { email } = await contactActor(session.user)
       await syncClientContacts(organizationId)
-      return listContacts(organizationId, contactQuery)
+      const result = await listContacts(organizationId, contactQuery)
+      return {
+        ...result,
+        items: result.items.map((contact) => ({ ...contact, isSelf: isOwnContact(contact.email, email) }))
+      }
     }
     case 'segments':
       return listSegments(organizationId, q)

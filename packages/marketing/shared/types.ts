@@ -25,6 +25,39 @@ export interface Contact {
   segments: string[]
   workflows: string[]
 }
+export type ContactAction = 'edit' | 'invite' | 'enroll' | 'history' | 'progress'
+export interface ConsentHistoryEntry {
+  id: string
+  kind: 'requested' | 'invited' | 'confirmed' | 'withdrawn' | 'suppressed'
+  method:
+    | 'checkout'
+    | 'invitation'
+    | 'unsubscribe-page'
+    | 'email-client'
+    | 'preferences'
+    | 'admin'
+    | 'bounce'
+    | 'complaint'
+    | 'provider'
+    | 'legacy'
+  topic: string | null
+  occurredAt: string
+  actor: string | null
+  wording: string | null
+}
+export interface ContactWorkflowProgress {
+  id: string
+  name: string
+  kind: 'checkout' | 'appointment'
+  state: 'active' | 'paused' | 'completed' | 'stopped'
+  startedAt: string | null
+  revision: number
+  steps: {
+    name: string | null
+    status: Delivery['status'] | 'waiting'
+    dueAt: string | null
+  }[]
+}
 export interface Segment {
   id: string
   name: string

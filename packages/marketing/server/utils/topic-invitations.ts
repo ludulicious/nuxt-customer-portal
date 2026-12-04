@@ -4,10 +4,13 @@ import type { PoolClient } from 'pg'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
 import type { Contact, EmailPreferences, Locale } from '../../shared/types'
 import { applyGrantedSources } from './consent'
+import { requireOtherContact } from './contact-access'
+import { recordConsentEvent } from './consent-history'
 import { purposeLabel, requirePurpose } from './purposes'
 
 interface InvitationContact {
   id: string
+  email: string
   locale: Locale
   status: Contact['status']
   withdrawn_at: Date | null
@@ -26,16 +29,23 @@ function inviteConflict(code: string, message: string): never {
   throw createError({ statusCode: 409, message, data: { code } })
 }
 
-export async function inviteContactToTopic(storeId: string, contactId: string, purposeId: string, actorId: string) {
+export async function inviteContactToTopic(
+  storeId: string,
+  contactId: string,
+  purposeId: string,
+  actorId: string,
+  actorEmail?: string
+) {
   return transaction(async (tx) => {
     const [contact] = await rows<InvitationContact>(
-      'SELECT id,locale,status,withdrawn_at FROM marketing.contact WHERE store_id=$1 AND id=$2 FOR UPDATE',
+      'SELECT id,email,locale,status,withdrawn_at FROM marketing.contact WHERE store_id=$1 AND id=$2 FOR UPDATE',
       [storeId, contactId],
       tx
     )
     if (!contact) {
       throw createError({ statusCode: 404, message: 'Marketing contact not found' })
     }
+    requireOtherContact(contact.email, actorEmail)
     const purpose = await requirePurpose(storeId, purposeId, tx)
     const [liveStore] = await rows(
       "SELECT 1 FROM products.store WHERE organization_id=$1 AND mode='live'",
@@ -141,6 +151,13 @@ export async function confirmTopicInvitation(id: string) {
       invitation.contact_id
     ])
     await tx.query('UPDATE marketing.topic_invitation SET confirmed_at=now() WHERE id=$1', [invitation.id])
+    await recordConsentEvent(tx, {
+      storeId: invitation.store_id,
+      contactId: invitation.contact_id,
+      kind: 'confirmed',
+      method: 'invitation',
+      topic: invitation.purpose_label
+    })
     await applyGrantedSources(tx, { id: invitation.contact_id, store_id: invitation.store_id })
     return { success: true }
   })

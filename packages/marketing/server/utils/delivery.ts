@@ -7,7 +7,7 @@ import type { EmailSnapshot, Locale } from '../../shared/types'
 import { webhookSchema } from '../../shared/validation'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import { getOpenTopicInvitation } from './topic-invitations'
-import { stopContact } from './consent'
+import { stopContact } from './consent-history'
 import { marketingEmailFooter, renderMarketingEmail, selectEmail, selectEmailLocale } from './email-content'
 import { renderTopicInvitationEmail } from './topic-invitation-email'
 import { queueWorkflowStep } from './repository'
@@ -379,7 +379,8 @@ export async function handleMarketingWebhook(
       ids.push(...contacts.map((row) => row.id))
     }
     for (const id of ids) {
-      await stopContact(tx, id, 'suppressed')
+      const method = type === 'email.complained' ? 'complaint' : type === 'email.bounced' ? 'bounce' : 'provider'
+      await stopContact(tx, id, 'suppressed', method)
     }
   })
   return { received: true }
