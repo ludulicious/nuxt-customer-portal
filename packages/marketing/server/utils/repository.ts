@@ -38,7 +38,7 @@ import { stopContact } from './consent-history'
 import { hasPurposePermission, requirePurpose } from './purposes'
 import { requireAppointmentWorkflowProduct } from './appointment-workflows'
 import { durationMinutes } from '../../shared/workflow-timing'
-import { validSignupCondition } from '../../shared/signup-form'
+import { signupFormHasPurpose, validSignupCondition } from '../../shared/signup-form'
 import type { MarketingRecords, MarketingResource } from '../../shared/records'
 
 type Query = { search: string; page: number }
@@ -488,16 +488,16 @@ async function replaceSignupTriggers(
           condition: existing.find((rule) => rule.formId === formId)?.condition ?? null
         }))
       : existing)
-  const forms = await rows<Pick<SignupFormOption, 'id' | 'questions'>>(
-    'SELECT id,questions FROM marketing.signup_form WHERE store_id=$1 AND purpose_id=$2 AND id=ANY($3::text[]) ORDER BY id FOR SHARE',
-    [storeId, purposeId, selected.map(({ formId }) => formId)],
+  const forms = await rows<Pick<SignupFormOption, 'id' | 'purposeId' | 'questions'>>(
+    'SELECT id,purpose_id AS "purposeId",questions FROM marketing.signup_form WHERE store_id=$1 AND id=ANY($2::text[]) ORDER BY id FOR SHARE',
+    [storeId, selected.map(({ formId }) => formId)],
     tx
   )
-  const questionsByForm = new Map(forms.map(({ id, questions }) => [id, questions]))
+  const formsById = new Map(forms.map((form) => [form.id, form]))
   if (
     selected.some(({ formId, condition }) => {
-      const questions = questionsByForm.get(formId)
-      return !questions || !validSignupCondition(questions, condition)
+      const form = formsById.get(formId)
+      return !form || !signupFormHasPurpose(form, purposeId) || !validSignupCondition(form.questions, condition)
     })
   ) {
     throw createError({ statusCode: 409, data: { code: 'INVALID_SIGNUP_TRIGGER' } })

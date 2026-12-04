@@ -21,7 +21,7 @@ const { t, loadLocaleMessages } = useI18n()
 await loadLocaleMessages(form.value.locale)
 const copy = (key: string) => t(`marketing.signup.${key}`, {}, { locale: form.value?.locale })
 useHead(() => ({ title: form.value?.title, htmlAttrs: { lang: form.value?.locale } }))
-const sent = ref(false)
+const sent = ref<string>()
 const busy = ref(false)
 const failure = ref('')
 async function submit(input: SignupSubmission) {
@@ -32,11 +32,18 @@ async function submit(input: SignupSubmission) {
   busy.value = true
   failure.value = ''
   try {
+    const consentLabels = Object.fromEntries(
+      current.questions.flatMap((question) =>
+        question.type === 'marketing' && question.purposeLabel && input.answers?.[question.id] === true
+          ? [[question.id, question.purposeLabel]]
+          : []
+      )
+    )
     await $fetch<unknown, string>(path, {
       method: 'POST',
-      body: { ...input, revision: current.revision, locale: current.locale, topic: current.topic }
+      body: { ...input, revision: current.revision, locale: current.locale, topic: current.topic, consentLabels }
     })
-    sent.value = true
+    sent.value = Object.keys(consentLabels).length ? 'sentMultiple' : 'sent'
   } catch (error) {
     const response = error as { statusCode?: number; data?: { data?: { code?: string } } }
     if (response.data?.data?.code === 'SIGNUP_FORM_CHANGED') {
@@ -67,7 +74,7 @@ async function submit(input: SignupSubmission) {
       <template #header>
         <h1 class="text-xl font-semibold">{{ form.title }}</h1>
       </template>
-      <MarketingAlert v-if="sent" :title="copy('sent')" color="success" />
+      <MarketingAlert v-if="sent" :title="copy(sent)" color="success" />
       <template v-else>
         <p v-if="form.description" class="mb-4 whitespace-pre-line text-sm text-muted">{{ form.description }}</p>
         <MarketingAlert v-if="failure" :title="failure" class="mb-4" color="error" />

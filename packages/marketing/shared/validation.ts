@@ -15,9 +15,7 @@ const signupCopy = z.object({ title: z.string().trim().max(120), description: z.
 export const signupFormSchema = namedSchema
   .extend({
     purposeId: idSchema,
-    questions: formQuestionsSchema
-      .refine((questions) => questions.every(({ type }) => type !== 'marketing'))
-      .optional(),
+    questions: formQuestionsSchema.optional(),
     published: z.boolean(),
     copy: z
       .object({ en: signupCopy, nl: signupCopy })
@@ -27,12 +25,24 @@ export const signupFormSchema = namedSchema
         { message: 'signupTitleRequired' }
       )
   })
-  .superRefine(({ copy, questions }, ctx) => {
+  .superRefine(({ copy, questions, purposeId }, ctx) => {
     requireFormQuestionTranslations(
       questions ?? [],
       portalLanguageCodes.filter((language) => !!copy[language].title),
       ctx
     )
+    const assigned = new Set([purposeId])
+    questions?.forEach((question, index) => {
+      if (question.type !== 'marketing') {
+        return
+      }
+      if ((question.purposeId && assigned.has(question.purposeId)) || question.segmentId) {
+        ctx.addIssue({ code: 'custom', path: ['questions', index, 'purposeId'], message: 'signupConsentPurpose' })
+      }
+      if (question.purposeId) {
+        assigned.add(question.purposeId)
+      }
+    })
   })
 export const signupSubmissionSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -47,7 +57,11 @@ export const signupSlugSchema = z
 export const liveSignupSubmissionSchema = signupSubmissionSchema.extend({
   locale: signupLocaleSchema,
   revision: z.number().int().positive(),
-  topic: z.string().max(120)
+  topic: z.string().max(120),
+  consentLabels: z
+    .record(idSchema, z.string().max(120))
+    .refine((labels) => Object.keys(labels).length <= 40)
+    .optional()
 })
 export type SignupFormInput = z.infer<typeof signupFormSchema>
 export type SignupSubmission = z.infer<typeof signupSubmissionSchema>

@@ -6,6 +6,7 @@ import type { SignupFormInput } from '../../shared/validation'
 const props = defineProps<{
   draft: SignupFormInput
   topic: Pick<Purpose, 'label' | 'name'>
+  purposes: Pick<Purpose, 'id' | 'label'>[]
   initialLanguage: Locale
 }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -51,12 +52,21 @@ watch(
       })
       const preview = await previewCheckoutForm({ locale, questions }, request.signal)
       if (!request.signal.aborted) {
+        const consentTopics = new Map(
+          questions.flatMap((question) =>
+            question.type === 'marketing'
+              ? ([[question.id, props.purposes.find(({ id }) => id === question.purposeId)?.label[locale]]] as const)
+              : []
+          )
+        )
         form.value = {
           ...props.draft.copy[locale],
           locale,
           languages: languages.value.map(({ value }) => value),
           revision: 1,
-          questions: preview.questions,
+          questions: preview.questions.map((question) =>
+            question.type === 'marketing' ? { ...question, purposeLabel: consentTopics.get(question.id) } : question
+          ),
           topic: props.topic.label[locale] || props.topic.name
         }
       }

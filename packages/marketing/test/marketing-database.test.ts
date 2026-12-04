@@ -1414,9 +1414,191 @@ async function checkSignupForms(db: Client) {
   ).rows
   assert.deepEqual(await confirmTopicInvitation(nonmatching!.id), { success: true })
   assert.equal((await getContactActivity('store', nonmatching!.contact_id)).workflows.length, 0)
+  await checkSignupQuestionConsent(db, form, email.id)
   await checkWorkflowDraft(db, request!.contact_id, purpose.id, email.id)
   await checkWorkflowLifecycle(db, request!.contact_id, purpose.id, email.id)
   await checkStandaloneWaits(db, request!.contact_id, purpose.id, email.id)
+}
+
+async function checkSignupQuestionConsent(db: Client, form: import('../shared/types').SignupForm, emailId: string) {
+  const { signupFormSchema } = await import('../shared/validation')
+  const { savePurpose } = await import('../server/utils/purposes')
+  const { saveSignupForm, liveSignupForm, publicSignupCopy } = await import('../server/utils/signup-forms')
+  const { submitSignupForm } = await import('../server/utils/signup-submission')
+  const { confirmTopicInvitation, readTopicInvitation } = await import('../server/utils/topic-invitations')
+  const { saveWorkflow } = await import('../server/utils/repository')
+  const { readPreferences, unsubscribePurpose } = await import('../server/utils/consent')
+  const { processDelivery } = await import('../server/utils/delivery')
+  const newsletter = await savePurpose('store', {
+    name: 'Signup newsletter',
+    label: { en: 'Newsletter', nl: 'Nieuwsbrief' }
+  })
+  const question = {
+    id: randomUUID(),
+    type: 'marketing' as const,
+    required: false as const,
+    segmentId: null,
+    purposeId: newsletter.id,
+    label: { en: 'Would you also like our newsletter?', nl: 'Wil je ook onze nieuwsbrief ontvangen?' }
+  }
+  const ordinaryQuestion = {
+    ...question,
+    id: randomUUID(),
+    purposeId: null,
+    label: { en: 'Do you plan weekly?', nl: 'Plan je wekelijks?' }
+  }
+  const input = {
+    ...form,
+    name: 'Guide and optional newsletter',
+    questions: [ordinaryQuestion, question]
+  }
+  assert.equal(signupFormSchema.safeParse(input).success, true)
+  assert.equal(
+    signupFormSchema.safeParse({ ...input, questions: [{ ...question, purposeId: form.purposeId }] }).success,
+    false
+  )
+  const foreign = await savePurpose('other', { name: 'Foreign signup newsletter', label: newsletter.label })
+  await assert.rejects(saveSignupForm('store', { ...input, questions: [{ ...question, purposeId: foreign.id }] }), {
+    statusCode: 409
+  })
+
+  const saved = await saveSignupForm('store', signupFormSchema.parse(input))
+  const publicCopy = publicSignupCopy(await liveSignupForm(saved.slug), 'nl')
+  const optional = publicCopy.questions.find(({ id }) => id === question.id)
+  assert.equal(optional?.type, 'marketing')
+  assert.equal(optional.purposeLabel, 'Nieuwsbrief')
+  assert.equal(optional.required, false)
+  assert.equal(publicCopy.questions.find(({ id }) => id === ordinaryQuestion.id)?.type, 'marketing')
+  const steps = [{ waitMinutes: 0, action: { type: 'email' as const, emailId } }]
+  const guideFlow = await saveWorkflow('store', {
+    name: 'Guide with independent consent',
+    purposeId: saved.purposeId,
+    signupTriggers: [{ formId: saved.id, condition: { questionId: ordinaryQuestion.id, value: true } }],
+    steps
+  })
+  const newsletterFlow = await saveWorkflow('store', {
+    name: 'Newsletter with independent consent',
+    purposeId: newsletter.id,
+    signupFormIds: [saved.id],
+    steps
+  })
+  await assert.rejects(saveSignupForm('store', { ...input, questions: [ordinaryQuestion] }, saved.id), {
+    statusCode: 409
+  })
+
+  const subscriber = {
+    name: 'Guide reader',
+    email: 'guide-and-newsletter@example.test',
+    locale: publicCopy.locale,
+    revision: publicCopy.revision,
+    topic: publicCopy.topic
+  }
+  async function invitations(email: string) {
+    return (
+      await db.query<{
+        id: string
+        delivery_id: string
+        purpose_id: string
+        signup_workflow_ids: string[]
+        signup_wording: string
+        contact_id: string
+        unsubscribe_token: string
+      }>(
+        `SELECT i.id,d.id AS delivery_id,i.purpose_id,i.signup_workflow_ids,i.signup_wording,i.contact_id,c.unsubscribe_token
+         FROM marketing.topic_invitation i JOIN marketing.contact c ON c.id=i.contact_id
+         JOIN marketing.delivery d ON d.topic_invitation_id=i.id WHERE i.signup_form_id=$1 AND c.email=$2`,
+        [saved.id, email]
+      )
+    ).rows
+  }
+  const noAnswer = { ...subscriber, email: 'guide-no-answer@example.test', answers: { [ordinaryQuestion.id]: true } }
+  await submitSignupForm(saved.slug, noAnswer)
+  assert.deepEqual(
+    (await invitations(noAnswer.email)).map(({ purpose_id }) => purpose_id),
+    [saved.purposeId]
+  )
+  await submitSignupForm(saved.slug, { ...subscriber, answers: { [ordinaryQuestion.id]: true, [question.id]: false } })
+  assert.deepEqual(
+    (await invitations(subscriber.email)).map(({ purpose_id }) => purpose_id),
+    [saved.purposeId]
+  )
+
+  const yes = {
+    ...subscriber,
+    answers: { [ordinaryQuestion.id]: true, [question.id]: true },
+    consentLabels: { [question.id]: 'Nieuwsbrief' }
+  }
+  await assert.rejects(submitSignupForm(saved.slug, { ...yes, consentLabels: { [question.id]: 'Oude tekst' } }), {
+    statusCode: 409
+  })
+  await Promise.all([submitSignupForm(saved.slug, yes), submitSignupForm(saved.slug, yes)])
+  const pending = await invitations(subscriber.email)
+  assert.equal(pending.length, 2)
+  const guide = pending.find(({ purpose_id }) => purpose_id === saved.purposeId)
+  const optionalNewsletter = pending.find(({ purpose_id }) => purpose_id === newsletter.id)
+  assert.ok(guide && optionalNewsletter)
+  assert.deepEqual(guide.signup_workflow_ids, [guideFlow.id])
+  assert.deepEqual(optionalNewsletter.signup_workflow_ids, [newsletterFlow.id])
+  assert.equal(optionalNewsletter.signup_wording, question.label.nl)
+  assert.deepEqual((await readTopicInvitation(optionalNewsletter.id))?.topics, [
+    { id: newsletter.id, label: 'Nieuwsbrief' }
+  ])
+
+  const sender = {
+    api_key: '',
+    webhook_secret: '',
+    sender_email: 'hello@example.test',
+    sender_name: 'Shop',
+    address: 'Store address'
+  }
+  for (const [invite, topic] of [
+    [guide, 'Planningsgids'],
+    [optionalNewsletter, 'Nieuwsbrief']
+  ] as const) {
+    assert.equal(
+      await processDelivery(invite.delivery_id, sender, '', 'en', async (_secret, _id, payload) => {
+        assert.match(payload.subject, new RegExp(topic))
+        assert.match(payload.text, new RegExp(invite.id))
+        return { id: `mock-signup-topic-${invite.id}`, status: 200 }
+      }),
+      true
+    )
+  }
+  const permissionIds = async () =>
+    (await readPreferences(guide.unsubscribe_token, false))?.topics.map(({ id }) => id) ?? []
+  assert.deepEqual(await permissionIds(), [])
+  assert.deepEqual(await confirmTopicInvitation(guide.id), { success: true })
+  assert.deepEqual(await permissionIds(), [saved.purposeId])
+  const workflowIds = async () =>
+    (
+      await db.query<{ workflow_id: string }>(
+        'SELECT workflow_id FROM marketing.enrollment WHERE store_id=$1 AND contact_id=$2',
+        ['store', guide.contact_id]
+      )
+    ).rows.map(({ workflow_id }) => workflow_id)
+  assert.deepEqual(await workflowIds(), [guideFlow.id])
+  assert.deepEqual(await confirmTopicInvitation(optionalNewsletter.id), { success: true })
+  assert.deepEqual(new Set(await permissionIds()), new Set([saved.purposeId, newsletter.id]))
+  assert.deepEqual(new Set(await workflowIds()), new Set([guideFlow.id, newsletterFlow.id]))
+  assert.deepEqual(await confirmTopicInvitation(optionalNewsletter.id), { success: false })
+  assert.deepEqual(await unsubscribePurpose(guide.unsubscribe_token, newsletter.id), { success: true })
+  assert.deepEqual(await permissionIds(), [saved.purposeId])
+  const [delivery] = (
+    await db.query<{ id: string }>(
+      'SELECT d.id FROM marketing.delivery d JOIN marketing.enrollment e ON e.id=d.enrollment_id WHERE e.contact_id=$1 AND e.workflow_id=$2',
+      [guide.contact_id, newsletterFlow.id]
+    )
+  ).rows
+  assert.ok(delivery)
+  let dispatched = false
+  assert.equal(
+    await processDelivery(delivery.id, sender, '', 'en', async () => {
+      dispatched = true
+      return { id: 'should-not-send', status: 200 }
+    }),
+    false
+  )
+  assert.equal(dispatched, false)
 }
 
 async function checkWorkflowDraft(db: Client, contactId: string, purposeId: string, emailId: string) {
