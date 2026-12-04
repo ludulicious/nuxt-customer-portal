@@ -12,7 +12,8 @@ import {
   queueBroadcast,
   saveMarketingEmail,
   saveSegment,
-  saveWorkflow
+  saveWorkflow,
+  saveWorkflowDraft
 } from '../../../utils/repository'
 import { previewAppointmentWorkflowEmail } from '../../../utils/appointment-workflow-email'
 import { previewMarketingEmail } from '../../../utils/email-content'
@@ -27,7 +28,8 @@ import {
   namedSchema,
   sendBroadcastSchema,
   signupFormSchema,
-  workflowCreateSchema
+  workflowSaveSchema,
+  workflowDraftSchema
 } from '../../../../shared/validation'
 
 export default defineEventHandler(async (event) => {
@@ -66,7 +68,9 @@ export default defineEventHandler(async (event) => {
     case 'segments':
       return saveSegment(organizationId, parseInput(namedSchema, body).name)
     case 'workflows':
-      return saveWorkflow(organizationId, parseInput(workflowCreateSchema, body))
+      return body?.draft === true
+        ? saveWorkflowDraft(organizationId, parseInput(workflowDraftSchema, body))
+        : saveWorkflow(organizationId, parseInput(workflowSaveSchema, body))
     case 'preview':
       return previewBroadcast(organizationId, parseInput(broadcastSchema, body))
     case 'broadcasts': {

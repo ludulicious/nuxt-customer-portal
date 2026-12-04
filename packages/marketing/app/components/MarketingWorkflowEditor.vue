@@ -10,14 +10,19 @@ import type {
   Workflow,
   WorkflowStep
 } from '../../shared/types'
+import type {
+  CheckoutWorkflowInput,
+  SignupTrigger,
+  WorkflowDraftInput,
+  workflowActionSchema
+} from '../../shared/validation'
 import {
+  appointmentWorkflowDraftSchema,
   appointmentWorkflowSchema,
-  type CheckoutWorkflowInput,
+  checkoutWorkflowDraftSchema,
   checkoutWorkflowSchema,
-  maxWorkflowActions,
-  type SignupTrigger,
-  workflowActionSchema,
-  type WorkflowInput
+  draftWorkflowActionSchema,
+  maxWorkflowActions
 } from '../../shared/validation'
 import {
   durationMinutes,
@@ -37,21 +42,25 @@ const props = defineProps<{
   appointmentProducts: AppointmentProduct[] | null
   busy: boolean
 }>()
-const emit = defineEmits<{ save: [workflow: WorkflowInput, publish: boolean]; cancel: [] }>()
+const emit = defineEmits<{ save: [workflow: WorkflowDraftInput, intent: 'draft' | 'publish' | 'save']; cancel: [] }>()
 const { t } = useI18n()
 const previewOpen = ref(false)
 const purposeOpen = ref(false)
 const purposePicker = useTemplateRef('purposePicker')
+const canSaveDraft = computed(() => !props.workflow || props.workflow.draft)
 const publishing = ref(false)
-const checkoutEditorSchema = checkoutWorkflowSchema
+const requireCompleteWorkflow = computed(() => !canSaveDraft.value || publishing.value)
+const checkoutEditorSchema = checkoutWorkflowDraftSchema
   .omit({ steps: true })
   .extend({
-    steps: z.array(
-      z.discriminatedUnion('type', [
-        z.object({ type: z.literal('wait'), duration: workflowDurationSchema }),
-        z.object({ type: z.literal('action'), action: workflowActionSchema })
-      ])
-    )
+    steps: z
+      .array(
+        z.discriminatedUnion('type', [
+          z.object({ type: z.literal('wait'), duration: workflowDurationSchema }),
+          z.object({ type: z.literal('action'), action: draftWorkflowActionSchema })
+        ])
+      )
+      .max(maxWorkflowActions * 2 + 1)
   })
   .transform(({ steps, ...workflow }): CheckoutWorkflowInput => ({
     ...workflow,
@@ -61,7 +70,7 @@ const checkoutEditorSchema = checkoutWorkflowSchema
         : { waitMinutes: 0, action: step.action }
     )
   }))
-  .pipe(checkoutWorkflowSchema)
+const checkoutPublishSchema = checkoutEditorSchema.pipe(checkoutWorkflowSchema)
 type DraftAction = {
   key: string
   type: 'action'
@@ -144,7 +153,15 @@ const displayedSteps = computed(() => orderedIds.value.map((id) => stepsById.val
 const reorderHelpId = useId()
 const orderAnnouncement = ref('')
 const schema = useProductFormSchema(
-  computed(() => (appointment.value ? appointmentWorkflowSchema : checkoutEditorSchema)),
+  computed(() =>
+    requireCompleteWorkflow.value
+      ? appointment.value
+        ? appointmentWorkflowSchema
+        : checkoutPublishSchema
+      : appointment.value
+        ? appointmentWorkflowDraftSchema
+        : checkoutEditorSchema
+  ),
   (issue) => {
     if (
       [
@@ -271,9 +288,11 @@ function chooseConsentPurpose() {
   purposePicker.value?.triggerRef?.focus()
   purposeOpen.value = true
 }
-function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
-  publishing.value = !props.workflow && submitter?.getAttribute('value') === 'publish'
-  emit('save', workflow, publishing.value)
+function chooseSaveIntent(event: SubmitEvent) {
+  publishing.value = canSaveDraft.value && event.submitter?.getAttribute('value') === 'publish'
+}
+function submit(workflow: WorkflowDraftInput) {
+  emit('save', workflow, publishing.value ? 'publish' : canSaveDraft.value ? 'draft' : 'save')
 }
 </script>
 
@@ -311,7 +330,8 @@ function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
       :validate-on="['input']"
       novalidate
       class="space-y-5"
-      @submit="submit($event.data, $event.submitter)"
+      @submit.capture="chooseSaveIntent"
+      @submit="submit($event.data)"
     >
       <UFormField name="name" :label="t('marketing.name')" required>
         <UInput v-model="state.name" class="w-full" />
@@ -319,7 +339,7 @@ function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
       <UFormField name="kind" :label="t('marketing.workflowTriggerType')" required>
         <USelect
           v-model="state.kind"
-          :disabled="!!workflow"
+          :disabled="!canSaveDraft"
           :items="[
             { value: 'checkout', label: t('marketing.consentWorkflow') },
             { value: 'appointment', label: t('marketing.appointmentWorkflow'), disabled: appointmentProducts === null }
@@ -332,7 +352,7 @@ function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
         name="purposeId"
         :label="t('marketing.purpose')"
         :description="t('marketing.workflowPurposeHelp')"
-        required
+        :required="requireCompleteWorkflow"
       >
         <USelectMenu
           ref="purposePicker"
@@ -381,7 +401,11 @@ function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
                     <p class="text-sm text-muted">{{ t('marketing.appointmentWorkflowHelp') }}</p>
                   </div>
                 </div>
-                <UFormField name="appointmentTrigger.productId" :label="t('marketing.appointmentProduct')" required>
+                <UFormField
+                  name="appointmentTrigger.productId"
+                  :label="t('marketing.appointmentProduct')"
+                  :required="requireCompleteWorkflow"
+                >
                   <USelectMenu
                     v-model="state.appointmentTrigger.productId"
                     :items="relevantProducts"
@@ -501,7 +525,7 @@ function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
                     v-if="step.action.type === 'email'"
                     :name="'steps.' + index + '.action.emailId'"
                     :label="t('marketing.emailDefinition')"
-                    required
+                    :required="requireCompleteWorkflow"
                   >
                     <USelectMenu
                       v-model="step.action.emailId"
@@ -513,7 +537,12 @@ function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
                       class="w-full"
                     />
                   </UFormField>
-                  <UFormField v-else :name="`steps.${index}.action.segmentId`" :label="t('marketing.segment')" required>
+                  <UFormField
+                    v-else
+                    :name="`steps.${index}.action.segmentId`"
+                    :label="t('marketing.segment')"
+                    :required="requireCompleteWorkflow"
+                  >
                     <USelectMenu
                       v-model="step.action.segmentId"
                       :items="segmentOptions"
@@ -594,26 +623,20 @@ function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
         </div>
       </UFormField>
       <div class="flex flex-wrap items-center justify-end gap-2">
-        <p v-if="!workflow" class="mr-auto text-sm text-muted">{{ t('marketing.newWorkflowSaveHelp') }}</p>
+        <p v-if="canSaveDraft" class="mr-auto text-sm text-muted">{{ t('marketing.workflowDraftHelp') }}</p>
         <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
           t('marketing.cancel')
         }}</UButton>
         <UButton
           type="submit"
-          :variant="workflow ? 'solid' : 'outline'"
-          :color="workflow ? 'primary' : 'neutral'"
-          :disabled="busy || (needsEmail && !options.length)"
+          :variant="canSaveDraft ? 'outline' : 'solid'"
+          :color="canSaveDraft ? 'neutral' : 'primary'"
+          :disabled="busy"
           :loading="busy && !publishing"
         >
-          {{ t('marketing.save') }}
+          {{ t(canSaveDraft ? 'marketing.saveDraft' : 'marketing.save') }}
         </UButton>
-        <UButton
-          v-if="!workflow"
-          type="submit"
-          value="publish"
-          :disabled="busy || (needsEmail && !options.length)"
-          :loading="busy && publishing"
-        >
+        <UButton v-if="canSaveDraft" type="submit" value="publish" :disabled="busy" :loading="busy && publishing">
           {{ t('marketing.saveAndPublish') }}
         </UButton>
       </div>

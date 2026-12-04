@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { marketingEmailExamples } from '../shared/email-placeholders'
-import { broadcastSchema, marketingEmailSchema, workflowCreateSchema, workflowSchema } from '../shared/validation'
+import {
+  broadcastSchema,
+  marketingEmailSchema,
+  workflowDraftSchema,
+  workflowSaveSchema,
+  workflowSchema
+} from '../shared/validation'
 import { renderMarketingEmail, selectEmail } from '../server/utils/email-content'
 
 const emailId = '049c8178-cf54-4596-9665-3e89f86c951e'
@@ -41,18 +47,44 @@ test('workflow and one-off inputs reference a saved email instead of embedded co
   assert.equal(workflowSchema.safeParse({ name: 'Welcome', steps: [step] }).success, false)
 })
 
-test('only workflow creation accepts a publish choice', () => {
+test('a configured workflow can be saved with an explicit publish choice', () => {
   const workflow = {
     name: 'Welcome',
     purposeId,
     steps: [{ waitMinutes: 0, action: { type: 'email', emailId } }]
   }
-  assert.equal(workflowCreateSchema.parse(workflow).publish, undefined)
+  assert.equal(workflowSaveSchema.parse(workflow).publish, undefined)
   for (const publish of [false, true]) {
-    assert.equal(workflowCreateSchema.parse({ ...workflow, publish }).publish, publish)
+    assert.equal(workflowSaveSchema.parse({ ...workflow, publish }).publish, publish)
     assert.deepEqual(workflowSchema.parse({ ...workflow, publish }), workflow)
   }
-  assert.equal(workflowCreateSchema.safeParse({ ...workflow, publish: 'true' }).success, false)
+  assert.equal(workflowSaveSchema.safeParse({ ...workflow, publish: 'true' }).success, false)
+})
+
+test('drafts accept incomplete triggers and actions while publishing requires a complete workflow', () => {
+  const checkout = {
+    name: 'Welcome',
+    kind: 'checkout',
+    steps: [{ waitMinutes: 0, action: { type: 'email' } }],
+    triggers: [{ type: 'checkout-opt-in' }]
+  }
+  const draft = workflowDraftSchema.parse(checkout)
+  assert.deepEqual(draft, {
+    ...checkout,
+    purposeId: '',
+    steps: [{ waitMinutes: 0, action: { type: 'email', emailId: '' } }],
+    triggers: [{ type: 'checkout-opt-in', formId: '', questionId: '' }]
+  })
+  assert.equal(workflowSaveSchema.safeParse({ ...draft, publish: true }).success, false)
+  const appointment = workflowDraftSchema.parse({ name: 'Reminders', kind: 'appointment' })
+  assert.deepEqual(appointment, {
+    name: 'Reminders',
+    kind: 'appointment',
+    appointmentTrigger: { productId: '', date: null },
+    steps: []
+  })
+  assert.equal(workflowSaveSchema.safeParse({ ...appointment, publish: true }).success, false)
+  assert.equal(workflowDraftSchema.safeParse({ ...checkout, name: '' }).success, false)
 })
 
 test('a checkout workflow can have standalone waits separated by actions', () => {

@@ -17,7 +17,7 @@ import {
 import { organization, user } from '@nuxt-customer-portal/core/schema'
 import type { FormAnswerSnapshot } from '@nuxt-customer-portal/core/shared/forms'
 import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
-import type { AppointmentWorkflowInput, EmailKind, SignupTrigger } from '../../../shared/validation'
+import type { AppointmentWorkflowInput, EmailKind, SignupTrigger, WorkflowDraftInput } from '../../../shared/validation'
 import type { EmailSnapshot, Purpose, SignupForm, StoredWorkflowStep } from '../../../shared/types'
 
 const schema = pgSchema('marketing')
@@ -233,12 +233,18 @@ export const workflow = schema.table(
     revision: integer('revision').notNull(),
     paused: boolean('paused').notNull().default(false),
     kind: text('kind').$type<'checkout' | 'appointment'>().notNull().default('checkout'),
-    activatedAt: timestampColumn('activated_at')
+    activatedAt: timestampColumn('activated_at'),
+    draft: jsonb('draft').$type<WorkflowDraftInput>()
   },
   (t) => [
     unique().on(t.storeId, t.id),
     uniqueIndex('marketing_workflow_name').on(t.storeId, sql`lower(${t.name})`),
-    check('workflow_kind_check', sql`${t.kind} IN ('checkout','appointment')`)
+    check('workflow_kind_check', sql`${t.kind} IN ('checkout','appointment')`),
+    check(
+      'workflow_draft_check',
+      sql`(${t.draft} IS NULL AND ${t.revision} > 0) OR
+        (${t.draft} IS NOT NULL AND ${t.revision} = 0 AND ${t.paused} AND ${t.activatedAt} IS NULL)`
+    )
   ]
 )
 export const signupWorkflowTrigger = schema.table(

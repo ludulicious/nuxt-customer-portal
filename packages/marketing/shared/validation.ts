@@ -122,18 +122,15 @@ export const signupTriggerSchema = z.object({ formId: idSchema, condition: signu
 export type SignupTrigger = z.infer<typeof signupTriggerSchema>
 
 const emailActionSchema = z.object({ type: z.literal('email'), emailId: idSchema })
-export const workflowActionSchema = z.discriminatedUnion('type', [
-  emailActionSchema,
-  z.object({ type: z.literal('add-to-segment'), segmentId: idSchema })
-])
+const segmentActionSchema = z.object({ type: z.literal('add-to-segment'), segmentId: idSchema })
+export const workflowActionSchema = z.discriminatedUnion('type', [emailActionSchema, segmentActionSchema])
 export const maxWorkflowActions = 20
+const checkoutWorkflowStep = z.object({
+  waitMinutes: z.int().min(0).max(525600),
+  action: z.union([workflowActionSchema, z.object({ type: z.literal('wait') })])
+})
 const checkoutWorkflowSteps = z
-  .array(
-    z.object({
-      waitMinutes: z.int().min(0).max(525600),
-      action: z.union([workflowActionSchema, z.object({ type: z.literal('wait') })])
-    })
-  )
+  .array(checkoutWorkflowStep)
   .max(maxWorkflowActions * 2 + 1)
   .superRefine((steps, ctx) => {
     const actions = steps.filter(({ action }) => action.type !== 'wait').length
@@ -189,7 +186,50 @@ export const appointmentWorkflowSchema = namedSchema.extend({
     .max(20)
 })
 export const workflowSchema = z.discriminatedUnion('kind', [checkoutWorkflowSchema, appointmentWorkflowSchema])
-export const workflowCreateSchema = workflowSchema.and(z.object({ publish: z.boolean().optional() }))
+export const workflowSaveSchema = workflowSchema.and(z.object({ publish: z.boolean().optional() }))
+const draftId = z.union([z.literal(''), idSchema]).default('')
+const draftEmailAction = emailActionSchema.extend({ emailId: draftId })
+export const draftWorkflowActionSchema = z.discriminatedUnion('type', [
+  draftEmailAction,
+  segmentActionSchema.extend({ segmentId: draftId })
+])
+export const checkoutWorkflowDraftSchema = checkoutWorkflowSchema.omit({ signupFormIds: true }).extend({
+  purposeId: draftId,
+  triggers: z
+    .array(checkoutTriggerSchema.extend({ formId: draftId, questionId: draftId }))
+    .max(40)
+    .optional(),
+  signupTriggers: z
+    .array(
+      signupTriggerSchema.extend({
+        condition: signupConditionSchema
+          .extend({ value: z.union([z.literal(''), signupConditionSchema.shape.value]) })
+          .nullable()
+      })
+    )
+    .max(40)
+    .optional(),
+  steps: z
+    .array(
+      checkoutWorkflowStep.extend({
+        action: z.union([draftWorkflowActionSchema, z.object({ type: z.literal('wait') })])
+      })
+    )
+    .max(maxWorkflowActions * 2 + 1)
+    .default([])
+})
+export const appointmentWorkflowDraftSchema = appointmentWorkflowSchema.extend({
+  appointmentTrigger: appointmentTriggerSchema.extend({ productId: draftId }).default({ productId: '', date: null }),
+  steps: z
+    .array(appointmentWorkflowSchema.shape.steps.element.extend({ action: draftEmailAction }))
+    .max(20)
+    .default([])
+})
+export const workflowDraftSchema = z.discriminatedUnion('kind', [
+  checkoutWorkflowDraftSchema,
+  appointmentWorkflowDraftSchema
+])
+export type WorkflowDraftInput = z.infer<typeof workflowDraftSchema>
 export type AppointmentTrigger = z.infer<typeof appointmentTriggerSchema>
 export type CheckoutWorkflowInput = z.infer<typeof checkoutWorkflowSchema>
 export type AppointmentWorkflowInput = z.infer<typeof appointmentWorkflowSchema>
