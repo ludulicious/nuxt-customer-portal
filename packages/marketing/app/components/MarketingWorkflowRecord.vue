@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Workflow, WorkflowStep } from '../../shared/types'
-import type { WorkflowInput } from '../../shared/validation'
+import type { WorkflowDraftInput } from '../../shared/validation'
 import { workflowDuration } from '../../shared/workflow-timing'
 
 const props = defineProps<{ workflow: Workflow | null; editing: boolean; refresh: () => Promise<void> }>()
@@ -74,12 +74,12 @@ function stepTiming(step: WorkflowStep) {
   return step.waitMinutes || step.action?.type === 'wait' ? durationText(workflowDuration(step.waitMinutes)) : undefined
 }
 
-async function change(input?: WorkflowInput, publish?: boolean) {
+async function change(input?: WorkflowDraftInput, intent: 'draft' | 'publish' | 'save' = 'save') {
   busy.value = true
   failure.value = ''
   try {
     if (input) {
-      const result = await api.saveWorkflow(input, props.workflow?.id, publish)
+      const result = await api.saveWorkflow(input, intent, props.workflow?.id)
       emit('saved', result.id)
     } else if (props.workflow) {
       await api.pauseWorkflow(props.workflow.id, !props.workflow.paused)
@@ -117,13 +117,19 @@ async function change(input?: WorkflowInput, publish?: boolean) {
             {{ t(workflow.kind === 'appointment' ? 'marketing.appointmentWorkflow' : 'marketing.consentWorkflow') }}
           </p>
           <p v-if="triggerName" class="text-sm text-muted">{{ triggerName }}</p>
-          <p class="text-sm text-muted">
+          <p v-if="!workflow.draft" class="text-sm text-muted">
             {{ t('marketing.workflowDetails', { revision: workflow.revision, enrolled: workflow.enrolled }) }}
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <UBadge color="neutral" variant="subtle">{{
-            t(workflow.paused ? 'marketing.paused' : 'marketing.workflowPublished')
+            t(
+              workflow.draft
+                ? 'marketing.workflowDraft'
+                : workflow.paused
+                  ? 'marketing.paused'
+                  : 'marketing.workflowPublished'
+            )
           }}</UBadge>
           <UButton
             v-if="appointment"
@@ -134,7 +140,7 @@ async function change(input?: WorkflowInput, publish?: boolean) {
           >
             {{ t('marketing.schedulePreview.title') }}
           </UButton>
-          <UButton color="neutral" variant="outline" :loading="busy" @click="change()">
+          <UButton v-if="!workflow.draft" color="neutral" variant="outline" :loading="busy" @click="change()">
             {{ t(workflow.paused ? 'marketing.resume' : 'marketing.pause') }}
           </UButton>
         </div>
@@ -154,6 +160,7 @@ async function change(input?: WorkflowInput, publish?: boolean) {
     :steps="appointment.steps"
     :emails="emails ?? []"
     :trigger-date="appointment.appointmentTrigger.date"
-    :published="{ id: appointment.id, revision: appointment.revision }"
+    :product-id="appointment.appointmentTrigger.productId"
+    :published="appointment.draft ? undefined : { id: appointment.id, revision: appointment.revision }"
   />
 </template>

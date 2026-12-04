@@ -37,7 +37,7 @@ import type {
   SendBroadcastInput,
   SenderInput,
   SignupFormInput,
-  WorkflowInput
+  WorkflowDraftInput
 } from '../../shared/validation'
 import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
 import type { MarketingDetail, MarketingResource } from '../../shared/records'
@@ -103,10 +103,10 @@ export const useMarketing = () => ({
     }),
   enroll: (id: string, contactId: string) =>
     $fetch<{ enrolled: boolean }, string>(`${path}/workflows/${id}/enroll`, { method: 'POST', body: { contactId } }),
-  saveWorkflow: (body: WorkflowInput, id?: string, publish?: boolean) =>
+  saveWorkflow: (body: WorkflowDraftInput, intent: 'draft' | 'publish' | 'save', id?: string) =>
     $fetch<Workflow, string>(id ? `${path}/workflows/${id}` : `${path}/workflows`, {
       method: id ? 'PUT' : 'POST',
-      body: id ? body : { ...body, publish }
+      body: { ...body, draft: intent === 'draft', publish: intent === 'publish' }
     }),
   pauseWorkflow: (id: string, paused: boolean) =>
     $fetch<unknown, string>(`${path}/workflows/${id}/pause`, { method: 'POST', body: { paused } }),

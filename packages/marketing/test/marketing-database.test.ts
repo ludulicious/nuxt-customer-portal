@@ -102,6 +102,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(
       await readFile(new URL('../migrations/0009_signup_questions_and_segment_actions.sql', import.meta.url), 'utf8')
     )
+    await db.query(await readFile(new URL('../migrations/0010_workflow_drafts.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -937,17 +938,28 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
     ),
     true
   )
-  const publishedOnCreate = await repository.saveWorkflow('store', {
-    ...input,
-    name: 'Publish an appointment workflow on creation',
-    publish: true
+  const appointmentDraft = await repository.saveWorkflowDraft('store', {
+    kind: 'appointment',
+    name: 'Appointment workflow draft',
+    appointmentTrigger: { productId: '', date: null },
+    steps: []
   })
+  assert.equal((await repository.getMarketingRecord('store', 'workflows', appointmentDraft.id)).draft, true)
+  const publishedDraft = await repository.saveWorkflow(
+    'store',
+    {
+      ...input,
+      name: 'Appointment workflow draft',
+      publish: true
+    },
+    appointmentDraft.id
+  )
   const [publication] = (
     await db.query(
       `SELECT w.paused, w.activated_at >= v.published_at AS activated
        FROM marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
        WHERE w.id=$1`,
-      [publishedOnCreate.id]
+      [publishedDraft.id]
     )
   ).rows
   assert.deepEqual(publication, { paused: false, activated: true })
@@ -1378,7 +1390,54 @@ async function checkSignupForms(db: Client) {
   ).rows
   assert.deepEqual(await confirmTopicInvitation(nonmatching!.id), { success: true })
   assert.equal((await getContactActivity('store', nonmatching!.contact_id)).workflows.length, 0)
+  await checkWorkflowDraft(db, request!.contact_id, purpose.id, email.id)
   await checkStandaloneWaits(db, request!.contact_id, purpose.id, email.id)
+}
+
+async function checkWorkflowDraft(db: Client, contactId: string, purposeId: string, emailId: string) {
+  const repository = await import('../server/utils/repository')
+  const { workflowDraftSchema, workflowSaveSchema } = await import('../shared/validation')
+  const incomplete = workflowDraftSchema.parse({
+    name: 'Unfinished checkout follow-up',
+    kind: 'checkout',
+    steps: [{ waitMinutes: 0, action: { type: 'email' } }],
+    triggers: [{ type: 'checkout-opt-in' }]
+  })
+  const { id } = await repository.saveWorkflowDraft('store', incomplete)
+  const draft = await repository.getMarketingRecord('store', 'workflows', id)
+  assert.equal(draft.draft, true)
+  assert.equal(draft.kind, 'checkout')
+  assert.equal(draft.purposeId, null)
+  assert.equal(draft.revision, 0)
+  assert.deepEqual(draft.steps, incomplete.steps)
+  assert.ok(
+    (await repository.listWorkflows('store', { search: draft.name, page: 1 })).items.some((item) => item.id === id)
+  )
+  assert.ok(!(await repository.marketingOptions('store')).workflows.some((option) => option.id === id))
+  await assert.rejects(repository.enrollManually('store', id, contactId), { statusCode: 404 })
+  await assert.rejects(repository.setWorkflowPaused('store', id, false), { statusCode: 404 })
+  await assert.rejects(repository.saveWorkflowDraft('other', incomplete, id), { statusCode: 404 })
+  assert.equal(
+    (await db.query('SELECT revision FROM marketing.workflow_version WHERE workflow_id=$1', [id])).rowCount,
+    0
+  )
+
+  const revised = { ...incomplete, name: 'Edited checkout draft', purposeId }
+  await repository.saveWorkflowDraft('store', revised, id)
+  assert.equal((await repository.getMarketingRecord('store', 'workflows', id)).name, revised.name)
+  const complete = workflowSaveSchema.parse({
+    name: revised.name,
+    purposeId,
+    steps: [{ waitMinutes: 0, action: { type: 'email', emailId } }]
+  })
+  await assert.rejects(repository.saveWorkflow('store', complete, id), { statusCode: 404 })
+  const published = await repository.saveWorkflow('store', { ...complete, publish: true }, id)
+  assert.deepEqual(published, { id, revision: 1 })
+  const saved = await repository.getMarketingRecord('store', 'workflows', id)
+  assert.equal(saved.draft, false)
+  assert.equal(saved.paused, false)
+  assert.equal(saved.enrolled, 0)
+  await assert.rejects(repository.saveWorkflowDraft('store', revised, id), { statusCode: 404 })
 }
 
 async function checkStandaloneWaits(db: Client, contactId: string, purposeId: string, emailId: string) {

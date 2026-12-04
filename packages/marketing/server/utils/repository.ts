@@ -27,6 +27,7 @@ import type {
   PurposeListQuery,
   SendBroadcastInput,
   SignupTrigger,
+  WorkflowDraftInput,
   WorkflowInput,
   WorkflowTrigger
 } from '../../shared/validation'
@@ -86,17 +87,20 @@ const segmentRecord = {
   prefix: 's.'
 }
 const workflowRecord = {
-  select: `w.id,w.name,w.kind,w.revision,w.paused,v.purpose_id AS "purposeId",v.appointment_trigger AS "appointmentTrigger",
-      (SELECT jsonb_agg(step - 'copy' - 'segmentName' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
-      COALESCE((SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
+  select: `w.id,w.name,w.kind,w.revision,w.paused,w.draft IS NOT NULL AS draft,
+      COALESCE(v.purpose_id,NULLIF(w.draft->>'purposeId','')) AS "purposeId",
+      COALESCE(v.appointment_trigger,w.draft->'appointmentTrigger') AS "appointmentTrigger",
+      COALESCE(w.draft->'steps',(SELECT jsonb_agg(step - 'copy' - 'segmentName' ORDER BY position)
+        FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)),'[]') AS steps,
+      COALESCE(w.draft->'triggers',(SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
         ORDER BY t.form_id,t.question_id) FROM marketing.workflow_checkout_trigger t WHERE t.workflow_id=w.id), '[]') AS triggers,
       ARRAY(SELECT t.form_id FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id ORDER BY t.form_id) AS "signupFormIds",
-      COALESCE((SELECT jsonb_agg(jsonb_build_object('formId',t.form_id,'condition',t.condition) ORDER BY t.form_id)
+      COALESCE(w.draft->'signupTriggers',(SELECT jsonb_agg(jsonb_build_object('formId',t.form_id,'condition',t.condition) ORDER BY t.form_id)
         FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id),'[]') AS "signupTriggers",
       CASE WHEN w.kind='appointment'
         THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
         ELSE (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) END AS enrolled`,
-  from: 'marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision',
+  from: 'marketing.workflow w LEFT JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision',
   prefix: 'w.'
 }
 const purposeRecord = {
@@ -324,6 +328,27 @@ export async function saveSegment(storeId: string, name: string, id?: string) {
   }
 }
 
+export async function saveWorkflowDraft(storeId: string, input: WorkflowDraftInput, id?: string) {
+  const { name, kind = 'checkout' } = input
+  const args = [storeId, id ?? randomUUID(), name, kind, input]
+  try {
+    const [workflow] = await rows<{ id: string; revision: number }>(
+      id
+        ? `UPDATE marketing.workflow SET name=$3,kind=$4,draft=$5
+           WHERE store_id=$1 AND id=$2 AND draft IS NOT NULL RETURNING id,revision`
+        : `INSERT INTO marketing.workflow(store_id,id,name,kind,draft,revision,paused)
+           VALUES($1,$2,$3,$4,$5,0,true) RETURNING id,revision`,
+      args
+    )
+    if (!workflow) {
+      throw notFound()
+    }
+    return workflow
+  } catch (error) {
+    uniqueName(error)
+  }
+}
+
 export async function saveWorkflow(storeId: string, input: WorkflowInput & { publish?: boolean }, id?: string) {
   try {
     return await transaction(async (tx) => {
@@ -375,8 +400,11 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput & { pub
       })
       const [workflow] = id
         ? await rows<{ id: string; revision: number }>(
-            'UPDATE marketing.workflow SET name=$3,revision=revision+1 WHERE store_id=$1 AND id=$2 AND kind=$4 RETURNING id,revision',
-            [storeId, id, input.name, kind],
+            `UPDATE marketing.workflow
+             SET name=$3,revision=revision+1,kind=$4,paused=(draft IS NULL AND paused),draft=NULL
+             WHERE store_id=$1 AND id=$2 AND ((draft IS NULL AND kind=$4) OR (draft IS NOT NULL AND $5))
+             RETURNING id,revision`,
+            [storeId, id, input.name, kind, input.publish === true],
             tx
           )
         : await rows<{ id: string; revision: number }>(
@@ -418,7 +446,7 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput & { pub
           input.kind === 'appointment' ? input.appointmentTrigger : null
         ]
       )
-      if (!id && kind === 'appointment' && publish) {
+      if (workflow.revision === 1 && kind === 'appointment' && publish) {
         await setWorkflowPaused(storeId, workflow.id, false, tx)
       }
       return workflow
@@ -529,7 +557,7 @@ export async function setWorkflowPaused(storeId: string, id: string, paused: boo
     `UPDATE marketing.workflow
      SET paused=$3,activated_at=CASE WHEN kind='appointment' AND NOT $3
        THEN COALESCE(activated_at,statement_timestamp()) ELSE activated_at END
-     WHERE store_id=$1 AND id=$2 RETURNING paused`,
+     WHERE store_id=$1 AND id=$2 AND draft IS NULL RETURNING paused`,
     [storeId, id, paused],
     tx
   )

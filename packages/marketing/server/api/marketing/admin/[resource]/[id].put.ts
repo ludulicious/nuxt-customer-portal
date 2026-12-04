@@ -2,14 +2,15 @@ import { savePurpose } from '../../../../utils/purposes'
 import { saveSignupForm } from '../../../../utils/signup-forms'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { marketingAdmin } from '../../../../utils/access'
-import { saveMarketingEmail, saveSegment, saveWorkflow } from '../../../../utils/repository'
+import { saveMarketingEmail, saveSegment, saveWorkflow, saveWorkflowDraft } from '../../../../utils/repository'
 import {
   idSchema,
   marketingEmailSchema,
   purposeSchema,
   namedSchema,
   signupFormSchema,
-  workflowSchema
+  workflowSaveSchema,
+  workflowDraftSchema
 } from '../../../../../shared/validation'
 
 export default defineEventHandler(async (event) => {
@@ -26,7 +27,9 @@ export default defineEventHandler(async (event) => {
     case 'segments':
       return saveSegment(organizationId, parseInput(namedSchema, body).name, id)
     case 'workflows':
-      return saveWorkflow(organizationId, parseInput(workflowSchema, body), id)
+      return body?.draft === true
+        ? saveWorkflowDraft(organizationId, parseInput(workflowDraftSchema, body), id)
+        : saveWorkflow(organizationId, parseInput(workflowSaveSchema, body), id)
     default:
       throw createError({ statusCode: 404 })
   }

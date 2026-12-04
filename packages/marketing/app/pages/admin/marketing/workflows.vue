@@ -23,7 +23,7 @@ const { data: options } = await useAsyncData('marketing:options', useMarketing()
     @page="setPage"
   >
     <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">
-      <p class="text-sm text-muted">
+      <p v-if="!item.draft" class="text-sm text-muted">
         {{ t('marketing.workflowDetails', { revision: item.revision, enrolled: item.enrolled }) }}
       </p>
       <p class="text-sm text-muted">
@@ -35,7 +35,9 @@ const { data: options } = await useAsyncData('marketing:options', useMarketing()
       </p>
       <template #status>
         <UBadge color="neutral" variant="subtle">
-          {{ t(item.paused ? 'marketing.paused' : 'marketing.workflowPublished') }}
+          {{
+            t(item.draft ? 'marketing.workflowDraft' : item.paused ? 'marketing.paused' : 'marketing.workflowPublished')
+          }}
         </UBadge>
       </template>
     </MarketingRecordCard>
