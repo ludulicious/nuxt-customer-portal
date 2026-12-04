@@ -925,6 +925,9 @@ async function checkTopicInvitations(db: Client, emailId: string) {
       assert.deepEqual(payload.to, [reader.email])
       assert.equal(payload.subject, 'Bevestig je aanmelding voor Nieuwsbrief')
       assert.match(payload.text, new RegExp(`/marketing/confirm-topic\\?token=${first.token}&locale=nl`))
+      assert.match(payload.html ?? '', /Ja, houd me op de hoogte/)
+      assert.match(payload.html ?? '', /<h1>Nuxt Customer Portal<\/h1>/)
+      assert.equal(payload.html?.match(/\/marketing\/confirm-topic/g)?.length, 1)
       assert.doesNotMatch(payload.text, /Wachtlijst/)
       assert.equal(payload.headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')
       return { id: 'mock-topic-invite', status: 200 }
@@ -967,7 +970,10 @@ async function checkTopicInvitations(db: Client, emailId: string) {
     kind: 'topic-invitation' as const,
     copy: {
       en: { subject: 'Join {{topic_label}}', body: 'Hello **{{contact_name}}**.' },
-      nl: { subject: 'Schrijf je in voor {{topic_label}}', body: 'Hallo **{{contact_name}}**.' }
+      nl: {
+        subject: 'Schrijf je in voor {{topic_label}}',
+        body: 'Hallo **{{contact_name}}**.\n\n<a class="button" href="{{confirmation_url}}">Zet me op de lijst</a>\n\nTot snel!'
+      }
     }
   }
   const email = await repository.saveMarketingEmail('store', definition)
@@ -999,15 +1005,27 @@ async function checkTopicInvitations(db: Client, emailId: string) {
   const fallbackJob = await queued(fallbackReader.id, waitlist.id)
   const reset = await savePurpose('store', { ...waitlist, invitationEmailId: null }, waitlist.id)
   assert.equal(reset.invitationEmailId, null)
+  await db.query('INSERT INTO public.portal_email_settings(html_template) VALUES($1)', [
+    '<main data-template="custom"><h1>{{brand_name}}</h1>{{body}}</main>'
+  ])
   for (const [job, contact, subject, greeting, linkLabel] of [
-    [dutchJob, dutchReader, 'Schrijf je in voor Wachtlijst', 'Hallo', 'Bevestig je aanmelding'],
+    [dutchJob, dutchReader, 'Schrijf je in voor Wachtlijst', 'Hallo', 'Zet me op de lijst'],
     [fallbackJob, fallbackReader, 'Join Wachtlijst', 'Hello', 'Confirm your subscription']
   ] as const) {
     const sent = await processDelivery(job.id, sender, '', 'en', async (_secret, _job, payload) => {
       assert.equal(payload.subject, subject)
       assert.deepEqual(payload.to, [contact.email])
       assert.match(payload.html ?? '', new RegExp(`${greeting} <strong>Reader</strong>`))
-      assert.ok(payload.html?.includes(`token=${job.token}&amp;locale=nl">${linkLabel}</a>`))
+      assert.match(payload.html ?? '', /<main data-template="custom"><h1>Nuxt Customer Portal<\/h1>/)
+      assert.ok(
+        payload.html?.includes(`href="https://saas.izzi.nl/marketing/confirm-topic?token=${job.token}&amp;locale=nl"`)
+      )
+      assert.match(payload.html ?? '', new RegExp(`>${linkLabel}</a>`))
+      assert.equal(payload.html?.match(/\/marketing\/confirm-topic/g)?.length, 1)
+      if (job === dutchJob) {
+        assert.match(payload.html ?? '', /<a class="button"[^>]+>Zet me op de lijst<\/a><\/p>\s*<p>Tot snel!<\/p>/)
+        assert.match(payload.text, /Zet me op de lijst: https:\/\//)
+      }
       assert.ok(payload.text.includes(`/marketing/confirm-topic?token=${job.token}&locale=nl`))
       assert.ok(payload.text.includes(`/marketing/unsubscribe?token=${contact.unsubscribe}`))
       assert.equal(payload.headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')

@@ -8,13 +8,8 @@ import { webhookSchema } from '../../shared/validation'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import { getOpenTopicInvitation } from './topic-invitations'
 import { stopContact } from './consent'
-import {
-  escapeMarkdown,
-  renderMarketingEmail,
-  renderTopicInvitationEmail,
-  selectEmail,
-  selectEmailLocale
-} from './email-content'
+import { escapeMarkdown, renderMarketingEmail, selectEmail, selectEmailLocale } from './email-content'
+import { renderTopicInvitationEmail } from './topic-invitation-email'
 import { queueWorkflowStep } from './repository'
 import { hasPurposePermission } from './purposes'
 import { senderCredentials, senderRow } from './sender'
@@ -58,8 +53,6 @@ const copy = {
   en: {
     confirmSubject: 'Confirm your email preferences',
     confirmText: 'Review and confirm the email topics you selected at checkout.',
-    invitationSubject: 'Confirm your subscription to',
-    invitationIntro: 'Confirm that you want to receive emails about this topic:',
     footer: 'You received this email because you subscribed to this topic.',
     preferences: 'Manage email preferences',
     unsubscribe: 'Unsubscribe from all emails'
@@ -67,20 +60,18 @@ const copy = {
   nl: {
     confirmSubject: 'Bevestig je e-mailvoorkeuren',
     confirmText: 'Bekijk en bevestig de e-mailonderwerpen die je bij het afrekenen hebt gekozen.',
-    invitationSubject: 'Bevestig je aanmelding voor',
-    invitationIntro: 'Bevestig dat je e-mails wilt ontvangen over dit onderwerp:',
     footer: 'Je ontvangt deze e-mail omdat je je hebt aangemeld voor dit onderwerp.',
     preferences: 'E-mailvoorkeuren beheren',
     unsubscribe: 'Afmelden voor alle e-mails'
   }
 }
-function messagePayload(
+async function messagePayload(
   job: Job,
   recipient: Recipient,
   sender: Sender,
   fallback: Locale,
   invitation?: NonNullable<Awaited<ReturnType<typeof getOpenTopicInvitation>>>
-): Payload {
+): Promise<Payload> {
   const mail = copy[recipient.locale]
   const origin = baseUrl()
   const senderLine = `${sender.sender_name}\n${sender.address}`
@@ -104,29 +95,23 @@ function messagePayload(
     unsubscribe_url: unsubscribeLink
   }
   if (invitation) {
-    const language = copy[invitation.locale]
-    const link = `${origin}/marketing/confirm-topic?token=${invitation.id}&locale=${invitation.locale}`
-    const topic = invitation.purpose_label.replace(/[\r\n]+/g, ' ')
     const snapshot = job.copy
-    if (snapshot) {
-      const locale = selectEmailLocale(snapshot, invitation.locale, fallback)
-      const email = renderTopicInvitationEmail(snapshot[locale], locale, link, { ...placeholders, topic_label: topic })
-      const unsubscribe = copy[locale].unsubscribe
-      const footer = renderDescription(
-        `${escapeMarkdown(sender.sender_name)}\n\n${escapeMarkdown(sender.address)}\n\n[${unsubscribe}](${unsubscribeLink})`
-      )
-      return {
-        ...payload,
-        subject: email.subject,
-        text: `${email.body}\n\n${senderLine}\n${unsubscribe}: ${unsubscribeLink}`,
-        html: `${email.html}<hr>${footer}`,
-        headers: unsubscribeHeaders
-      }
-    }
+    const locale = snapshot ? selectEmailLocale(snapshot, invitation.locale, fallback) : invitation.locale
+    const email = await renderTopicInvitationEmail(
+      locale,
+      {
+        ...placeholders,
+        topic_label: invitation.purpose_label.replace(/[\r\n]+/g, ' '),
+        confirmation_url: `${origin}/marketing/confirm-topic?token=${invitation.id}&locale=${invitation.locale}`
+      },
+      sender.address,
+      snapshot?.[locale]
+    )
     return {
       ...payload,
-      subject: `${language.invitationSubject} ${topic}`,
-      text: `${language.invitationIntro} ${topic}\n\n${link}\n\n${senderLine}\n${language.unsubscribe}: ${unsubscribeLink}`,
+      subject: email.subject,
+      text: email.body,
+      html: email.html,
       headers: unsubscribeHeaders
     }
   }
@@ -227,7 +212,8 @@ async function prepare(id: string, sender: Sender, fallback: Locale) {
       return
     }
     const payload =
-      job.payload ?? messagePayload(job, recipient, sender, fallback, typeof allowed === 'object' ? allowed : undefined)
+      job.payload ??
+      (await messagePayload(job, recipient, sender, fallback, typeof allowed === 'object' ? allowed : undefined))
     await tx.query(
       'UPDATE marketing.delivery SET payload=$2,first_attempt_at=COALESCE(first_attempt_at,now()) WHERE id=$1',
       [id, payload]

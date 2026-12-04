@@ -41,6 +41,21 @@ test('workflow and one-off inputs reference a saved email instead of embedded co
   assert.equal(workflowSchema.safeParse({ name: 'Welcome', steps: [step] }).success, false)
 })
 
+test('the confirmation URL is available in topic invitation messages', () => {
+  const body = '[Get the updates]({{confirmation_url}})'
+  const invitation = { name: 'Guide invitation', copy: { ...copy, en: { ...copy.en, body } } }
+  assert.equal(marketingEmailSchema.safeParse({ ...invitation, kind: 'topic-invitation' }).success, true)
+  assert.equal(marketingEmailSchema.safeParse(invitation).success, false)
+  assert.equal(
+    marketingEmailSchema.safeParse({
+      ...invitation,
+      kind: 'topic-invitation',
+      copy: { ...copy, en: { subject: '{{confirmation_url}}', body } }
+    }).success,
+    false
+  )
+})
+
 test('template delivery keeps language fallback, substitutes values as data, and sanitizes Markdown', () => {
   assert.equal(selectEmail(copy, 'nl', 'en'), copy.nl)
   assert.equal(selectEmail({ ...copy, nl: { subject: '', body: '' } }, 'nl', 'nl'), copy.en)
