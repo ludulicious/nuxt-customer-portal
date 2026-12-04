@@ -126,6 +126,29 @@ export const workflowActionSchema = z.discriminatedUnion('type', [
   emailActionSchema,
   z.object({ type: z.literal('add-to-segment'), segmentId: idSchema })
 ])
+export const maxWorkflowActions = 20
+const checkoutWorkflowSteps = z
+  .array(
+    z.object({
+      waitMinutes: z.int().min(0).max(525600),
+      action: z.union([workflowActionSchema, z.object({ type: z.literal('wait') })])
+    })
+  )
+  .max(maxWorkflowActions * 2 + 1)
+  .superRefine((steps, ctx) => {
+    const actions = steps.filter(({ action }) => action.type !== 'wait').length
+    if (!actions || actions > maxWorkflowActions) {
+      ctx.addIssue({ code: 'custom', message: actions ? 'tooManyWorkflowActions' : 'workflowActionRequired' })
+    }
+    if (
+      steps.some(
+        (step, index) =>
+          steps[index - 1]?.action.type === 'wait' && (step.action.type === 'wait' || step.waitMinutes > 0)
+      )
+    ) {
+      ctx.addIssue({ code: 'custom', message: 'adjacentWorkflowWaits' })
+    }
+  })
 export const checkoutWorkflowSchema = namedSchema.extend({
   kind: z.literal('checkout').optional(),
   purposeId: idSchema,
@@ -151,15 +174,7 @@ export const checkoutWorkflowSchema = namedSchema.extend({
       })
     })
     .optional(),
-  steps: z
-    .array(
-      z.object({
-        waitMinutes: z.number().int().min(0).max(525600),
-        action: workflowActionSchema
-      })
-    )
-    .min(1)
-    .max(20)
+  steps: checkoutWorkflowSteps
 })
 export const appointmentTriggerSchema = z.object({
   productId: idSchema,

@@ -38,7 +38,7 @@ const { data, search, pending, error, query, setPage } = useMarketingCollection(
         </div>
         <UBadge :color="delivery.status === 'failed' ? 'error' : 'neutral'" variant="subtle">{{
           t(
-            delivery.kind === 'segment' && delivery.status === 'delivered'
+            (delivery.kind === 'segment' || delivery.kind === 'wait') && delivery.status === 'delivered'
               ? 'marketing.contactActivity.state.completed'
               : `marketing.status.${delivery.status}`
           )

@@ -160,8 +160,13 @@ export const listBroadcasts = (storeId: string, query: Query) =>
 export const listDeliveries = (storeId: string, query: Query) =>
   paginated<Delivery>(
     'd.id,d.email,d.kind,d.status,d.error,d.created_at AS "createdAt"',
-    `(SELECT d.id,d.store_id,c.email,CASE WHEN d.segment_id IS NULL THEN d.kind ELSE 'segment' END AS kind,d.status,d.error,d.created_at
+    `(SELECT d.id,d.store_id,c.email,CASE
+       WHEN d.segment_id IS NOT NULL THEN 'segment'
+       WHEN v.steps->d.step->'action'->>'type'='wait' THEN 'wait'
+       ELSE d.kind END AS kind,d.status,d.error,d.created_at
        FROM marketing.delivery d JOIN marketing.contact c ON c.id=d.contact_id
+       LEFT JOIN marketing.enrollment e ON e.id=d.enrollment_id
+       LEFT JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
        UNION ALL
        SELECT a.id,r.store_id,r.email,'appointment',a.status,a.error,a.created_at
        FROM marketing.appointment_delivery a JOIN marketing.appointment_run r ON r.id=a.run_id) d`,
@@ -294,6 +299,9 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
       const segmentNames = new Map(targets.map(({ id, name }) => [id, name]))
       const steps = orderedSteps.map((step) => {
         const { action } = step
+        if (action.type === 'wait') {
+          return step
+        }
         if (action.type === 'add-to-segment') {
           const segmentName = segmentNames.get(action.segmentId)
           if (!segmentName || kind !== 'checkout') {

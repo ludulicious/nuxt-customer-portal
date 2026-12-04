@@ -146,11 +146,17 @@ async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
     return false
   }
   if (job.enrollment_id) {
-    const [enrollment] = await rows<{ state: string; paused: boolean; purpose_id: string | null }>(
-      `SELECT e.state,w.paused,v.purpose_id FROM marketing.enrollment e JOIN marketing.workflow w ON w.id=e.workflow_id
+    const [enrollment] = await rows<{
+      state: string
+      paused: boolean
+      purpose_id: string | null
+      is_wait: boolean | null
+    }>(
+      `SELECT e.state,w.paused,v.purpose_id,v.steps->$2::integer->'action'->>'type'='wait' AS is_wait
+       FROM marketing.enrollment e JOIN marketing.workflow w ON w.id=e.workflow_id
        JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
        WHERE e.id=$1 FOR SHARE OF w`,
-      [job.enrollment_id],
+      [job.enrollment_id, job.step],
       tx
     )
     if (
@@ -159,7 +165,7 @@ async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
     ) {
       return false
     }
-    return enrollment.paused ? 'paused' : true
+    return enrollment.paused ? 'paused' : enrollment.is_wait ? 'wait' : true
   }
   const [member] = await rows<{ purpose_id: string | null }>(
     `SELECT b.purpose_id FROM marketing.broadcast b JOIN marketing.membership m ON m.segment_id=b.segment_id
@@ -197,8 +203,10 @@ async function prepare(id: string, sender: Sender | undefined, fallback: Locale)
       await tx.query("UPDATE marketing.delivery SET status='skipped' WHERE id=$1", [id])
       return
     }
-    if (job.segment_id && job.enrollment_id && job.step !== null) {
-      await addMembership(tx, job.store_id, job.contact_id, job.segment_id)
+    if ((job.segment_id || allowed === 'wait') && job.enrollment_id && job.step !== null) {
+      if (job.segment_id) {
+        await addMembership(tx, job.store_id, job.contact_id, job.segment_id)
+      }
       await tx.query("UPDATE marketing.delivery SET status='delivered',attempts=attempts+1 WHERE id=$1", [id])
       await queueWorkflowStep(tx, job.enrollment_id, job.step + 1)
       return true
@@ -320,7 +328,9 @@ export async function processMarketingDeliveries(storeId: string, fallback: Loca
     `SELECT d.id FROM marketing.delivery d
      LEFT JOIN marketing.enrollment e ON e.id=d.enrollment_id
      LEFT JOIN marketing.workflow w ON w.id=e.workflow_id
-     WHERE d.store_id=$1 AND d.status='queued' AND d.due_at<=now() AND ($2::boolean OR d.segment_id IS NOT NULL)
+     LEFT JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
+     WHERE d.store_id=$1 AND d.status='queued' AND d.due_at<=now()
+       AND ($2::boolean OR d.segment_id IS NOT NULL OR v.steps->d.step->'action'->>'type'='wait')
        AND (NOT COALESCE(w.paused,false) OR e.state<>'active') ORDER BY d.due_at,d.id LIMIT 40`,
     [storeId, !!sender]
   )
