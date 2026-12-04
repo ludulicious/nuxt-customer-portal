@@ -81,7 +81,7 @@ watch(
       :style="checkoutThemeStyle(preview.appearance)"
       :lang="language"
     >
-      <ProductsCheckoutQuestion
+      <PortalFormQuestion
         v-for="question in preview.questions"
         :key="question.id"
         v-model="answers[question.id]"

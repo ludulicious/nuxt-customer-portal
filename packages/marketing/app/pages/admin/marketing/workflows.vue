@@ -66,7 +66,9 @@ async function change(input: WorkflowInput | Workflow) {
           ? 'marketing.signup.invalidTrigger'
           : cause.data?.data?.code === 'INVALID_APPOINTMENT_PRODUCT'
             ? 'marketing.chooseAppointmentProduct'
-            : 'marketing.saveFailed'
+            : cause.data?.data?.code === 'INVALID_WORKFLOW_SEGMENT'
+              ? 'marketing.chooseSegment'
+              : 'marketing.saveFailed'
     )
   } finally {
     busy.value = false
@@ -101,6 +103,7 @@ async function change(input: WorkflowInput | Workflow) {
       v-if="editing === null"
       :emails="emails ?? []"
       :purposes="options?.purposes ?? []"
+      :segments="options?.segments ?? []"
       :checkout-forms="checkoutForms ?? []"
       :signup-forms="signupForms ?? []"
       :appointment-products="appointmentProducts?.products ?? null"
@@ -158,6 +161,7 @@ async function change(input: WorkflowInput | Workflow) {
         :workflow="workflow"
         :emails="emails ?? []"
         :purposes="options?.purposes ?? []"
+        :segments="options?.segments ?? []"
         :checkout-forms="checkoutForms ?? []"
         :signup-forms="signupForms ?? []"
         :appointment-products="appointmentProducts?.products ?? null"

@@ -5,12 +5,14 @@ import type {
   CheckoutTriggerForm,
   MarketingEmailOption,
   SignupFormOption,
+  Segment,
   Workflow,
   WorkflowStep
 } from '../../shared/types'
 import {
   appointmentWorkflowSchema,
   checkoutWorkflowSchema,
+  type SignupTrigger,
   workflowActionSchema,
   type WorkflowInput
 } from '../../shared/validation'
@@ -24,6 +26,7 @@ import {
 const props = defineProps<{
   workflow?: Workflow
   emails: MarketingEmailOption[]
+  segments: Pick<Segment, 'id' | 'name'>[]
   purposes: { id: string; name: string }[]
   checkoutForms: CheckoutTriggerForm[]
   signupForms: SignupFormOption[]
@@ -54,7 +57,7 @@ function makeStep(step?: WorkflowStep) {
     key: nextKey++,
     duration: workflowDuration(step && 'waitMinutes' in step ? step.waitMinutes : 0),
     timing: step && 'timing' in step ? structuredClone(toRaw(step.timing)) : beforeStart(),
-    action: { type: 'email' as const, emailId: step?.action?.emailId ?? '' }
+    action: step?.action ? { ...step.action } : ({ type: 'email' as const, emailId: '' } as WorkflowStep['action'])
   }
 }
 const state = reactive({
@@ -62,7 +65,13 @@ const state = reactive({
   name: props.workflow?.name ?? '',
   purposeId: props.workflow?.kind === 'checkout' ? (props.workflow.purposeId ?? '') : '',
   triggers: props.workflow?.kind === 'checkout' ? props.workflow.triggers.map((trigger) => ({ ...trigger })) : [],
-  signupFormIds: props.workflow?.kind === 'checkout' ? [...(props.workflow.signupFormIds ?? [])] : [],
+  signupTriggers:
+    props.workflow?.kind === 'checkout'
+      ? (
+          props.workflow.signupTriggers ??
+          (props.workflow.signupFormIds ?? []).map((formId): SignupTrigger => ({ formId, condition: null }))
+        ).map((trigger) => ({ formId: trigger.formId, condition: trigger.condition ? { ...trigger.condition } : null }))
+      : [],
   appointmentTrigger:
     props.workflow?.kind === 'appointment'
       ? { ...props.workflow.appointmentTrigger }
@@ -73,7 +82,9 @@ const appointment = computed(() => state.kind === 'appointment')
 const schema = useProductFormSchema(
   computed(() => (appointment.value ? appointmentWorkflowSchema : checkoutEditorSchema)),
   (issue) => {
-    if (['duplicateTrigger', 'durationTooLong', 'beforeStartRequired'].includes(issue.message)) {
+    if (
+      ['duplicateTrigger', 'duplicateSignupTrigger', 'durationTooLong', 'beforeStartRequired'].includes(issue.message)
+    ) {
       return t(`marketing.${issue.message}`)
     }
     if (issue.path.at(-1) === 'purposeId') {
@@ -81,6 +92,9 @@ const schema = useProductFormSchema(
     }
     if (issue.path.at(-1) === 'productId') {
       return t('marketing.chooseAppointmentProduct')
+    }
+    if (issue.path.at(-1) === 'segmentId') {
+      return t('marketing.chooseSegment')
     }
     if (issue.path.at(-1) === 'emailId') {
       return t('marketing.chooseEmailRequired')
@@ -109,11 +123,23 @@ const options = computed(() =>
     .filter((email) => email.kind === (appointment.value ? 'appointment' : 'marketing'))
     .map((email) => ({ value: email.id, label: email.name }))
 )
+const appointmentPreviewSteps = computed(() =>
+  state.steps.map(({ timing, action }) => ({
+    timing,
+    action: { type: 'email' as const, emailId: action.type === 'email' ? action.emailId : '' }
+  }))
+)
+const segmentOptions = computed(() => props.segments.map(({ id, name }) => ({ value: id, label: name })))
+const actionOptions = computed(() => [
+  { value: 'email' as const, label: t('marketing.emailAction') },
+  { value: 'add-to-segment' as const, label: t('marketing.segmentAction') }
+])
+const needsEmail = computed(() => state.steps.some(({ action }) => action.type === 'email'))
 watch(
   () => state.kind,
   () => {
     for (const step of state.steps) {
-      step.action.emailId = ''
+      step.action = { type: 'email', emailId: '' }
     }
   }
 )
@@ -196,7 +222,7 @@ function move(index: number, delta: number) {
         </template>
       </MarketingAlert>
       <MarketingAlert
-        v-if="!options.length"
+        v-if="needsEmail && !options.length"
         color="warning"
         :title="t(appointment ? 'marketing.appointmentEmailRequired' : 'marketing.emailRequired')"
       >
@@ -243,7 +269,7 @@ function move(index: number, delta: number) {
             <MarketingWorkflowTriggers
               v-else
               v-model="state.triggers"
-              v-model:signup-form-ids="state.signupFormIds"
+              v-model:signup-triggers="state.signupTriggers"
               :forms="compatibleForms"
               :signup-forms="signupForms"
               :purpose-id="state.purposeId"
@@ -291,8 +317,14 @@ function move(index: number, delta: number) {
             <div class="space-y-3 rounded-lg border border-default bg-default p-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-3">
-                  <UIcon name="i-lucide-mail" class="size-5 shrink-0 text-primary" aria-hidden="true" />
-                  <p class="font-semibold">{{ t('marketing.emailAction') }}</p>
+                  <UIcon
+                    :name="step.action.type === 'email' ? 'i-lucide-mail' : 'i-lucide-tags'"
+                    class="size-5 shrink-0 text-primary"
+                    aria-hidden="true"
+                  />
+                  <p class="font-semibold">
+                    {{ t(step.action.type === 'email' ? 'marketing.emailAction' : 'marketing.segmentAction') }}
+                  </p>
                 </div>
                 <div class="flex items-center">
                   <UButton
@@ -326,7 +358,24 @@ function move(index: number, delta: number) {
                   />
                 </div>
               </div>
-              <UFormField :name="'steps.' + index + '.action.emailId'" :label="t('marketing.emailDefinition')" required>
+              <UFormField v-if="!appointment" :name="`steps.${index}.action.type`" :label="t('marketing.actionType')">
+                <USelect
+                  :model-value="step.action.type"
+                  :items="actionOptions"
+                  :disabled="busy"
+                  class="w-full sm:w-auto"
+                  @update:model-value="
+                    step.action =
+                      $event === 'email' ? { type: 'email', emailId: '' } : { type: 'add-to-segment', segmentId: '' }
+                  "
+                />
+              </UFormField>
+              <UFormField
+                v-if="step.action.type === 'email'"
+                :name="'steps.' + index + '.action.emailId'"
+                :label="t('marketing.emailDefinition')"
+                required
+              >
                 <USelectMenu
                   v-model="step.action.emailId"
                   :items="options"
@@ -334,6 +383,16 @@ function move(index: number, delta: number) {
                   :placeholder="t('marketing.chooseEmail')"
                   :aria-label="t('marketing.emailDefinition')"
                   :disabled="!options.length"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField v-else :name="`steps.${index}.action.segmentId`" :label="t('marketing.segment')" required>
+                <USelectMenu
+                  v-model="step.action.segmentId"
+                  :items="segmentOptions"
+                  value-key="value"
+                  :placeholder="t('marketing.chooseSegment')"
+                  :aria-label="t('marketing.segment')"
                   class="w-full"
                 />
               </UFormField>
@@ -358,7 +417,7 @@ function move(index: number, delta: number) {
             :disabled="state.steps.length >= 20"
             @click="state.steps.push(makeStep())"
           >
-            {{ t('marketing.addStep') }}
+            {{ t(appointment ? 'marketing.addStep' : 'marketing.addAction') }}
           </UButton>
         </div>
       </UFormField>
@@ -366,7 +425,7 @@ function move(index: number, delta: number) {
         <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
           t('marketing.cancel')
         }}</UButton>
-        <UButton type="submit" :disabled="!options.length" :loading="busy">{{
+        <UButton type="submit" :disabled="needsEmail && !options.length" :loading="busy">{{
           t(appointment && !workflow ? 'marketing.savePausedWorkflow' : 'marketing.publish')
         }}</UButton>
       </div>
@@ -375,7 +434,7 @@ function move(index: number, delta: number) {
   <MarketingAppointmentSchedulePreview
     v-if="previewOpen"
     v-model:open="previewOpen"
-    :steps="state.steps"
+    :steps="appointmentPreviewSteps"
     :emails="emails"
     :trigger-date="state.appointmentTrigger.date"
     :product-id="state.appointmentTrigger.productId"

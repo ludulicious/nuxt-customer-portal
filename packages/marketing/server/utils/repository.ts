@@ -15,6 +15,7 @@ import type {
   Purpose,
   Segment,
   SignupForm,
+  SignupFormOption,
   Workflow
 } from '../../shared/types'
 import type {
@@ -25,6 +26,7 @@ import type {
   MarketingEmailInput,
   PurposeListQuery,
   SendBroadcastInput,
+  SignupTrigger,
   WorkflowInput,
   WorkflowTrigger
 } from '../../shared/validation'
@@ -34,6 +36,7 @@ import { stopContact } from './consent-history'
 import { hasPurposePermission, requirePurpose } from './purposes'
 import { requireAppointmentWorkflowProduct } from './appointment-workflows'
 import { durationMinutes } from '../../shared/workflow-timing'
+import { validSignupCondition } from '../../shared/signup-form'
 
 type Query = { search: string; page: number }
 type Choice = { id: string; name: string }
@@ -97,10 +100,12 @@ export const listSegments = (storeId: string, query: Query) =>
 export const listWorkflows = (storeId: string, query: Query) =>
   paginated<Workflow>(
     `w.id,w.name,w.kind,w.revision,w.paused,v.purpose_id AS "purposeId",v.appointment_trigger AS "appointmentTrigger",
-      (SELECT jsonb_agg(step - 'copy' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
+      (SELECT jsonb_agg(step - 'copy' - 'segmentName' ORDER BY position) FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS items(step,position)) AS steps,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('type','checkout-opt-in','formId',t.form_id,'questionId',t.question_id)
         ORDER BY t.form_id,t.question_id) FROM marketing.workflow_checkout_trigger t WHERE t.workflow_id=w.id), '[]') AS triggers,
       ARRAY(SELECT t.form_id FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id ORDER BY t.form_id) AS "signupFormIds",
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('formId',t.form_id,'condition',t.condition) ORDER BY t.form_id)
+        FROM marketing.signup_workflow_trigger t WHERE t.store_id=w.store_id AND t.workflow_id=w.id),'[]') AS "signupTriggers",
       CASE WHEN w.kind='appointment'
         THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
         ELSE (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) END AS enrolled`,
@@ -121,9 +126,8 @@ export const listPurposes = (storeId: string, query: PurposeListQuery) =>
   )
 export const listSignupForms = (storeId: string, query: Query) =>
   paginated<SignupForm>(
-    `id,name,slug,purpose_id AS "purposeId",copy,published,revision,
-     (SELECT p.label FROM marketing.purpose p WHERE p.store_id=f.store_id AND p.id=f.purpose_id) AS "topicLabel"`,
-    'marketing.signup_form f',
+    'id,name,slug,purpose_id AS "purposeId",copy,published,revision,questions',
+    'marketing.signup_form',
     'store_id=$1 AND name ILIKE $2',
     'lower(name),id',
     storeId,
@@ -156,7 +160,7 @@ export const listBroadcasts = (storeId: string, query: Query) =>
 export const listDeliveries = (storeId: string, query: Query) =>
   paginated<Delivery>(
     'd.id,d.email,d.kind,d.status,d.error,d.created_at AS "createdAt"',
-    `(SELECT d.id,d.store_id,c.email,d.kind,d.status,d.error,d.created_at
+    `(SELECT d.id,d.store_id,c.email,CASE WHEN d.segment_id IS NULL THEN d.kind ELSE 'segment' END AS kind,d.status,d.error,d.created_at
        FROM marketing.delivery d JOIN marketing.contact c ON c.id=d.contact_id
        UNION ALL
        SELECT a.id,r.store_id,r.email,'appointment',a.status,a.error,a.created_at
@@ -175,7 +179,10 @@ export async function marketingOptions(storeId: string) {
        WHERE w.store_id=$1 AND w.kind='checkout' ORDER BY lower(w.name),w.id`,
       [storeId]
     ),
-    rows<Choice>('SELECT id,name FROM marketing.purpose WHERE store_id=$1 ORDER BY lower(name),id', [storeId])
+    rows<Choice & Pick<Purpose, 'label'>>(
+      'SELECT id,name,label FROM marketing.purpose WHERE store_id=$1 ORDER BY lower(name),id',
+      [storeId]
+    )
   ])
   return { segments, workflows, purposes }
 }
@@ -275,12 +282,26 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
           : input.steps
       const definitions = await rows<Pick<MarketingEmail, 'id' | 'copy'>>(
         'SELECT id,copy FROM marketing.email_definition WHERE store_id=$1 AND id=ANY($2::text[]) AND kind=$3',
-        [storeId, orderedSteps.map((step) => step.action.emailId), emailKind],
+        [storeId, orderedSteps.flatMap(({ action }) => (action.type === 'email' ? [action.emailId] : [])), emailKind],
         tx
       )
       const copies = new Map(definitions.map((email) => [email.id, email.copy]))
+      const targets = await rows<Choice>(
+        'SELECT id,name FROM marketing.segment WHERE store_id=$1 AND id=ANY($2::text[]) FOR SHARE',
+        [storeId, orderedSteps.flatMap(({ action }) => (action.type === 'add-to-segment' ? [action.segmentId] : []))],
+        tx
+      )
+      const segmentNames = new Map(targets.map(({ id, name }) => [id, name]))
       const steps = orderedSteps.map((step) => {
-        const copy = copies.get(step.action.emailId)
+        const { action } = step
+        if (action.type === 'add-to-segment') {
+          const segmentName = segmentNames.get(action.segmentId)
+          if (!segmentName || kind !== 'checkout') {
+            throw createError({ statusCode: 409, data: { code: 'INVALID_WORKFLOW_SEGMENT' } })
+          }
+          return { ...step, segmentName }
+        }
+        const copy = copies.get(action.emailId)
         if (!copy) {
           throw notFound()
         }
@@ -310,33 +331,13 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
             tx
           ))
         await replaceCheckoutTriggers(tx, storeId, workflow.id, input.purposeId, triggers)
-        const signupIds = [
-          ...new Set(
-            input.signupFormIds ??
-              (
-                await rows<{ form_id: string }>(
-                  'SELECT form_id FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND workflow_id=$2',
-                  [storeId, workflow.id],
-                  tx
-                )
-              ).map(({ form_id }) => form_id)
-          )
-        ]
-        const validSignupForms = await rows(
-          'SELECT id FROM marketing.signup_form WHERE store_id=$1 AND purpose_id=$2 AND id=ANY($3::text[]) ORDER BY id FOR SHARE',
-          [storeId, input.purposeId, signupIds],
-          tx
-        )
-        if (validSignupForms.length !== signupIds.length) {
-          throw createError({ statusCode: 409, data: { code: 'INVALID_SIGNUP_TRIGGER' } })
-        }
-        await tx.query('DELETE FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND workflow_id=$2', [
+        await replaceSignupTriggers(
+          tx,
           storeId,
-          workflow.id
-        ])
-        await tx.query(
-          'INSERT INTO marketing.signup_workflow_trigger(store_id,workflow_id,form_id) SELECT $1,$2,id FROM unnest($3::text[]) AS forms(id)',
-          [storeId, workflow.id, signupIds]
+          workflow.id,
+          input.purposeId,
+          input.signupTriggers,
+          input.signupFormIds
         )
       }
       await tx.query(
@@ -356,6 +357,54 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
   } catch (error) {
     uniqueName(error)
   }
+}
+
+async function replaceSignupTriggers(
+  tx: PoolClient,
+  storeId: string,
+  workflowId: string,
+  purposeId: string,
+  triggers?: SignupTrigger[],
+  formIds?: string[]
+) {
+  const existing = triggers
+    ? []
+    : await rows<SignupTrigger>(
+        'SELECT form_id AS "formId",condition FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND workflow_id=$2',
+        [storeId, workflowId],
+        tx
+      )
+  const selected =
+    triggers ??
+    (formIds
+      ? [...new Set(formIds)].map((formId) => ({
+          formId,
+          condition: existing.find((rule) => rule.formId === formId)?.condition ?? null
+        }))
+      : existing)
+  const forms = await rows<Pick<SignupFormOption, 'id' | 'questions'>>(
+    'SELECT id,questions FROM marketing.signup_form WHERE store_id=$1 AND purpose_id=$2 AND id=ANY($3::text[]) ORDER BY id FOR SHARE',
+    [storeId, purposeId, selected.map(({ formId }) => formId)],
+    tx
+  )
+  const questionsByForm = new Map(forms.map(({ id, questions }) => [id, questions]))
+  if (
+    selected.some(({ formId, condition }) => {
+      const questions = questionsByForm.get(formId)
+      return !questions || !validSignupCondition(questions, condition)
+    })
+  ) {
+    throw createError({ statusCode: 409, data: { code: 'INVALID_SIGNUP_TRIGGER' } })
+  }
+  await tx.query('DELETE FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND workflow_id=$2', [
+    storeId,
+    workflowId
+  ])
+  await tx.query(
+    `INSERT INTO marketing.signup_workflow_trigger(store_id,workflow_id,form_id,condition)
+     SELECT $1,$2,"formId",condition FROM jsonb_to_recordset($3::jsonb) AS forms("formId" text,condition jsonb)`,
+    [storeId, workflowId, JSON.stringify(selected)]
+  )
 }
 
 async function replaceCheckoutTriggers(
@@ -512,8 +561,9 @@ export async function editContact(
 }
 export async function queueWorkflowStep(tx: PoolClient, enrollmentId: string, step: number) {
   const result = await tx.query(
-    `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,enrollment_id,step,copy,due_at,created_at)
+    `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,enrollment_id,step,copy,segment_id,due_at,created_at)
      SELECT $2,e.store_id,e.contact_id,$3,'workflow',e.id,$4,v.steps->$4::integer->'copy',
+            v.steps->$4::integer->'action'->>'segmentId',
             now() + make_interval(mins => (v.steps->$4::integer->>'waitMinutes')::integer),statement_timestamp()
      FROM marketing.enrollment e JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
      WHERE e.id=$1 AND e.state='active' AND v.steps->$4::integer IS NOT NULL

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { FormAnswerSnapshot } from '@nuxt-customer-portal/core/shared/forms'
 import { createError } from 'h3'
 import type { PoolClient } from 'pg'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
@@ -38,15 +39,16 @@ export async function queueTopicConfirmation(
     locale: Locale
     invitedBy?: string
     invitationEmailId?: string | null
-    signup?: { formId: string; workflowIds: string[]; wording: string }
+    signup?: { formId: string; workflowIds: string[]; wording: string; answers: FormAnswerSnapshot[] }
   }
 ) {
   const { storeId, contactId, purposeId, signup } = input
   const invitationId = randomUUID()
   await tx.query(
     `INSERT INTO marketing.topic_invitation
-      (id,store_id,contact_id,purpose_id,purpose_label,locale,invited_by,expires_at,signup_form_id,signup_workflow_ids,signup_wording)
-     VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '48 hours',$8,$9,$10)`,
+      (id,store_id,contact_id,purpose_id,purpose_label,locale,invited_by,expires_at,
+       signup_form_id,signup_workflow_ids,signup_wording,signup_answers)
+     VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '48 hours',$8,$9,$10,$11)`,
     [
       invitationId,
       storeId,
@@ -57,7 +59,8 @@ export async function queueTopicConfirmation(
       input.invitedBy ?? null,
       signup?.formId ?? null,
       signup?.workflowIds ?? [],
-      signup?.wording ?? null
+      signup?.wording ?? null,
+      signup ? JSON.stringify(signup.answers) : null
     ]
   )
   await tx.query(

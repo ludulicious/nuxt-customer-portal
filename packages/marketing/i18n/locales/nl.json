@@ -92,8 +92,14 @@
       "appointmentRun": "Afspraakworkflow",
       "waiting": "Wacht op eerdere stappen",
       "notSent": "Niet verzonden",
+      "notRun": "Niet uitgevoerd",
       "refresh": "Vernieuwen",
-      "state": { "active": "In behandeling", "paused": "Gepauzeerd", "completed": "Voltooid", "stopped": "Gestopt" },
+      "state": {
+        "active": "In behandeling",
+        "paused": "Gepauzeerd",
+        "completed": "Voltooid",
+        "stopped": "Gestopt"
+      },
       "event": {
         "requested": "Aanmelding aangevraagd",
         "invited": "Uitnodiging in wachtrij",
@@ -174,7 +180,8 @@
       "workflow": "Workflow-e-mail",
       "broadcast": "Losse e-mail",
       "appointment": "Afspraakmail uit workflow",
-      "topic-invitation": "Uitnodiging voor een onderwerp"
+      "topic-invitation": "Uitnodiging voor een onderwerp",
+      "segment": "Toevoegen aan segment"
     },
     "permission": {
       "confirmSignup": "Bevestig je aanmelding",
@@ -199,7 +206,7 @@
     },
     "signup": {
       "forms": "Aanmeldformulieren",
-      "intro": "Maak een deelbaar formulier met naam en e-mailadres voor een gids, wachtlijst of ander e-mailonderwerp.",
+      "intro": "Maak een deelbaar aanmeldformulier met eigen vragen voor een gids, wachtlijst of ander e-mailonderwerp.",
       "empty": "Nog geen aanmeldformulieren",
       "emptyHelp": "Maak een formulier en koppel het aan een workflow om na bevestiging een bericht te sturen.",
       "new": "Nieuw aanmeldformulier",
@@ -217,9 +224,9 @@
       "previewHelp": "Aanmeldingen in dit voorbeeld worden niet opgeslagen en versturen geen e-mails.",
       "previewComplete": "Voorbeeld voltooid. Bij een echte aanmelding ontvang je een bevestigingsmail.",
       "previewAgain": "Opnieuw proberen",
-      "triggerHelp": "Start deze workflow zodra iemand het e-mailadres bevestigt na het invullen van een van deze formulieren.",
+      "triggerHelp": "Start deze workflow nadat iemand het e-mailadres heeft bevestigd. Kies een veld om te bepalen welke aanmeldingen meetellen.",
       "chooseForms": "Kies aanmeldformulieren",
-      "invalidTrigger": "Kies aanmeldformulieren met hetzelfde toestemmingsdoel als de workflow.",
+      "invalidTrigger": "Kies formulieren voor dit toestemmingsdoel en geldige waarden voor de velden.",
       "purposeInUse": "Verwijder dit formulier uit de gekoppelde workflows voordat je het toestemmingsdoel wijzigt.",
       "name": "Naam",
       "email": "E-mailadres",
@@ -229,7 +236,17 @@
       "sent": "Bekijk je inbox voor een bevestigingsmail.",
       "changed": "Dit formulier is gewijzigd. Controleer het en verstuur het opnieuw.",
       "unavailable": "Dit aanmeldformulier is tijdelijk niet beschikbaar. Probeer het later opnieuw.",
-      "rateLimited": "Te veel aanmeldpogingen. Probeer het over een minuut opnieuw."
+      "rateLimited": "Te veel aanmeldpogingen. Probeer het over een minuut opnieuw.",
+      "anyAnswer": "Elke aanmelding",
+      "matchField": "Starten bij",
+      "matchAnswer": "Antwoord is",
+      "includesAnswer": "Antwoord bevat",
+      "chooseAnswer": "Kies een antwoord",
+      "questionInUse": "Pas de startregel van de workflow aan voordat je dit veld of antwoord verwijdert of wijzigt.",
+      "previewFailed": "Het voorbeeld kon niet worden geladen. Controleer de antwoordopties en schuifregelaar.",
+      "requiredAnswer": "Beantwoord deze vraag.",
+      "invalidAnswer": "Voer een geldig antwoord in.",
+      "nameEmailHelp": "Naam en e-mailadres staan op elk aanmeldformulier."
     },
     "emails": "E-mailteksten",
     "editEmail": "E-mailtekst bewerken",
@@ -263,7 +280,7 @@
     "invalidCheckoutTrigger": "Kies een beschikbare aanmeldvraag met hetzelfde toestemmingsdoel als de workflow.",
     "duplicateTrigger": "Deze vraag start de workflow al.",
     "workflowSequence": "Stappen van de workflow",
-    "waitZero": "Zet alle velden op nul om direct te verzenden.",
+    "waitZero": "Zet alle velden op nul om de actie direct uit te voeren.",
     "emailAction": "E-mail verzenden",
     "placeholders": {
       "contact_name": "Contactnaam",
@@ -317,7 +334,7 @@
     "whenBooked": "Bij het boeken",
     "appointmentStarts": "Afspraak begint",
     "savePausedWorkflow": "Gepauzeerde workflow opslaan",
-    "waitDuration": "Wachttijd vóór deze e-mail",
+    "waitDuration": "Wachttijd vóór deze actie",
     "durationTooLong": "Vul een duur van maximaal 365 dagen in.",
     "beforeStartRequired": "Vul een duur groter dan nul in.",
     "emailKindLabel": "E-mailtype",
@@ -384,6 +401,12 @@
       "unavailable": "Deze contactpersoon kan deze uitnodiging niet ontvangen.",
       "senderRequired": "Configureer de afzenderinstellingen om uitnodigingen te versturen.",
       "liveStoreRequired": "Uitnodigingen zijn beschikbaar in de live-modus."
-    }
+    },
+    "actionType": "Actietype",
+    "addAction": "Actie toevoegen",
+    "segmentAction": "Toevoegen aan segment",
+    "segmentStep": "Toevoegen aan segment · {name}",
+    "chooseSegment": "Kies een segment",
+    "duplicateSignupTrigger": "Kies elk aanmeldformulier één keer."
   }
 }

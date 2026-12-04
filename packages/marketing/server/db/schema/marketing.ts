@@ -15,8 +15,9 @@ import {
   uuid
 } from 'drizzle-orm/pg-core'
 import { organization, user } from '@nuxt-customer-portal/core/schema'
+import type { FormAnswerSnapshot } from '@nuxt-customer-portal/core/shared/forms'
 import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
-import type { AppointmentWorkflowInput, EmailKind } from '../../../shared/validation'
+import type { AppointmentWorkflowInput, EmailKind, SignupTrigger } from '../../../shared/validation'
 import type { EmailSnapshot, Purpose, SignupForm, StoredWorkflowStep } from '../../../shared/types'
 
 const schema = pgSchema('marketing')
@@ -101,6 +102,7 @@ export const signupForm = schema.table(
     slug: text('slug').notNull(),
     purposeId: text('purpose_id').notNull(),
     copy: jsonb('copy').$type<SignupForm['copy']>().notNull(),
+    questions: jsonb('questions').$type<SignupForm['questions']>().notNull().default([]),
     revision: integer('revision').notNull().default(1),
     published: boolean('published').notNull().default(false)
   },
@@ -126,6 +128,7 @@ export const topicInvitation = schema.table(
       .notNull()
       .default(sql`'{}'`),
     signupWording: text('signup_wording'),
+    signupAnswers: jsonb('signup_answers').$type<FormAnswerSnapshot[]>(),
     createdAt: createdAt(),
     expiresAt: timestampColumn('expires_at').notNull(),
     confirmedAt: timestampColumn('confirmed_at'),
@@ -243,7 +246,8 @@ export const signupWorkflowTrigger = schema.table(
   {
     storeId: text('store_id').notNull(),
     workflowId: text('workflow_id').notNull(),
-    formId: text('form_id').notNull()
+    formId: text('form_id').notNull(),
+    condition: jsonb('condition').$type<NonNullable<SignupTrigger['condition']>>()
   },
   (t) => [
     primaryKey({ columns: [t.workflowId, t.formId] }),
@@ -373,6 +377,7 @@ export const delivery = schema.table(
     step: integer('step'),
     confirmationToken: text('confirmation_token'),
     topicInvitationId: text('topic_invitation_id'),
+    segmentId: text('segment_id'),
     copy: jsonb('copy').$type<EmailSnapshot>(),
     status: text('status').notNull().default('queued'),
     dueAt: timestampColumn('due_at').notNull().defaultNow(),
@@ -391,6 +396,11 @@ export const delivery = schema.table(
     }),
     check('delivery_kind_check', sql`${t.kind} IN ('confirmation','topic-invitation','workflow','broadcast')`),
     check('delivery_topic_invitation_check', sql`(${t.kind}='topic-invitation')=(${t.topicInvitationId} IS NOT NULL)`),
+    foreignKey({ columns: [t.storeId, t.segmentId], foreignColumns: [segment.storeId, segment.id] }),
+    check(
+      'delivery_segment_check',
+      sql`${t.segmentId} IS NULL OR (${t.kind}='workflow' AND ${t.enrollmentId} IS NOT NULL AND ${t.step} IS NOT NULL)`
+    ),
     check(
       'delivery_status_check',
       sql`${t.status} IN ('queued','accepted','delivered','bounced','complained','failed','skipped')`

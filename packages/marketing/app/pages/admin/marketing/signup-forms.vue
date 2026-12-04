@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
-import type { Locale, SignupForm } from '../../../../shared/types'
+import type { SignupForm } from '../../../../shared/types'
 import type { SignupFormInput } from '../../../../shared/validation'
 
-const { t, loadLocaleMessages } = useI18n()
+const { t } = useI18n()
 const api = useMarketing()
 const { data, search, pending, error, query, refresh, setPage } = useMarketingCollection('signup-forms')
 const { data: options, error: optionsError } = await useAsyncData('marketing:options', api.options)
@@ -11,34 +10,19 @@ const { data: settings, error: settingsError } = await useAsyncData('marketing:e
 const editing = shallowRef<SignupForm | null>()
 const preview = shallowRef<SignupForm>()
 const previewOpen = ref(false)
-const previewLocale = ref<Locale>('en')
 const busy = ref(false)
 const failure = ref('')
 const createLabel = computed(() =>
   options.value?.purposes.length && settings.value ? t('marketing.signup.new') : undefined
 )
-const previewCopy = computed(() => {
-  const form = preview.value
-  const purpose = options.value?.purposes.find(({ id }) => id === form?.purposeId)
-  if (form && purpose) {
-    const locale = previewLocale.value
-    const languages = portalLanguages.filter(({ value }) => !!form.copy[value].title).map(({ value }) => value)
-    const topic = form.topicLabel?.[locale] || form.topicLabel?.[locale === 'en' ? 'nl' : 'en'] || purpose.name
-    return { ...form.copy[locale], locale, languages, topic, revision: form.revision }
-  }
-  return undefined
-})
+const previewTopic = computed(() => options.value?.purposes.find(({ id }) => id === preview.value?.purposeId))
 
 function edit(form: SignupForm | null) {
   editing.value = form && editing.value?.id === form.id ? undefined : form
   failure.value = ''
 }
 
-async function showPreview(form: SignupForm) {
-  const languages = portalLanguages.filter(({ value }) => !!form.copy[value].title)
-  await Promise.all(languages.map(({ value }) => loadLocaleMessages(value)))
-  const fallback = settings.value?.defaultLocale ?? 'en'
-  previewLocale.value = form.copy[fallback].title ? fallback : (languages[0]?.value ?? fallback)
+function showPreview(form: SignupForm) {
   preview.value = form
   previewOpen.value = true
 }
@@ -52,7 +36,13 @@ async function save(input: SignupFormInput) {
     await Promise.all([refresh(), refreshNuxtData('marketing:signup-form-options')])
   } catch (error) {
     const code = (error as { data?: { data?: { code?: string } } }).data?.data?.code
-    failure.value = t(code === 'SIGNUP_PURPOSE_IN_USE' ? 'marketing.signup.purposeInUse' : 'marketing.saveFailed')
+    failure.value = t(
+      code === 'SIGNUP_PURPOSE_IN_USE'
+        ? 'marketing.signup.purposeInUse'
+        : code === 'SIGNUP_QUESTION_IN_USE'
+          ? 'marketing.signup.questionInUse'
+          : 'marketing.saveFailed'
+    )
   } finally {
     busy.value = false
   }
@@ -143,29 +133,11 @@ async function save(input: SignupFormInput) {
       />
     </template>
   </MarketingList>
-  <UModal
-    v-if="previewOpen && previewCopy"
+  <MarketingSignupFormPreview
+    v-if="previewOpen && preview && previewTopic && settings"
     v-model:open="previewOpen"
-    :title="t('marketing.signup.preview')"
-    :description="t('marketing.signup.previewHelp')"
-  >
-    <template #body>
-      <div class="space-y-4">
-        <UTabs
-          v-if="previewCopy.languages.length > 1"
-          v-model="previewLocale"
-          :items="portalLanguages.filter(({ value }) => previewCopy?.languages.includes(value))"
-          :content="false"
-          variant="link"
-        />
-        <div>
-          <h3 class="text-lg font-semibold">{{ previewCopy.title }}</h3>
-          <p v-if="previewCopy.description" class="mt-1 whitespace-pre-line text-sm text-muted">
-            {{ previewCopy.description }}
-          </p>
-        </div>
-        <MarketingSignupFields :key="previewLocale" :form="previewCopy" preview />
-      </div>
-    </template>
-  </UModal>
+    :draft="preview"
+    :topic="previewTopic"
+    :initial-language="settings.defaultLocale"
+  />
 </template>

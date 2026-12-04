@@ -23,10 +23,13 @@ const workflowRuns = computed(() =>
 )
 const stepLabel = (run: ContactWorkflowProgress, step: ContactWorkflowProgress['steps'][number]) => {
   if (step.status === 'waiting' || (step.status === 'queued' && run.state === 'stopped')) {
-    return copy(run.state === 'stopped' ? 'notSent' : 'waiting')
+    return copy(run.state === 'stopped' ? (step.type === 'add-to-segment' ? 'notRun' : 'notSent') : 'waiting')
   }
   if (step.status === 'queued' && run.state === 'paused') {
     return copy('state.paused')
+  }
+  if (step.type === 'add-to-segment' && step.status === 'delivered') {
+    return copy('state.completed')
   }
   return t(`marketing.status.${step.status}`)
 }
@@ -63,6 +66,23 @@ const stepColor = (status: ContactWorkflowProgress['steps'][number]['status']) =
               {{ copy(`method.${event.method}`) }}<span v-if="event.actor"> · {{ event.actor }}</span>
             </p>
             <p v-if="event.wording" class="text-sm">{{ event.wording }}</p>
+            <dl v-if="event.answers?.length" class="space-y-2 py-2 text-sm">
+              <div v-for="answer in event.answers" :key="answer.questionId">
+                <dt class="font-medium">
+                  <PortalMarkdownView v-if="answer.labelHtml" :html="answer.labelHtml" />
+                  <template v-else>{{ answer.label }}</template>
+                </dt>
+                <dd class="whitespace-pre-wrap">
+                  {{
+                    Array.isArray(answer.value)
+                      ? answer.value.join(', ')
+                      : typeof answer.value === 'boolean'
+                        ? t(answer.value ? 'forms.yes' : 'forms.no')
+                        : answer.value
+                  }}
+                </dd>
+              </div>
+            </dl>
           </li>
         </ol>
       </template>
@@ -93,7 +113,14 @@ const stepColor = (status: ContactWorkflowProgress['steps'][number]['status']) =
                 class="flex flex-wrap items-start justify-between gap-2 py-2 last:pb-0"
               >
                 <div class="min-w-0">
-                  <p class="break-words text-sm">{{ index + 1 }}. {{ step.name || copy('emailStep') }}</p>
+                  <p class="break-words text-sm">
+                    {{ index + 1 }}.
+                    {{
+                      step.type === 'add-to-segment'
+                        ? t('marketing.segmentStep', { name: step.name })
+                        : step.name || copy('emailStep')
+                    }}
+                  </p>
                   <time
                     v-if="step.dueAt && step.status === 'queued' && run.state !== 'stopped'"
                     class="text-xs text-muted"

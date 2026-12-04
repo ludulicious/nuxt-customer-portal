@@ -37,6 +37,7 @@
 - Use an invoice-style Contacts action menu with a dedicated edit form, self-edit protection, consent history, and per-email workflow progress. Apply migration `0007_contact_history.sql`.
 - Keep validation prompts out of unselected contact topic and workflow pickers until a selection changes or the form is submitted.
 - Create and preview standalone Marketing signup forms for a name and email address. Confirmed signups can start matching workflows. Apply migration `0008_signup_forms.sql`.
+- Share the bilingual question editor, Markdown rendering, and answer validation between signup and checkout forms. Match signup workflow triggers to field answers and add contacts to a segment as a timed workflow action. Apply Marketing migration `0009_signup_questions_and_segment_actions.sql`.
 - Add appointment workflows with booking-time emails and reminders scheduled before the appointment. Pending reminders follow rescheduling and stop when a booking is cancelled. Appointment emails use the portal sender.
 - Preview appointment workflow send times using an example date, time, and time zone. Simulate a late booking to see which reminders would be skipped. Open any scheduled email to preview the branded English or Dutch message with the example appointment details.
 - Edit workflow timings in days, hours, and minutes. Apply Marketing migration `0004_appointment_workflows.sql` before using appointment triggers.

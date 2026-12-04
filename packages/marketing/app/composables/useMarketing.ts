@@ -54,7 +54,10 @@ const path = '/api/marketing/admin'
 export const useMarketing = () => ({
   list: <Key extends keyof Resource>(resource: Key, query: { search: string; page: number }) =>
     $fetch<MarketingPage<Resource[Key]>, string>(`${path}/${resource}`, { query }),
-  options: () => $fetch<CheckoutMarketingOptions, string>(`${path}/options`),
+  options: () =>
+    $fetch<Omit<CheckoutMarketingOptions, 'purposes'> & { purposes: Pick<Purpose, 'id' | 'name' | 'label'>[] }, string>(
+      `${path}/options`
+    ),
   emailOptions: () => $fetch<MarketingEmailOption[], string>(`${path}/email-options`),
   appointmentProducts: () => $fetch<{ products: AppointmentProduct[] | null }, string>(`${path}/appointment-products`),
   checkoutTriggerForms: () => $fetch<CheckoutTriggerForm[], string>(`${path}/checkout-trigger-forms`),

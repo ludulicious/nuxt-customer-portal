@@ -99,6 +99,9 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     )
     await db.query(await readFile(new URL('../migrations/0007_contact_history.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0008_signup_forms.sql', import.meta.url), 'utf8'))
+    await db.query(
+      await readFile(new URL('../migrations/0009_signup_questions_and_segment_actions.sql', import.meta.url), 'utf8')
+    )
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -1149,7 +1152,8 @@ async function checkSignupForms(db: Client) {
   const { savePurpose } = await import('../server/utils/purposes')
   const { saveSignupForm, liveSignupForm, publicSignupCopy } = await import('../server/utils/signup-forms')
   const { submitSignupForm } = await import('../server/utils/signup-submission')
-  const { saveWorkflow, saveMarketingEmail, setWorkflowPaused } = await import('../server/utils/repository')
+  const { listWorkflows, saveWorkflow, saveMarketingEmail, saveSegment, setWorkflowPaused } =
+    await import('../server/utils/repository')
   const { confirmTopicInvitation, readTopicInvitation } = await import('../server/utils/topic-invitations')
   const { processDelivery } = await import('../server/utils/delivery')
   const { unsubscribeContact } = await import('../server/utils/consent')
@@ -1170,13 +1174,27 @@ async function checkSignupForms(db: Client) {
     en: { title: 'Get the guide', description: 'Our sample guide.' },
     nl: { title: 'Ontvang de gids', description: 'Onze voorbeeldgids.' }
   }
-  const input = { name: 'Guide signup', purposeId: purpose.id, published: false, copy }
+  const questionId = randomUUID()
+  const weeklyId = randomUUID()
+  const dailyId = randomUUID()
+  const question = {
+    id: questionId,
+    type: 'multiple' as const,
+    required: true,
+    label: { en: 'What do you **plan**?', nl: 'Wat **plan** je?' },
+    options: [
+      { id: weeklyId, label: { en: 'My week', nl: 'Mijn week' } },
+      { id: dailyId, label: { en: 'My day', nl: 'Mijn dag' } }
+    ]
+  }
+  const input = { name: 'Guide signup', purposeId: purpose.id, published: false, copy, questions: [question] }
   const draft = await saveSignupForm('store', input)
   await assert.rejects(liveSignupForm(draft.slug), { statusCode: 404 })
   const form = await saveSignupForm('store', { ...input, published: true }, draft.id)
   const publicCopy = publicSignupCopy(await liveSignupForm(form.slug), 'nl')
   assert.equal(publicCopy.title, 'Ontvang de gids')
   assert.equal(publicCopy.topic, 'Planningsgids')
+  assert.match(publicCopy.questions[0]?.labelHtml ?? '', /<strong>plan<\/strong>/)
   const email = await saveMarketingEmail('store', {
     name: 'Signup guide download',
     copy: {
@@ -1184,12 +1202,44 @@ async function checkSignupForms(db: Client) {
       nl: { subject: 'Je gids', body: '[Download je gids](https://example.test/guide.txt)' }
     }
   })
-  const workflow = await saveWorkflow('store', {
+  const segment = await saveSegment('store', 'Weekly guide readers')
+  const workflowInput = {
     name: 'Deliver the signup guide',
     purposeId: purpose.id,
-    signupFormIds: [form.id],
-    steps: [{ waitMinutes: 0, action: { type: 'email', emailId: email.id } }]
-  })
+    signupTriggers: [{ formId: form.id, condition: { questionId, value: weeklyId } }],
+    steps: [
+      { waitMinutes: 15, action: { type: 'add-to-segment' as const, segmentId: segment.id } },
+      { waitMinutes: 0, action: { type: 'email' as const, emailId: email.id } }
+    ]
+  }
+  const workflow = await saveWorkflow('store', workflowInput)
+  const saved = (await listWorkflows('store', { search: workflowInput.name, page: 1 })).items[0]
+  assert.ok(saved?.kind === 'checkout')
+  assert.deepEqual(saved.signupTriggers, workflowInput.signupTriggers)
+  await assert.rejects(saveSignupForm('store', { ...input, questions: [] }, form.id), { statusCode: 409 })
+  await assert.rejects(
+    saveWorkflow(
+      'store',
+      {
+        ...workflowInput,
+        signupTriggers: [{ formId: form.id, condition: { questionId, value: randomUUID() } }]
+      },
+      workflow.id
+    ),
+    { statusCode: 409 }
+  )
+  const otherSegment = await saveSegment('other', 'Private segment')
+  await assert.rejects(
+    saveWorkflow(
+      'store',
+      {
+        ...workflowInput,
+        steps: [{ waitMinutes: 0, action: { type: 'add-to-segment', segmentId: otherSegment.id } }]
+      },
+      workflow.id
+    ),
+    { statusCode: 409 }
+  )
   const otherPurpose = await savePurpose('other', { name: 'Other signup', label: { en: 'Other guide', nl: '' } })
   const otherForm = await saveSignupForm('other', { ...input, purposeId: otherPurpose.id })
   await assert.rejects(
@@ -1207,9 +1257,14 @@ async function checkSignupForms(db: Client) {
     email: 'signup-reader@example.test',
     locale: publicCopy.locale,
     revision: publicCopy.revision,
-    topic: publicCopy.topic
+    topic: publicCopy.topic,
+    answers: { [questionId]: [weeklyId, dailyId] }
   }
   await assert.rejects(submitSignupForm(form.slug, { ...signup, revision: draft.revision }), { statusCode: 409 })
+  await assert.rejects(submitSignupForm(form.slug, { ...signup, answers: {} }), { statusCode: 400 })
+  await assert.rejects(submitSignupForm(form.slug, { ...signup, answers: { [questionId]: [randomUUID()] } }), {
+    statusCode: 400
+  })
   await Promise.all([submitSignupForm(form.slug, signup), submitSignupForm(form.slug, signup)])
   const requests = (
     await db.query<{ id: string; token: string; contact_id: string }>(
@@ -1235,13 +1290,46 @@ async function checkSignupForms(db: Client) {
   const activity = await getContactActivity('store', request!.contact_id)
   assert.equal(activity.workflows[0]?.state, 'paused')
   assert.ok(activity.history.some(({ kind, method }) => kind === 'confirmed' && method === 'signup-form'))
-  const [download] = (
-    await db.query<{ id: string }>("SELECT id FROM marketing.delivery WHERE contact_id=$1 AND kind='workflow'", [
-      request!.contact_id
+  assert.deepEqual(activity.history.find(({ kind }) => kind === 'requested')?.answers?.[0]?.value, [
+    'Mijn week',
+    'Mijn dag'
+  ])
+  assert.equal(activity.workflows[0]?.steps[0]?.type, 'add-to-segment')
+  const [membership] = (
+    await db.query<{ id: string }>('SELECT id FROM marketing.delivery WHERE contact_id=$1 AND segment_id=$2', [
+      request!.contact_id,
+      segment.id
     ])
   ).rows
-  assert.equal(await processDelivery(download!.id, sender, '', 'en', async () => ({ status: 500 })), false)
+  const noSend = async () => assert.fail('A segment action cannot send email')
+  assert.equal(await processDelivery(membership!.id, undefined, '', 'en', noSend), false)
+  await db.query('UPDATE marketing.delivery SET due_at=now() WHERE id=$1', [membership!.id])
+  assert.equal(await processDelivery(membership!.id, undefined, '', 'en', noSend), false)
   await setWorkflowPaused('store', workflow.id, false)
+  assert.deepEqual(
+    (
+      await Promise.all([
+        processDelivery(membership!.id, undefined, '', 'en', noSend),
+        processDelivery(membership!.id, undefined, '', 'en', noSend)
+      ])
+    ).sort(),
+    [false, true]
+  )
+  assert.equal(
+    (
+      await db.query('SELECT 1 FROM marketing.membership WHERE segment_id=$1 AND contact_id=$2', [
+        segment.id,
+        request!.contact_id
+      ])
+    ).rowCount,
+    1
+  )
+  const [download] = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM marketing.delivery WHERE contact_id=$1 AND kind='workflow' AND step=1",
+      [request!.contact_id]
+    )
+  ).rows
   assert.equal(
     await processDelivery(download!.id, sender, '', 'en', async (_secret, _id, payload) => {
       assert.equal(payload.subject, 'Je gids')
@@ -1265,4 +1353,15 @@ async function checkSignupForms(db: Client) {
   ).rows
   assert.deepEqual(await confirmTopicInvitation(resubmission!.id), { success: true })
   assert.equal((await getContactActivity('store', request!.contact_id)).workflows.length, 1)
+
+  const nonmatchingEmail = 'daily-reader@example.test'
+  await submitSignupForm(form.slug, { ...signup, email: nonmatchingEmail, answers: { [questionId]: [dailyId] } })
+  const [nonmatching] = (
+    await db.query<{ id: string; contact_id: string }>(
+      'SELECT i.id,i.contact_id FROM marketing.topic_invitation i JOIN marketing.contact c ON c.id=i.contact_id WHERE c.email=$1',
+      [nonmatchingEmail]
+    )
+  ).rows
+  assert.deepEqual(await confirmTopicInvitation(nonmatching!.id), { success: true })
+  assert.equal((await getContactActivity('store', nonmatching!.contact_id)).workflows.length, 0)
 }

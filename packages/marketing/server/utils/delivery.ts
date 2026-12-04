@@ -10,7 +10,7 @@ import { getOpenTopicInvitation } from './topic-invitations'
 import { stopContact } from './consent-history'
 import { marketingEmailFooter, renderMarketingEmail, selectEmail, selectEmailLocale } from './email-content'
 import { renderTopicInvitationEmail, signupConfirmationCopy } from './topic-invitation-email'
-import { queueWorkflowStep } from './repository'
+import { addMembership, queueWorkflowStep } from './repository'
 import { hasPurposePermission } from './purposes'
 import { senderCredentials, senderRow } from './sender'
 
@@ -31,6 +31,7 @@ interface Job {
   enrollment_id: string | null
   broadcast_id: string | null
   step: number | null
+  segment_id: string | null
   confirmation_token: string | null
   topic_invitation_id: string | null
   copy: EmailSnapshot | null
@@ -177,7 +178,7 @@ async function lockRecipient(tx: PoolClient, job: Job) {
   return recipient!
 }
 
-async function prepare(id: string, sender: Sender, fallback: Locale) {
+async function prepare(id: string, sender: Sender | undefined, fallback: Locale) {
   return transaction(async (tx) => {
     const [job] = await rows<Job>(
       "SELECT * FROM marketing.delivery WHERE id=$1 AND status='queued' AND due_at<=now() FOR UPDATE SKIP LOCKED",
@@ -194,6 +195,15 @@ async function prepare(id: string, sender: Sender, fallback: Locale) {
     }
     if (!allowed) {
       await tx.query("UPDATE marketing.delivery SET status='skipped' WHERE id=$1", [id])
+      return
+    }
+    if (job.segment_id && job.enrollment_id && job.step !== null) {
+      await addMembership(tx, job.store_id, job.contact_id, job.segment_id)
+      await tx.query("UPDATE marketing.delivery SET status='delivered',attempts=attempts+1 WHERE id=$1", [id])
+      await queueWorkflowStep(tx, job.enrollment_id, job.step + 1)
+      return true
+    }
+    if (!sender) {
       return
     }
     if (job.first_attempt_at && Date.now() - job.first_attempt_at.getTime() >= 23 * 60 * 60 * 1000) {
@@ -240,12 +250,15 @@ type Send = typeof sendResendEmail
 
 export async function processDelivery(
   id: string,
-  sender: Sender,
+  sender: Sender | undefined,
   apiKey: string,
   fallback: Locale,
   send: Send = sendResendEmail
 ) {
   const payload = await prepare(id, sender, fallback)
+  if (payload === true) {
+    return true
+  }
   if (!payload) {
     return false
   }
@@ -302,17 +315,14 @@ export async function processDelivery(
 
 export async function processMarketingDeliveries(storeId: string, fallback: Locale) {
   const sender = await senderRow(storeId)
-  if (!sender) {
-    return 0
-  }
-  const { apiKey } = senderCredentials(sender)
+  const apiKey = sender ? senderCredentials(sender).apiKey : ''
   const jobs = await rows<{ id: string }>(
     `SELECT d.id FROM marketing.delivery d
      LEFT JOIN marketing.enrollment e ON e.id=d.enrollment_id
      LEFT JOIN marketing.workflow w ON w.id=e.workflow_id
-     WHERE d.store_id=$1 AND d.status='queued' AND d.due_at<=now()
+     WHERE d.store_id=$1 AND d.status='queued' AND d.due_at<=now() AND ($2::boolean OR d.segment_id IS NOT NULL)
        AND (NOT COALESCE(w.paused,false) OR e.state<>'active') ORDER BY d.due_at,d.id LIMIT 40`,
-    [storeId]
+    [storeId, !!sender]
   )
   let accepted = 0
   for (const job of jobs) {
