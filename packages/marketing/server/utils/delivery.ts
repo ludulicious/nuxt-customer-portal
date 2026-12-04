@@ -149,10 +149,12 @@ async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
     const [enrollment] = await rows<{
       state: string
       paused: boolean
+      archived: boolean
       purpose_id: string | null
       is_wait: boolean | null
     }>(
-      `SELECT e.state,w.paused,v.purpose_id,v.steps->$2::integer->'action'->>'type'='wait' AS is_wait
+      `SELECT e.state,w.paused,w.archived_at IS NOT NULL AS archived,
+         v.purpose_id,v.steps->$2::integer->'action'->>'type'='wait' AS is_wait
        FROM marketing.enrollment e JOIN marketing.workflow w ON w.id=e.workflow_id
        JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
        WHERE e.id=$1 FOR SHARE OF w`,
@@ -161,6 +163,7 @@ async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
     )
     if (
       enrollment?.state !== 'active' ||
+      enrollment.archived ||
       !(await hasPurposePermission(tx, job.store_id, recipient.id, enrollment.purpose_id, job.id))
     ) {
       return false
@@ -330,8 +333,10 @@ export async function processMarketingDeliveries(storeId: string, fallback: Loca
      LEFT JOIN marketing.workflow w ON w.id=e.workflow_id
      LEFT JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
      WHERE d.store_id=$1 AND d.status='queued' AND d.due_at<=now()
-       AND ($2::boolean OR d.segment_id IS NOT NULL OR v.steps->d.step->'action'->>'type'='wait')
-       AND (NOT COALESCE(w.paused,false) OR e.state<>'active') ORDER BY d.due_at,d.id LIMIT 40`,
+       AND (w.archived_at IS NOT NULL OR (
+         ($2::boolean OR d.segment_id IS NOT NULL OR v.steps->d.step->'action'->>'type'='wait')
+         AND (NOT COALESCE(w.paused,false) OR e.state<>'active')
+       )) ORDER BY d.due_at,d.id LIMIT 40`,
     [storeId, !!sender]
   )
   let accepted = 0

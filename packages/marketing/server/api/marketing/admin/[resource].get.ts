@@ -16,7 +16,7 @@ import {
   listWorkflows,
   marketingOptions
 } from '../../../utils/repository'
-import { contactListSchema, pageSchema, purposeListSchema } from '../../../../shared/validation'
+import { contactListSchema, pageSchema, purposeListSchema, workflowListSchema } from '../../../../shared/validation'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { checkoutFormLanguages } from '@nuxt-customer-portal/products/server/utils/checkout-forms'
 
@@ -53,7 +53,7 @@ export default defineEventHandler(async (event) => {
     case 'segments':
       return listSegments(organizationId, q)
     case 'workflows':
-      return listWorkflows(organizationId, q)
+      return listWorkflows(organizationId, parseInput(workflowListSchema, getQuery(event)))
     case 'broadcasts':
       return listBroadcasts(organizationId, q)
     case 'deliveries':

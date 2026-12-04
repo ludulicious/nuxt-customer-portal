@@ -24,6 +24,7 @@ const routes = {
 }
 const { t, locale } = useI18n()
 const api = useMarketing()
+const toast = useToast()
 const route = useRoute()
 const resource = marketingResourceSchema.parse(route.params.resource)
 const id = String(route.params.id)
@@ -54,6 +55,9 @@ const options = optionsData.data
 const invitationEmails = computed(() => emailsData.data.value?.filter(({ kind }) => kind === 'topic-invitation') ?? [])
 const contact = computed(() => (detail.value?.resource === 'contacts' ? detail.value.record : null))
 const workflow = computed(() => (detail.value?.resource === 'workflows' ? detail.value.record : null))
+const deletion = await useAsyncData(`marketing:workflow-deletion:${id}`, () => api.workflowDeletion(id), {
+  immediate: resource === 'workflows' && !!workflow.value && !workflow.value.archived
+})
 const form = computed(() => (detail.value?.resource === 'signup-forms' ? detail.value.record : null))
 const segment = computed(() => (detail.value?.resource === 'segments' ? detail.value.record : null))
 const email = computed(() => (detail.value?.resource === 'emails' ? detail.value.record : null))
@@ -66,12 +70,14 @@ const name = computed(() =>
     : detail.value?.record?.name || contact.value?.email || t(`marketing.${config.title}`)
 )
 const detailSubtitle = computed(() => (contact.value?.name ? contact.value.email : undefined))
-const mayEdit = computed(() => resource !== 'broadcasts' && !contact.value?.isSelf)
+const mayEdit = computed(() => resource !== 'broadcasts' && !contact.value?.isSelf && !workflow.value?.archived)
 const editing = computed(() => isNew || (mayEdit.value && route.query.edit === 'true'))
 const busy = ref(false)
 const failure = ref('')
 const purposeFieldError = ref<'name' | 'invitationEmailId'>()
 const previewOpen = ref(false)
+const workflowConfirmationOpen = ref(false)
+const workflowConfirmation = shallowRef<{ name: string; action: 'delete' | 'archive' }>()
 const segmentState = reactive({ name: '' })
 watch(
   editing,
@@ -116,6 +122,9 @@ async function saved(recordId: string) {
   }
   if (!isNew) {
     await refresh()
+    if (resource === 'workflows') {
+      await deletion.refresh()
+    }
   }
   await navigateTo(editLocation(false, recordId), { replace: true })
 }
@@ -149,6 +158,65 @@ async function save(operation: () => Promise<{ id: string }>) {
 function refreshRecord() {
   return refresh()
 }
+
+const workflowActions = computed(() => [
+  { label: t('marketing.edit'), icon: 'i-lucide-pencil', to: editLocation(true) },
+  ...(deletion.data.value
+    ? deletion.data.value.canDelete
+      ? [
+          {
+            label: t('marketing.workflowLifecycle.delete'),
+            icon: 'i-lucide-trash-2',
+            onSelect: () => confirmWorkflow('delete')
+          }
+        ]
+      : [
+          {
+            label: t('marketing.workflowLifecycle.archive'),
+            icon: 'i-lucide-archive',
+            onSelect: () => confirmWorkflow('archive')
+          }
+        ]
+    : [])
+])
+function confirmWorkflow(action: 'delete' | 'archive') {
+  if (workflow.value) {
+    workflowConfirmation.value = { action, name: workflow.value.name }
+    workflowConfirmationOpen.value = true
+  }
+}
+async function applyWorkflowAction() {
+  const confirmation = workflowConfirmation.value
+  if (!confirmation) {
+    return
+  }
+  busy.value = true
+  failure.value = ''
+  try {
+    if (confirmation.action === 'delete') {
+      await api.deleteWorkflow(id, confirmation.name)
+      await refreshNuxtData('marketing:options')
+      await navigateTo(backTo.value, { replace: true })
+      await refreshNuxtData('marketing:workflows')
+    } else {
+      await api.archiveWorkflow(id)
+      await Promise.all([refresh(), refreshNuxtData(['marketing:options', 'marketing:workflows'])])
+    }
+    toast.add({ title: t(`marketing.workflowLifecycle.${confirmation.action}Success`), color: 'success' })
+  } catch (error) {
+    const code = (error as { data?: { data?: { code?: string } } }).data?.data?.code
+    failure.value = t(
+      code === 'WORKFLOW_ARCHIVE_REQUIRED'
+        ? 'marketing.workflowLifecycle.archiveRequired'
+        : code === 'WORKFLOW_NAME_CHANGED'
+          ? 'marketing.workflowLifecycle.nameChanged'
+          : 'marketing.saveFailed'
+    )
+    await Promise.all([refresh(), deletion.refresh()])
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
@@ -159,7 +227,16 @@ function refreshRecord() {
       </UButton>
     </template>
     <template v-if="detail?.record && mayEdit && !editing" #actions>
-      <UButton :to="editLocation(true)" color="neutral" variant="outline" icon="i-lucide-pencil">
+      <UDropdownMenu v-if="workflow" :items="workflowActions" :content="{ align: 'end' }">
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-ellipsis-vertical"
+          :aria-label="t('marketing.workflowLifecycle.actions')"
+          :loading="busy"
+        />
+      </UDropdownMenu>
+      <UButton v-else :to="editLocation(true)" color="neutral" variant="outline" icon="i-lucide-pencil">
         {{ t('marketing.edit') }}
       </UButton>
     </template>
@@ -338,6 +415,18 @@ function refreshRecord() {
       </template>
     </div>
   </ProductsShell>
+
+  <ConfirmationModal
+    v-if="workflowConfirmationOpen && workflowConfirmation"
+    v-model:open="workflowConfirmationOpen"
+    :title="`marketing.workflowLifecycle.${workflowConfirmation.action}`"
+    :message="`marketing.workflowLifecycle.${workflowConfirmation.action}Confirmation`"
+    :message-params="{ name: workflowConfirmation.name }"
+    :confirm-text="`marketing.workflowLifecycle.${workflowConfirmation.action}`"
+    :confirm-color="workflowConfirmation.action === 'delete' ? 'error' : 'primary'"
+    :cancel-text="t('marketing.cancel')"
+    @confirm="applyWorkflowAction"
+  />
 
   <MarketingSignupFormPreview
     v-if="previewOpen && form && topic && settings"

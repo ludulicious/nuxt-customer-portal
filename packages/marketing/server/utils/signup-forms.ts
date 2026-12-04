@@ -30,7 +30,9 @@ export async function saveSignupForm(storeId: string, input: SignupFormInput, id
       }
       const questions = input.questions ?? current.questions
       const triggers = await rows<Pick<SignupTrigger, 'condition'>>(
-        'SELECT condition FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND form_id=$2',
+        `SELECT t.condition FROM marketing.signup_workflow_trigger t
+         JOIN marketing.workflow w ON w.id=t.workflow_id AND w.store_id=t.store_id
+         WHERE t.store_id=$1 AND t.form_id=$2 AND w.archived_at IS NULL`,
         [storeId, id],
         tx
       )

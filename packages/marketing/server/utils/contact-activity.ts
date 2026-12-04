@@ -31,17 +31,18 @@ export async function getContactActivity(storeId: string, contactId: string) {
     ),
     rows<ContactWorkflowProgress>(
       `WITH runs AS (
-        SELECT e.id,e.started_at,w.id AS workflow_id,w.name,w.kind,w.paused,e.state,e.revision
+        SELECT e.id,e.started_at,w.id AS workflow_id,w.name,w.kind,w.paused,w.archived_at,e.state,e.revision
         FROM marketing.enrollment e JOIN marketing.workflow w ON w.store_id=e.store_id AND w.id=e.workflow_id
         WHERE e.store_id=$1 AND e.contact_id=$2
         UNION ALL
-        SELECT r.id,r.created_at,w.id,w.name,w.kind,w.paused,NULL,r.revision
+        SELECT r.id,r.created_at,w.id,w.name,w.kind,w.paused,w.archived_at,NULL,r.revision
         FROM marketing.appointment_run r JOIN marketing.workflow w ON w.store_id=r.store_id AND w.id=r.workflow_id
         WHERE r.store_id=$1 AND r.email=$3
       )
       SELECT r.id,r.name,r.kind,r.revision,r.started_at AS "startedAt",progress.steps,
         CASE
           WHEN r.state IN ('completed','stopped') THEN r.state
+          WHEN r.archived_at IS NOT NULL AND (r.state='active' OR progress.queued OR progress.archive_skipped) THEN 'stopped'
           WHEN r.state='active' OR progress.queued THEN CASE WHEN r.paused THEN 'paused' ELSE 'active' END
           WHEN progress.accepted AND NOT progress.failed THEN 'completed'
           ELSE 'stopped'
@@ -55,10 +56,12 @@ export async function getContactActivity(storeId: string, contactId: string) {
             NULLIF(s.step->'copy'->$4::text->>'subject',''),
             NULLIF(s.step->'copy'->'en'->>'subject',''), NULLIF(s.step->'copy'->'nl'->>'subject','')
           ),
-          'status',COALESCE(d.status,ad.status,'waiting'),
+          'status',CASE WHEN r.archived_at IS NOT NULL AND COALESCE(d.status,ad.status,'waiting') IN ('queued','waiting')
+            THEN 'skipped' ELSE COALESCE(d.status,ad.status,'waiting') END,
           'dueAt',COALESCE(d.due_at,ad.available_at)
         ) ORDER BY s.position),'[]') AS steps,
           bool_or(ad.status='queued') AS queued,
+          bool_or(ad.error='workflow_archived') AS archive_skipped,
           bool_or(ad.status='accepted') AS accepted,
           bool_or(ad.status='failed') AS failed
         FROM jsonb_array_elements(v.steps) WITH ORDINALITY AS s(step,position)

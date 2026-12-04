@@ -3,6 +3,7 @@ import { inviteContactToTopic } from '../../../../../utils/topic-invitations'
 import { senderRow } from '../../../../../utils/sender'
 import { liveMarketingEnabled, marketingAdmin } from '../../../../../utils/access'
 import { contactActor } from '../../../../../utils/contact-access'
+import { archiveWorkflow } from '../../../../../utils/workflow-lifecycle'
 import {
   changeContactSegments,
   editContact,
@@ -49,6 +50,8 @@ export default defineEventHandler(async (event) => {
       return enrollManually(organizationId, id, parseInput(enrollmentSchema, body).contactId, actor.email)
     case 'workflows/pause':
       return setWorkflowPaused(organizationId, id, parseInput(workflowPauseSchema, body).paused)
+    case 'workflows/archive':
+      return archiveWorkflow(organizationId, id)
     default:
       throw createError({ statusCode: 404 })
   }

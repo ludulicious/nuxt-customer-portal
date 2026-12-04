@@ -279,6 +279,9 @@ export const pageSchema = z.object({
   search: z.string().trim().max(120).default(''),
   page: z.coerce.number().int().min(1).max(100000).default(1)
 })
+export const workflowListSchema = pageSchema.extend({ status: z.literal('archived').optional() })
+export type WorkflowListQuery = z.infer<typeof workflowListSchema>
+export const workflowDeleteSchema = z.object({ name: z.string().min(1) })
 export const contactListSchema = pageSchema.extend({
   segmentId: idSchema.optional(),
   optIn: z.enum(['confirmed', 'pending', 'none', 'unsubscribed', 'suppressed']).optional()

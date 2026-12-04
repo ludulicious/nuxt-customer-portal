@@ -93,6 +93,7 @@ interface WorkflowRecord {
   revision: number
   paused: boolean
   draft: boolean
+  archived: boolean
   enrolled: number
 }
 export type Workflow = WorkflowRecord &
