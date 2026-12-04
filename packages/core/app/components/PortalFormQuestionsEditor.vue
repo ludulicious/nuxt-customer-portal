@@ -2,7 +2,7 @@
 import type { PortalLanguage as Locale } from '../../shared/languages'
 import { formQuestionTypes, maxFormQuestions, type FormQuestion } from '../../shared/forms'
 
-const props = defineProps<{ language: Locale; allowConsent?: boolean; requiredHelp?: string }>()
+const props = defineProps<{ language: Locale; allowConsent?: boolean; requiredHelp?: string; yesNoLabel?: string }>()
 const questions = defineModel<FormQuestion[]>({ required: true })
 const { t } = useI18n()
 const types = computed(() =>
@@ -12,7 +12,7 @@ const types = computed(() =>
     )
     .map((value) => ({
       value,
-      label: t(`forms.${value}`)
+      label: value === 'marketing' && props.yesNoLabel ? props.yesNoLabel : t(`forms.${value}`)
     }))
 )
 const blankOption = () => ({ id: crypto.randomUUID(), label: { en: '', nl: '' } })

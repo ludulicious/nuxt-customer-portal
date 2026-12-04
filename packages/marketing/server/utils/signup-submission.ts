@@ -32,44 +32,80 @@ export async function submitSignupForm(slug: string, input: LiveSignupSubmission
     if (!contact || contact.status === 'suppressed') {
       return
     }
-    const [recent] = await rows(
-      `SELECT 1 FROM marketing.topic_invitation i
+    const formAnswers = snapshotFormAnswers(copy.questions, answers)
+    const requested = [
+      {
+        purposeId: form.purpose_id,
+        label: copy.topic,
+        wording: [copy.description, signupConsentText(copy.locale, copy.topic)].filter(Boolean).join('\n\n'),
+        answers: formAnswers
+      }
+    ]
+    for (const question of form.questions) {
+      if (question.type !== 'marketing' || !question.purposeId || answers[question.id] !== true) {
+        continue
+      }
+      const displayed = copy.questions.find(({ id }) => id === question.id)
+      if (
+        displayed?.type !== 'marketing' ||
+        !displayed.purposeLabel ||
+        input.consentLabels?.[question.id] !== displayed.purposeLabel
+      ) {
+        throw createError({ statusCode: 409, data: { code: 'SIGNUP_FORM_CHANGED' } })
+      }
+      requested.push({
+        purposeId: question.purposeId,
+        label: displayed.purposeLabel,
+        wording: displayed.label,
+        answers: formAnswers.filter(({ questionId }) => questionId === question.id)
+      })
+    }
+    const recent = await rows<{ purpose_id: string }>(
+      `SELECT DISTINCT i.purpose_id FROM marketing.topic_invitation i
        JOIN marketing.contact c ON c.store_id=i.store_id AND c.id=i.contact_id
-       WHERE i.store_id=$1 AND i.contact_id=$2 AND i.purpose_id=$3 AND i.signup_form_id=$4
+       WHERE i.store_id=$1 AND i.contact_id=$2 AND i.purpose_id=ANY($3::text[]) AND i.signup_form_id=$4
          AND i.expires_at>now() AND i.revoked_at IS NULL
          AND (c.withdrawn_at IS NULL OR c.withdrawn_at<i.created_at)
          AND NOT EXISTS (
            SELECT 1 FROM marketing.permission p WHERE p.store_id=i.store_id AND p.contact_id=i.contact_id
              AND p.purpose_id=i.purpose_id AND p.withdrawn_at>=i.created_at
-         )
-       LIMIT 1`,
-      [form.store_id, contact.id, form.purpose_id, form.id],
+         )`,
+      [form.store_id, contact.id, requested.map(({ purposeId }) => purposeId), form.id],
       tx
     )
-    if (recent) {
+    const pending = new Set(recent.map(({ purpose_id }) => purpose_id))
+    const toConfirm = requested.filter(({ purposeId }) => !pending.has(purposeId))
+    if (!toConfirm.length) {
       return
     }
-    const workflows = await rows<{ workflow_id: string; condition: SignupTrigger['condition'] }>(
-      `SELECT t.workflow_id,t.condition FROM marketing.signup_workflow_trigger t
+    const workflows = await rows<{ workflow_id: string; purpose_id: string; condition: SignupTrigger['condition'] }>(
+      `SELECT t.workflow_id,v.purpose_id,t.condition FROM marketing.signup_workflow_trigger t
        JOIN marketing.workflow w ON w.id=t.workflow_id AND w.store_id=t.store_id
-       WHERE t.store_id=$1 AND t.form_id=$2 AND w.archived_at IS NULL ORDER BY t.workflow_id`,
-      [form.store_id, form.id],
+       JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.store_id=w.store_id AND v.revision=w.revision
+       WHERE t.store_id=$1 AND t.form_id=$2 AND w.archived_at IS NULL
+         AND v.purpose_id=ANY($3::text[]) ORDER BY t.workflow_id`,
+      [form.store_id, form.id, toConfirm.map(({ purposeId }) => purposeId)],
       tx
     )
-    await queueTopicConfirmation(tx, {
-      storeId: form.store_id,
-      contactId: contact.id,
-      purposeId: form.purpose_id,
-      label: copy.topic,
-      locale: copy.locale,
-      signup: {
-        formId: form.id,
-        workflowIds: workflows
-          .filter(({ condition }) => matchesSignupCondition(condition, answers))
-          .map(({ workflow_id }) => workflow_id),
-        answers: snapshotFormAnswers(copy.questions, answers),
-        wording: [copy.description, signupConsentText(copy.locale, copy.topic)].filter(Boolean).join('\n\n')
-      }
-    })
+    for (const consent of toConfirm) {
+      await queueTopicConfirmation(tx, {
+        storeId: form.store_id,
+        contactId: contact.id,
+        purposeId: consent.purposeId,
+        label: consent.label,
+        locale: copy.locale,
+        signup: {
+          formId: form.id,
+          workflowIds: workflows
+            .filter(
+              ({ purpose_id, condition }) =>
+                purpose_id === consent.purposeId && matchesSignupCondition(condition, answers)
+            )
+            .map(({ workflow_id }) => workflow_id),
+          answers: consent.answers,
+          wording: consent.wording
+        }
+      })
+    }
   })
 }

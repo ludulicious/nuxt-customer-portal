@@ -2,6 +2,7 @@
 import type { FormQuestion } from '@nuxt-customer-portal/core/shared/forms'
 import type { CheckoutTriggerForm, SignupFormOption } from '../../shared/types'
 import type { SignupTrigger, WorkflowTrigger } from '../../shared/validation'
+import { signupFormHasPurpose } from '../../shared/signup-form'
 
 const props = defineProps<{
   forms: CheckoutTriggerForm[]
@@ -29,7 +30,9 @@ const canAdd = computed(() =>
   )
 )
 const signupOptions = computed(() =>
-  props.signupForms.filter((form) => form.purposeId === props.purposeId || signupFormIds.value.includes(form.id))
+  props.signupForms.filter(
+    (form) => signupFormHasPurpose(form, props.purposeId) || signupFormIds.value.includes(form.id)
+  )
 )
 function formOptions(trigger: WorkflowTrigger) {
   return props.forms
@@ -63,16 +66,23 @@ function ruleQuestion(trigger: SignupTrigger) {
 function ruleOptions(trigger: SignupTrigger) {
   return [
     { value: 'any', label: t('marketing.signup.anyAnswer') },
-    ...signupQuestions(trigger).map(({ id, label }, index) => ({
-      value: id,
-      label: label[language.value] || t('marketing.unnamedQuestion', { number: index + 1 })
-    }))
+    ...signupQuestions(trigger)
+      .filter((question) => question.type !== 'marketing' || !question.purposeId)
+      .map(({ id, label }, index) => ({
+        value: id,
+        label: label[language.value] || t('marketing.unnamedQuestion', { number: index + 1 })
+      }))
   ]
 }
 function selectRule(trigger: SignupTrigger, questionId: string) {
   const question = signupQuestions(trigger).find(({ id }) => id === questionId)
   if (question) {
-    const value = question.type === 'checkbox' ? true : question.type === 'slider' ? question.scale.min : ''
+    const value =
+      question.type === 'checkbox' || question.type === 'marketing'
+        ? true
+        : question.type === 'slider'
+          ? question.scale.min
+          : ''
     trigger.condition = { questionId, value }
   } else {
     trigger.condition = null
@@ -233,7 +243,7 @@ function selectForm(trigger: WorkflowTrigger, formId: string) {
         required
       >
         <USelect
-          v-if="ruleQuestion(trigger)?.type === 'checkbox'"
+          v-if="ruleQuestion(trigger)?.type === 'checkbox' || ruleQuestion(trigger)?.type === 'marketing'"
           :model-value="trigger.condition.value === true ? 'yes' : 'no'"
           :items="answers(ruleQuestion(trigger))"
           :disabled="busy"

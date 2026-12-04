@@ -133,6 +133,7 @@ async function saved(recordId: string) {
 const errorKeys: Record<string, string> = {
   SELF_CONTACT: 'marketing.contactActions.selfEdit',
   SIGNUP_PURPOSE_IN_USE: 'marketing.signup.purposeInUse',
+  INVALID_SIGNUP_CONSENT_PURPOSE: 'marketing.signup.consentPurposeInvalid',
   SIGNUP_QUESTION_IN_USE: 'marketing.signup.questionInUse'
 }
 async function save(operation: () => Promise<{ id: string }>) {
@@ -427,6 +428,7 @@ async function applyWorkflowAction() {
     v-model:open="previewOpen"
     :draft="form"
     :topic="topic"
+    :purposes="options?.purposes ?? []"
     :initial-language="language"
   />
 </template>

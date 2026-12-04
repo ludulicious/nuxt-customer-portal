@@ -1,11 +1,21 @@
 import type { FormAnswer, FormQuestion } from '@nuxt-customer-portal/core/shared/forms'
-import type { Locale } from './types'
+import type { Locale, SignupForm } from './types'
 import type { SignupTrigger } from './validation'
 
 export function signupConsentText(locale: Locale, topic: string) {
   return locale === 'nl'
     ? `Met je aanmelding vraag je om e-mails over ${topic}.`
     : `By signing up, you’re asking to receive email about ${topic}.`
+}
+
+export function signupQuestionPurposeIds(questions: FormQuestion[]) {
+  return questions.flatMap((question) =>
+    question.type === 'marketing' && question.purposeId ? [question.purposeId] : []
+  )
+}
+
+export function signupFormHasPurpose(form: Pick<SignupForm, 'purposeId' | 'questions'>, purposeId: string) {
+  return form.purposeId === purposeId || signupQuestionPurposeIds(form.questions).includes(purposeId)
 }
 
 export function validSignupCondition(questions: FormQuestion[], condition: SignupTrigger['condition']) {
@@ -17,6 +27,8 @@ export function validSignupCondition(questions: FormQuestion[], condition: Signu
   switch (question?.type) {
     case 'checkbox':
       return typeof value === 'boolean' && (value || !question.required)
+    case 'marketing':
+      return !question.purposeId && typeof value === 'boolean'
     case 'choice':
     case 'multiple':
       return question.options.some(({ id }) => id === value)

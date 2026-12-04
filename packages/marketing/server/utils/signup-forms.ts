@@ -6,8 +6,8 @@ import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/d
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import type { Locale, SignupForm, SignupFormOption, PublicSignupForm, Purpose } from '../../shared/types'
 import type { SignupFormInput, SignupTrigger } from '../../shared/validation'
-import { validSignupCondition } from '../../shared/signup-form'
-import { purposeLabel, requirePurpose } from './purposes'
+import { signupFormHasPurpose, signupQuestionPurposeIds, validSignupCondition } from '../../shared/signup-form'
+import { checkoutPurposeLabels, purposeLabel, requirePurpose } from './purposes'
 
 const formColumns = 'id,name,slug,purpose_id AS "purposeId",copy,published,revision,questions'
 export const listSignupFormOptions = (storeId: string) =>
@@ -15,6 +15,14 @@ export const listSignupFormOptions = (storeId: string) =>
     'SELECT id,name,purpose_id AS "purposeId",questions FROM marketing.signup_form WHERE store_id=$1 ORDER BY lower(name),id',
     [storeId]
   )
+
+async function validateQuestionPurposes(storeId: string, questions: SignupForm['questions'], tx: PoolClient) {
+  const ids = [...new Set(signupQuestionPurposeIds(questions))]
+  const purposes = await checkoutPurposeLabels(storeId, ids, tx)
+  if (purposes.length !== ids.length) {
+    throw createError({ statusCode: 409, data: { code: 'INVALID_SIGNUP_CONSENT_PURPOSE' } })
+  }
+}
 
 export async function saveSignupForm(storeId: string, input: SignupFormInput, id?: string) {
   return transaction(async (tx) => {
@@ -29,14 +37,22 @@ export async function saveSignupForm(storeId: string, input: SignupFormInput, id
         throw createError({ statusCode: 404 })
       }
       const questions = input.questions ?? current.questions
-      const triggers = await rows<Pick<SignupTrigger, 'condition'>>(
-        `SELECT t.condition FROM marketing.signup_workflow_trigger t
+      await validateQuestionPurposes(storeId, questions, tx)
+      const triggers = await rows<Pick<SignupTrigger, 'condition'> & { purposeId: string }>(
+        `SELECT t.condition,v.purpose_id AS "purposeId" FROM marketing.signup_workflow_trigger t
          JOIN marketing.workflow w ON w.id=t.workflow_id AND w.store_id=t.store_id
+         JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.store_id=w.store_id AND v.revision=w.revision
          WHERE t.store_id=$1 AND t.form_id=$2 AND w.archived_at IS NULL`,
         [storeId, id],
         tx
       )
-      if (triggers.length && current.purposeId !== input.purposeId) {
+      if (
+        triggers.some(
+          ({ purposeId }) =>
+            !signupFormHasPurpose({ purposeId: input.purposeId, questions }, purposeId) ||
+            (purposeId === current.purposeId && current.purposeId !== input.purposeId)
+        )
+      ) {
         throw createError({ statusCode: 409, data: { code: 'SIGNUP_PURPOSE_IN_USE' } })
       }
       if (triggers.some(({ condition }) => !validSignupCondition(questions, condition))) {
@@ -50,6 +66,7 @@ export async function saveSignupForm(storeId: string, input: SignupFormInput, id
       )
       return saved!
     }
+    await validateQuestionPurposes(storeId, input.questions ?? [], tx)
     const formId = randomUUID()
     const stem = input.name
       .normalize('NFKD')
@@ -88,11 +105,17 @@ interface LiveSignupForm {
   default_locale: Locale
   languages: Locale[]
   label: Purpose['label']
+  questionPurposes: Pick<Purpose, 'id' | 'label'>[]
 }
 
 export async function liveSignupForm(slug: string, tx?: PoolClient) {
   const [form] = await rows<LiveSignupForm>(
-    `SELECT f.id,f.store_id,f.purpose_id,f.revision,f.copy,f.questions,s.default_locale,s.languages,p.label
+    `SELECT f.id,f.store_id,f.purpose_id,f.revision,f.copy,f.questions,s.default_locale,s.languages,p.label,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',q.id,'label',q.label))
+         FROM marketing.purpose q WHERE q.store_id=f.store_id AND q.id IN (
+           SELECT question->>'purposeId' FROM jsonb_array_elements(f.questions) AS question
+           WHERE question->>'type'='marketing'
+         )),'[]') AS "questionPurposes"
      FROM marketing.signup_form f
      JOIN products.store s ON s.id=true AND s.organization_id=f.store_id
      JOIN marketing.purpose p ON p.store_id=f.store_id AND p.id=f.purpose_id
@@ -119,7 +142,17 @@ export function publicSignupCopy(form: LiveSignupForm, requested?: Locale): Publ
     locale,
     languages: languages.length ? languages : [locale],
     topic: purposeLabel(form.label, locale),
-    questions: renderFormQuestions(form.questions, locale, renderDescription),
+    questions: renderFormQuestions(
+      form.questions.filter(
+        (question) =>
+          question.type !== 'marketing' ||
+          !question.purposeId ||
+          form.questionPurposes.some(({ id }) => id === question.purposeId)
+      ),
+      locale,
+      renderDescription,
+      form.questionPurposes
+    ),
     revision: form.revision
   }
 }

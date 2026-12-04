@@ -46,6 +46,7 @@
 - Choose a consent purpose directly from the workflow start triggers panel to find matching forms. Save workflows as drafts before choosing a consent purpose or email text, and complete the setup before publishing. Saving edits to published or paused workflows preserves their status. Apply Marketing migration `0010_workflow_drafts.sql`.
 - Delete empty workflows or archive workflows with actions from the detail action menu. Archived workflows stop processing, retain their history, and are available through the Archived filter. Apply Marketing migration `0011_workflow_archive.sql`.
 - Show one language at a time for Marketing email texts, signup forms, consent purposes, and previews. Lists and detail pages follow the portal language.
+- Offer optional yes/no marketing questions on signup forms. Each selected topic has its own confirmation, consent history, and workflow triggers.
 
 ## 0.13.4 - 2026-12-09
 

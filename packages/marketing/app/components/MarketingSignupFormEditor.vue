@@ -33,6 +33,9 @@ const schema = useProductFormSchema(signupFormSchema, (issue) => {
   if (issue.code === 'custom' && issue.path.at(-2) === 'scale') {
     return t(issue.path.at(-1) === 'max' ? 'forms.sliderInvalidMax' : 'forms.sliderInvalidStep')
   }
+  if (issue.message === 'signupConsentPurpose') {
+    return t('marketing.signup.consentPurposeInvalid')
+  }
   if (issue.path[0] === 'purposeId') {
     return t('marketing.choosePurposeRequired')
   }
@@ -40,6 +43,18 @@ const schema = useProductFormSchema(signupFormSchema, (issue) => {
     return t('marketing.signup.titleRequired')
   }
 })
+function consentOptions(questionId: string) {
+  const purposes = props.purposes
+    .filter(
+      ({ id }) =>
+        id !== state.purposeId &&
+        !state.questions.some(
+          (question) => question.id !== questionId && question.type === 'marketing' && question.purposeId === id
+        )
+    )
+    .map(({ id, name }) => ({ value: id, label: name }))
+  return [{ value: 'no-purpose', label: t('marketing.signup.noConsentPurpose') }, ...purposes]
+}
 function selectErrorLanguage(event: { errors: Array<{ name?: string }> }) {
   const name = event.errors[0]?.name
   const translation = name?.match(/\.label\.(en|nl)$/)?.[1]
@@ -106,8 +121,33 @@ function selectErrorLanguage(event: { errors: Array<{ name?: string }> }) {
       <PortalFormQuestionsEditor
         v-model="state.questions"
         :language="language"
+        allow-consent
+        :yes-no-label="t('marketing.signup.yesNo')"
         :required-help="t('marketing.signup.nameEmailHelp')"
-      />
+      >
+        <template #consent="{ question, index }">
+          <UFormField
+            :name="`questions.${index}.purposeId`"
+            :label="t('marketing.purpose')"
+            :description="t('marketing.signup.consentQuestionHelp')"
+          >
+            <USelectMenu
+              :model-value="question.purposeId ?? 'no-purpose'"
+              :items="consentOptions(question.id)"
+              value-key="value"
+              :aria-label="t('marketing.purpose')"
+              :disabled="busy"
+              class="w-full sm:w-72"
+              @update:model-value="question.purposeId = $event === 'no-purpose' ? null : $event"
+            />
+            <template v-if="consentOptions(question.id).length === 1" #help>
+              <NuxtLink to="/admin/marketing/purposes" class="text-primary underline">
+                {{ t('marketing.purposes') }}
+              </NuxtLink>
+            </template>
+          </UFormField>
+        </template>
+      </PortalFormQuestionsEditor>
       <UFormField name="published">
         <UCheckbox
           v-model="state.published"
@@ -140,6 +180,7 @@ function selectErrorLanguage(event: { errors: Array<{ name?: string }> }) {
     v-model:open="previewOpen"
     :draft="state"
     :topic="previewTopic"
+    :purposes="purposes"
     :initial-language="language"
   />
 </template>
