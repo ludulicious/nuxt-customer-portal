@@ -24,7 +24,7 @@ interface OrderSource {
 }
 const confirmLifetime = 2 * 24 * 60 * 60 * 1000
 
-async function applyGrantedSources(tx: PoolClient, contact: ContactRow) {
+export async function applyGrantedSources(tx: PoolClient, contact: Pick<ContactRow, 'id' | 'store_id'>) {
   const sources = await rows<{
     order_id: string
     question_id: string
@@ -224,6 +224,10 @@ export async function stopContact(tx: PoolClient, contactId: string, status: 'un
   )
   await tx.query("UPDATE marketing.enrollment SET state='stopped' WHERE contact_id=$1 AND state='active'", [contactId])
   await tx.query('UPDATE marketing.source SET processed=true WHERE contact_id=$1 AND NOT processed', [contactId])
+  await tx.query(
+    'UPDATE marketing.topic_invitation SET revoked_at=now() WHERE contact_id=$1 AND confirmed_at IS NULL AND revoked_at IS NULL',
+    [contactId]
+  )
 }
 
 async function unsubscribeContactRow(tx: PoolClient, token: string) {

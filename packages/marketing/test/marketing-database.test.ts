@@ -93,6 +93,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     )
 
     await db.query(await readFile(new URL('../migrations/0004_appointment_workflows.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0005_topic_invitations.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -558,6 +559,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     )
     assert.equal((await db.query('SELECT count(*)::int AS count FROM marketing.webhook')).rows[0].count, 1)
     await checkAppointmentWorkflows(db, buyer.email, email.id)
+    await checkTopicInvitations(db, email.id)
   } finally {
     await pool?.end()
     await db.end()
@@ -850,4 +852,110 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
     ),
     true
   )
+}
+
+async function checkTopicInvitations(db: Client, emailId: string) {
+  const repository = await import('../server/utils/repository')
+  const { savePurpose } = await import('../server/utils/purposes')
+  const { confirmTopicInvitation, inviteContactToTopic, readTopicInvitation } =
+    await import('../server/utils/topic-invitations')
+  const { unsubscribeContact, unsubscribePurpose } = await import('../server/utils/consent')
+  const { processDelivery } = await import('../server/utils/delivery')
+  const sender = {
+    api_key: '',
+    webhook_secret: '',
+    sender_email: 'hello@example.test',
+    sender_name: 'Shop',
+    address: 'Store address'
+  }
+  const newsletter = await savePurpose('store', { name: 'Newsletter', label: { en: 'Newsletter', nl: 'Nieuwsbrief' } })
+  const waitlist = await savePurpose('store', { name: 'Waitlist', label: { en: 'Waitlist', nl: 'Wachtlijst' } })
+  const otherTopic = await savePurpose('other', { name: 'Other topic', label: { en: 'Other topic', nl: '' } })
+  const workflow = await repository.saveWorkflow('store', {
+    name: 'Newsletter welcome',
+    purposeId: newsletter.id,
+    steps: [{ waitMinutes: 0, action: { type: 'email', emailId } }]
+  })
+  const createContact = async (email: string, locale: string) => {
+    const id = randomUUID()
+    const unsubscribe = randomUUID()
+    await db.query(
+      "INSERT INTO marketing.contact(id,store_id,email,name,locale,unsubscribe_token) VALUES($1,'store',$2,'Reader',$3,$4)",
+      [id, email, locale, unsubscribe]
+    )
+    return { id, email, unsubscribe }
+  }
+  const reader = await createContact('invited@example.test', 'nl')
+  const invite = (topic: string) => inviteContactToTopic('store', reader.id, topic, 'actor')
+  await db.query("UPDATE products.store SET mode='sandbox' WHERE organization_id='store'")
+  await assert.rejects(invite(newsletter.id), { statusCode: 409, data: { code: 'INVITE_LIVE_STORE' } })
+  await db.query("UPDATE products.store SET mode='live' WHERE organization_id='store'")
+  await assert.rejects(invite(otherTopic.id), { statusCode: 404 })
+  await assert.rejects(inviteContactToTopic('other', reader.id, otherTopic.id, 'actor'), { statusCode: 404 })
+  const results = await Promise.all([invite(newsletter.id), invite(newsletter.id)])
+  assert.deepEqual(results.map(({ queued }) => queued).sort(), [false, true])
+  assert.equal((await invite(waitlist.id)).queued, true)
+  const [before] = (await repository.listContacts('store', { search: reader.email, page: 1 })).items
+  assert.deepEqual(before?.purposes, [])
+  assert.deepEqual(new Set(before?.pendingInvitations), new Set([newsletter.id, waitlist.id]))
+  await assert.rejects(repository.enrollManually('store', workflow.id, reader.id), { statusCode: 409 })
+
+  const queued = async (contact: string, topic: string) =>
+    (
+      await db.query<{ id: string; token: string; invited_by: string }>(
+        `SELECT d.id,i.id AS token,i.invited_by FROM marketing.delivery d
+       JOIN marketing.topic_invitation i ON i.id=d.topic_invitation_id WHERE i.contact_id=$1 AND i.purpose_id=$2
+       ORDER BY i.created_at DESC`,
+        [contact, topic]
+      )
+    ).rows[0]!
+  const first = await queued(reader.id, newsletter.id)
+  const second = await queued(reader.id, waitlist.id)
+  assert.equal(first.invited_by, 'actor')
+  assert.deepEqual(await readTopicInvitation(first.token), {
+    topics: [{ id: newsletter.id, label: newsletter.label.nl }]
+  })
+  let sendCount = 0
+  assert.equal(
+    await processDelivery(first.id, sender, '', 'en', async (_secret, _job, payload) => {
+      sendCount++
+      assert.deepEqual(payload.to, [reader.email])
+      assert.equal(payload.subject, 'Bevestig je aanmelding voor Nieuwsbrief')
+      assert.match(payload.text, new RegExp(`/marketing/confirm-topic\\?token=${first.token}&locale=nl`))
+      assert.doesNotMatch(payload.text, /Wachtlijst/)
+      assert.equal(payload.headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')
+      return { id: 'mock-topic-invite', status: 200 }
+    }),
+    true
+  )
+  assert.equal(sendCount, 1)
+  assert.deepEqual(await confirmTopicInvitation(first.token), { success: true })
+  assert.deepEqual(await confirmTopicInvitation(first.token), { success: false })
+  const [confirmed] = (await repository.listContacts('store', { search: reader.email, page: 1 })).items
+  assert.deepEqual(confirmed?.purposes, [newsletter.id])
+  assert.deepEqual(confirmed?.pendingInvitations, [waitlist.id])
+  assert.deepEqual(confirmed?.workflows, [])
+  assert.equal((await repository.enrollManually('store', workflow.id, reader.id)).enrolled, true)
+  await assert.rejects(invite(newsletter.id), { statusCode: 409, data: { code: 'INVITE_ALREADY_CONFIRMED' } })
+  await unsubscribePurpose(reader.unsubscribe, newsletter.id)
+  await assert.rejects(invite(newsletter.id), { statusCode: 409, data: { code: 'INVITE_UNAVAILABLE' } })
+  await unsubscribeContact(reader.unsubscribe)
+  assert.equal(await readTopicInvitation(second.token), null)
+  assert.deepEqual(await confirmTopicInvitation(second.token), { success: false })
+  assert.equal(
+    await processDelivery(second.id, sender, '', 'en', async () => {
+      sendCount++
+      return { id: 'must-not-send', status: 200 }
+    }),
+    false
+  )
+  assert.equal(sendCount, 1)
+  await assert.rejects(invite(waitlist.id), { statusCode: 409, data: { code: 'INVITE_UNAVAILABLE' } })
+
+  const expiredReader = await createContact('expired-invite@example.test', 'en')
+  await inviteContactToTopic('store', expiredReader.id, newsletter.id, 'actor')
+  const expired = await queued(expiredReader.id, newsletter.id)
+  await db.query('UPDATE marketing.topic_invitation SET expires_at=now() WHERE id=$1', [expired.token])
+  assert.deepEqual(await confirmTopicInvitation(expired.token), { success: false })
+  assert.deepEqual(await inviteContactToTopic('store', expiredReader.id, newsletter.id, 'actor'), { queued: true })
 }
