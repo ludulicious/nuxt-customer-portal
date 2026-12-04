@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
-import { appointmentEmailKeys, marketingEmailKeys } from '../../shared/email-placeholders'
+import { emailKeysByKind } from '../../shared/email-placeholders'
 import { marketingEmailPreviewSchema, marketingEmailSchema, type MarketingEmailInput } from '../../shared/validation'
 import type { Locale, MarketingEmail, MarketingEmailPreview, MarketingEmailSettings } from '../../shared/types'
 
@@ -33,8 +33,17 @@ const locales = computed(() =>
     .map((language) => portalLanguages.find((entry) => entry.value === language)!)
 )
 const fields = computed(() => state.copy[selectedLanguage.value])
+const emailKindHelp = computed(() => {
+  if (state.kind === 'appointment') {
+    return t('marketing.appointmentEmailHelp')
+  }
+  if (state.kind === 'topic-invitation') {
+    return t('marketing.topicInvitationEmailHelp')
+  }
+  return undefined
+})
 const placeholders = computed(() =>
-  (state.kind === 'appointment' ? appointmentEmailKeys : marketingEmailKeys).map((key) => ({
+  emailKeysByKind[state.kind].map((key) => ({
     label: t(`marketing.placeholders.${key}`) + ' ({{' + key + '}})',
     value: '{{' + key + '}}'
   }))
@@ -139,16 +148,13 @@ async function focusError(event: { errors: Array<{ name?: string }> }) {
         @submit="emit('save', $event.data)"
         @error="focusError"
       >
-        <UFormField
-          name="kind"
-          :label="t('marketing.emailKindLabel')"
-          :description="state.kind === 'appointment' ? t('marketing.appointmentEmailHelp') : undefined"
-        >
+        <UFormField name="kind" :label="t('marketing.emailKindLabel')" :description="emailKindHelp">
           <USelect
             v-model="state.kind"
             :items="[
               { value: 'marketing', label: t('marketing.emailKinds.marketing') },
-              { value: 'appointment', label: t('marketing.emailKinds.appointment') }
+              { value: 'appointment', label: t('marketing.emailKinds.appointment') },
+              { value: 'topic-invitation', label: t('marketing.emailKinds.topic-invitation') }
             ]"
             :disabled="!!email"
             class="w-full sm:w-64"

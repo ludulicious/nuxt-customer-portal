@@ -175,6 +175,7 @@
       "sender_name": "Afzendernaam",
       "sender_email": "E-mailadres van de afzender",
       "unsubscribe_url": "Afmeldlink",
+      "topic_label": "Onderwerpnaam voor abonnees",
       "appointment_title": "Afspraaknaam",
       "appointment_date": "Datum en tijd van de afspraak",
       "appointment_url": "Afspraaklink",
@@ -189,6 +190,11 @@
     "purposeLabel": "Onderwerpnaam voor abonnees",
     "purposeLabelHelp": "Zichtbaar bij het afrekenen en in de e-mailvoorkeuren.",
     "purposeLabelRequired": "Vul een onderwerpnaam in ten minste één taal in.",
+    "invitationEmail": "E-mailtekst voor uitnodigingen",
+    "invitationEmailHelp": "Deze tekst wordt gebruikt wanneer je iemand vanuit Contacten uitnodigt om dit onderwerp te bevestigen.",
+    "defaultInvitationEmail": "Standaard bevestigingsmail",
+    "createInvitationEmail": "Maak een e-mailtekst voor uitnodigingen",
+    "invalidInvitationEmail": "Kies een beschikbare e-mailtekst voor uitnodigingen.",
     "duplicatePurpose": "Er bestaat al een toestemmingsdoel met deze naam.",
     "purposeUnassigned": "Kies een toestemmingsdoel om deze workflow te gebruiken.",
     "choosePurpose": "Kies een toestemmingsdoel",
@@ -219,6 +225,7 @@
     "beforeStartRequired": "Vul een duur groter dan nul in.",
     "emailKindLabel": "E-mailtype",
     "appointmentEmailHelp": "Gebruik voor instructies en herinneringen bij afspraken.",
+    "topicInvitationEmailHelp": "Gebruik voor uitnodigingen vanuit Contacten. Het portaal voegt de bevestigingslink en afmeldlink toe.",
     "appointmentEmailRequired": "Maak eerst een e-mailtekst voor afspraken aan.",
     "duration": {
       "days": "Dagen",
@@ -227,7 +234,8 @@
     },
     "emailKinds": {
       "marketing": "Marketingmail",
-      "appointment": "Afspraakmail"
+      "appointment": "Afspraakmail",
+      "topic-invitation": "Uitnodiging voor een onderwerp"
     },
     "appointmentDeliveryErrors": {
       "appointment_unavailable": "De afspraak is niet meer bevestigd.",

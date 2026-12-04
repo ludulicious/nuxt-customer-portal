@@ -94,6 +94,9 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
 
     await db.query(await readFile(new URL('../migrations/0004_appointment_workflows.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0005_topic_invitations.sql', import.meta.url), 'utf8'))
+    await db.query(
+      await readFile(new URL('../migrations/0006_topic_invitation_email_texts.sql', import.meta.url), 'utf8')
+    )
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -958,4 +961,58 @@ async function checkTopicInvitations(db: Client, emailId: string) {
   await db.query('UPDATE marketing.topic_invitation SET expires_at=now() WHERE id=$1', [expired.token])
   assert.deepEqual(await confirmTopicInvitation(expired.token), { success: false })
   assert.deepEqual(await inviteContactToTopic('store', expiredReader.id, newsletter.id, 'actor'), { queued: true })
+
+  const definition = {
+    name: 'Waitlist invitation',
+    kind: 'topic-invitation' as const,
+    copy: {
+      en: { subject: 'Join {{topic_label}}', body: 'Hello **{{contact_name}}**.' },
+      nl: { subject: 'Schrijf je in voor {{topic_label}}', body: 'Hallo **{{contact_name}}**.' }
+    }
+  }
+  const email = await repository.saveMarketingEmail('store', definition)
+  const foreignEmail = await repository.saveMarketingEmail('other', definition)
+  for (const invalidId of [foreignEmail.id, emailId]) {
+    await assert.rejects(savePurpose('store', { ...waitlist, invitationEmailId: invalidId }, waitlist.id), {
+      statusCode: 409,
+      data: { code: 'INVALID_INVITATION_EMAIL' }
+    })
+  }
+  const assigned = await savePurpose('store', { ...waitlist, invitationEmailId: email.id }, waitlist.id)
+  assert.equal(assigned.invitationEmailId, email.id)
+  assert.equal(
+    (await savePurpose('store', { name: waitlist.name, label: waitlist.label }, waitlist.id)).invitationEmailId,
+    email.id
+  )
+  const [listed] = (
+    await repository.listPurposes('store', { page: 1, search: waitlist.name, sortBy: 'name', sortDir: 'asc' })
+  ).items
+  assert.equal(listed?.invitationEmailId, email.id)
+
+  const dutchReader = await createContact('dutch-invite@example.test', 'nl')
+  await inviteContactToTopic('store', dutchReader.id, waitlist.id, 'actor')
+  const dutchJob = await queued(dutchReader.id, waitlist.id)
+  const newCopy = { en: definition.copy.en, nl: { subject: '', body: '' } }
+  await repository.saveMarketingEmail('store', { ...definition, copy: newCopy }, email.id)
+  const fallbackReader = await createContact('fallback-invite@example.test', 'nl')
+  await inviteContactToTopic('store', fallbackReader.id, waitlist.id, 'actor')
+  const fallbackJob = await queued(fallbackReader.id, waitlist.id)
+  const reset = await savePurpose('store', { ...waitlist, invitationEmailId: null }, waitlist.id)
+  assert.equal(reset.invitationEmailId, null)
+  for (const [job, contact, subject, greeting, linkLabel] of [
+    [dutchJob, dutchReader, 'Schrijf je in voor Wachtlijst', 'Hallo', 'Bevestig je aanmelding'],
+    [fallbackJob, fallbackReader, 'Join Wachtlijst', 'Hello', 'Confirm your subscription']
+  ] as const) {
+    const sent = await processDelivery(job.id, sender, '', 'en', async (_secret, _job, payload) => {
+      assert.equal(payload.subject, subject)
+      assert.deepEqual(payload.to, [contact.email])
+      assert.match(payload.html ?? '', new RegExp(`${greeting} <strong>Reader</strong>`))
+      assert.ok(payload.html?.includes(`token=${job.token}&amp;locale=nl">${linkLabel}</a>`))
+      assert.ok(payload.text.includes(`/marketing/confirm-topic?token=${job.token}&locale=nl`))
+      assert.ok(payload.text.includes(`/marketing/unsubscribe?token=${contact.unsubscribe}`))
+      assert.equal(payload.headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')
+      return { id: `mock-${job.id}`, status: 200 }
+    })
+    assert.equal(sent, true)
+  }
 }

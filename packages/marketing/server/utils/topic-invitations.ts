@@ -90,9 +90,10 @@ export async function inviteContactToTopic(storeId: string, contactId: string, p
       ]
     )
     await tx.query(
-      `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,topic_invitation_id)
-       VALUES($1,$2,$3,$4,'topic-invitation',$5)`,
-      [randomUUID(), storeId, contactId, `topic-invitation:${invitationId}`, invitationId]
+      `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,topic_invitation_id,copy)
+       VALUES($1,$2,$3,$4,'topic-invitation',$5,
+         (SELECT copy FROM marketing.email_definition WHERE store_id=$2 AND id=$6 AND kind='topic-invitation'))`,
+      [randomUUID(), storeId, contactId, `topic-invitation:${invitationId}`, invitationId, purpose.invitationEmailId]
     )
     return { queued: true }
   })

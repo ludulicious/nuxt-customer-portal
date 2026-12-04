@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
-import { appointmentEmailPlaceholders, marketingEmailPlaceholders } from './email-placeholders'
+import { emailPlaceholdersByKind } from './email-placeholders'
 import { appointmentTimingSchema } from './workflow-timing'
 
 export const idSchema = z.uuid()
@@ -8,21 +8,22 @@ export const namedSchema = z.object({ name: z.string().trim().min(1).max(120) })
 const purposeLabel = z.string().trim().max(120)
 export const purposeSchema = namedSchema
   .extend({
-    label: z.object({ en: purposeLabel, nl: purposeLabel })
+    label: z.object({ en: purposeLabel, nl: purposeLabel }),
+    invitationEmailId: idSchema.nullable().optional()
   })
   .refine(({ label }) => label.en || label.nl, { path: ['label'], message: 'required' })
 const emailSchema = z.object({
   subject: z.string().trim().max(180),
   body: z.string().trim().max(20000)
 })
-export const emailKindSchema = z.enum(['marketing', 'appointment'])
+export const emailKindSchema = z.enum(['marketing', 'appointment', 'topic-invitation'])
 function validateEmailCopy(
   copy: z.infer<typeof emailSchema>,
   kind: z.infer<typeof emailKindSchema>,
   ctx: z.RefinementCtx,
   path: string[] = []
 ) {
-  const keys = kind === 'appointment' ? appointmentEmailPlaceholders : marketingEmailPlaceholders
+  const keys = emailPlaceholdersByKind[kind]
   for (const field of ['subject', 'body'] as const) {
     try {
       validateEmailTemplateSyntax(copy[field], keys)

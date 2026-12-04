@@ -8,7 +8,13 @@ import { webhookSchema } from '../../shared/validation'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import { getOpenTopicInvitation } from './topic-invitations'
 import { stopContact } from './consent'
-import { escapeMarkdown, renderMarketingEmail, selectEmail } from './email-content'
+import {
+  escapeMarkdown,
+  renderMarketingEmail,
+  renderTopicInvitationEmail,
+  selectEmail,
+  selectEmailLocale
+} from './email-content'
 import { queueWorkflowStep } from './repository'
 import { hasPurposePermission } from './purposes'
 import { senderCredentials, senderRow } from './sender'
@@ -90,10 +96,33 @@ function messagePayload(
     'List-Unsubscribe': `<${unsubscribePost}>`,
     'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
   }
+  const placeholders = {
+    contact_name: recipient.name,
+    contact_email: recipient.email,
+    sender_name: sender.sender_name,
+    sender_email: sender.sender_email,
+    unsubscribe_url: unsubscribeLink
+  }
   if (invitation) {
     const language = copy[invitation.locale]
     const link = `${origin}/marketing/confirm-topic?token=${invitation.id}&locale=${invitation.locale}`
     const topic = invitation.purpose_label.replace(/[\r\n]+/g, ' ')
+    const snapshot = job.copy
+    if (snapshot) {
+      const locale = selectEmailLocale(snapshot, invitation.locale, fallback)
+      const email = renderTopicInvitationEmail(snapshot[locale], locale, link, { ...placeholders, topic_label: topic })
+      const unsubscribe = copy[locale].unsubscribe
+      const footer = renderDescription(
+        `${escapeMarkdown(sender.sender_name)}\n\n${escapeMarkdown(sender.address)}\n\n[${unsubscribe}](${unsubscribeLink})`
+      )
+      return {
+        ...payload,
+        subject: email.subject,
+        text: `${email.body}\n\n${senderLine}\n${unsubscribe}: ${unsubscribeLink}`,
+        html: `${email.html}<hr>${footer}`,
+        headers: unsubscribeHeaders
+      }
+    }
     return {
       ...payload,
       subject: `${language.invitationSubject} ${topic}`,
@@ -102,13 +131,7 @@ function messagePayload(
     }
   }
   const snapshot = job.copy!
-  const email = renderMarketingEmail(selectEmail(snapshot, recipient.locale, fallback), snapshot.format, {
-    contact_name: recipient.name,
-    contact_email: recipient.email,
-    sender_name: sender.sender_name,
-    sender_email: sender.sender_email,
-    unsubscribe_url: unsubscribeLink
-  })
+  const email = renderMarketingEmail(selectEmail(snapshot, recipient.locale, fallback), snapshot.format, placeholders)
   const footerHtml =
     email.html === undefined
       ? undefined
