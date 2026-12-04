@@ -6,6 +6,7 @@ import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/d
 import type { EmailSnapshot, Locale } from '../../shared/types'
 import { webhookSchema } from '../../shared/validation'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
+import { getOpenTopicInvitation } from './topic-invitations'
 import { stopContact } from './consent'
 import { escapeMarkdown, renderMarketingEmail, selectEmail } from './email-content'
 import { queueWorkflowStep } from './repository'
@@ -25,11 +26,12 @@ interface Job {
   id: string
   store_id: string
   contact_id: string
-  kind: 'confirmation' | 'workflow' | 'broadcast'
+  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast'
   enrollment_id: string | null
   broadcast_id: string | null
   step: number | null
   confirmation_token: string | null
+  topic_invitation_id: string | null
   copy: EmailSnapshot | null
   attempts: number
   first_attempt_at: Date | null
@@ -50,6 +52,8 @@ const copy = {
   en: {
     confirmSubject: 'Confirm your email preferences',
     confirmText: 'Review and confirm the email topics you selected at checkout.',
+    invitationSubject: 'Confirm your subscription to',
+    invitationIntro: 'Confirm that you want to receive emails about this topic:',
     footer: 'You received this email because you subscribed to this topic.',
     preferences: 'Manage email preferences',
     unsubscribe: 'Unsubscribe from all emails'
@@ -57,12 +61,20 @@ const copy = {
   nl: {
     confirmSubject: 'Bevestig je e-mailvoorkeuren',
     confirmText: 'Bekijk en bevestig de e-mailonderwerpen die je bij het afrekenen hebt gekozen.',
+    invitationSubject: 'Bevestig je aanmelding voor',
+    invitationIntro: 'Bevestig dat je e-mails wilt ontvangen over dit onderwerp:',
     footer: 'Je ontvangt deze e-mail omdat je je hebt aangemeld voor dit onderwerp.',
     preferences: 'E-mailvoorkeuren beheren',
     unsubscribe: 'Afmelden voor alle e-mails'
   }
 }
-function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback: Locale): Payload {
+function messagePayload(
+  job: Job,
+  recipient: Recipient,
+  sender: Sender,
+  fallback: Locale,
+  invitation?: NonNullable<Awaited<ReturnType<typeof getOpenTopicInvitation>>>
+): Payload {
   const mail = copy[recipient.locale]
   const origin = baseUrl()
   const senderLine = `${sender.sender_name}\n${sender.address}`
@@ -74,6 +86,21 @@ function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback
   const unsubscribeLink = `${origin}/marketing/unsubscribe?token=${recipient.unsubscribe_token}&locale=${recipient.locale}`
   const preferencesLink = `${origin}/marketing/preferences?token=${recipient.unsubscribe_token}&locale=${recipient.locale}`
   const unsubscribePost = `${origin}/api/marketing/permission/unsubscribe?token=${recipient.unsubscribe_token}`
+  const unsubscribeHeaders = {
+    'List-Unsubscribe': `<${unsubscribePost}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+  }
+  if (invitation) {
+    const language = copy[invitation.locale]
+    const link = `${origin}/marketing/confirm-topic?token=${invitation.id}&locale=${invitation.locale}`
+    const topic = invitation.purpose_label.replace(/[\r\n]+/g, ' ')
+    return {
+      ...payload,
+      subject: `${language.invitationSubject} ${topic}`,
+      text: `${language.invitationIntro} ${topic}\n\n${link}\n\n${senderLine}\n${language.unsubscribe}: ${unsubscribeLink}`,
+      headers: unsubscribeHeaders
+    }
+  }
   const snapshot = job.copy!
   const email = renderMarketingEmail(selectEmail(snapshot, recipient.locale, fallback), snapshot.format, {
     contact_name: recipient.name,
@@ -93,11 +120,14 @@ function messagePayload(job: Job, recipient: Recipient, sender: Sender, fallback
     subject: email.subject,
     text: `${email.body}\n\n${senderLine}\n${mail.footer}\n${mail.preferences}: ${preferencesLink}\n${mail.unsubscribe}: ${unsubscribeLink}`,
     ...(footerHtml === undefined ? {} : { html: `${email.html}<hr>${footerHtml}` }),
-    headers: { 'List-Unsubscribe': `<${unsubscribePost}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+    headers: unsubscribeHeaders
   }
 }
 
 async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
+  if (job.topic_invitation_id) {
+    return getOpenTopicInvitation(job.topic_invitation_id, tx, true)
+  }
   if (job.kind === 'confirmation') {
     return (
       (recipient.status === 'pending' || recipient.status === 'confirmed') &&
@@ -173,7 +203,8 @@ async function prepare(id: string, sender: Sender, fallback: Locale) {
       }
       return
     }
-    const payload = job.payload ?? messagePayload(job, recipient, sender, fallback)
+    const payload =
+      job.payload ?? messagePayload(job, recipient, sender, fallback, typeof allowed === 'object' ? allowed : undefined)
     await tx.query(
       'UPDATE marketing.delivery SET payload=$2,first_attempt_at=COALESCE(first_attempt_at,now()) WHERE id=$1',
       [id, payload]

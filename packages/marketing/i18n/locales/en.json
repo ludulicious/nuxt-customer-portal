@@ -115,7 +115,8 @@
       "confirmation": "Permission confirmation",
       "workflow": "Workflow email",
       "broadcast": "One-off email",
-      "appointment": "Appointment workflow email"
+      "appointment": "Appointment workflow email",
+      "topic-invitation": "Topic invitation"
     },
     "permission": {
       "confirm": "Confirm marketing emails",
@@ -129,7 +130,10 @@
       "noTopics": "You have no active email subscriptions.",
       "unsubscribeTopic": "Unsubscribe",
       "unsubscribeFrom": "Unsubscribe from {topic}",
-      "topicWithdrawn": "You’ve unsubscribed from this topic."
+      "topicWithdrawn": "You’ve unsubscribed from this topic.",
+      "confirmTopic": "You’re invited to subscribe",
+      "confirmInvitedTopic": "Confirm to receive emails about this topic.",
+      "confirmSubscription": "Confirm subscription"
     },
     "emails": "Email texts",
     "editEmail": "Edit email text",
@@ -259,6 +263,19 @@
       "emailLanguage": "Email preview language",
       "emailFallback": "This email uses the {language} fallback.",
       "emailBody": "Customer email preview"
+    },
+    "invitation": {
+      "action": "Invite to confirm a topic",
+      "send": "Send invitation",
+      "help": "The contact receives an email to confirm the selected topic.",
+      "queued": "Topic invitation queued",
+      "alreadyPending": "A confirmation is already pending for this topic.",
+      "pendingTopics": "Pending topic invitations",
+      "noTopics": "There are no available topics to invite this contact to.",
+      "alreadyConfirmed": "This contact already confirmed the topic.",
+      "unavailable": "This contact cannot receive this invitation.",
+      "senderRequired": "Configure Sender settings to send topic invitations.",
+      "liveStoreRequired": "Topic invitations are available in live mode."
     }
   }
 }

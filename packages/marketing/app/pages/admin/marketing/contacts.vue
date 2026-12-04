@@ -7,49 +7,81 @@ const { t } = useI18n()
 const api = useMarketing()
 const { search, data, pending, error, query, refresh, setPage } = useMarketingCollection('contacts')
 const { data: options } = await useAsyncData('marketing:options', api.options)
-const actionSchema = z.object({ action: z.enum(['segment', 'workflow']), id: idSchema })
-const state = reactive({ action: 'segment' as 'segment' | 'workflow', id: '' })
+const actionSchema = z.object({ action: z.enum(['segment', 'workflow', 'invite']), id: idSchema })
+const state = reactive<{ action: z.infer<typeof actionSchema>['action']; id: string }>({ action: 'segment', id: '' })
 const selected = ref<Contact>()
 const busy = ref(false)
-const failure = ref(false)
+const failure = ref('')
+const notice = ref('')
+const actionLabel = {
+  segment: 'marketing.segment',
+  workflow: 'marketing.workflow',
+  invite: 'marketing.purpose'
+} as const
+const inviteErrors: Record<string, string> = {
+  INVITE_SENDER: 'marketing.invitation.senderRequired',
+  INVITE_LIVE_STORE: 'marketing.invitation.liveStoreRequired',
+  INVITE_UNAVAILABLE: 'marketing.invitation.unavailable',
+  INVITE_ALREADY_CONFIRMED: 'marketing.invitation.alreadyConfirmed'
+}
 const choices = computed(() => {
+  const contact = selected.value
+  if (!contact) {
+    return []
+  }
+  const available = options.value
   const items =
     state.action === 'segment'
-      ? options.value?.segments
-      : options.value?.workflows.filter((item) => item.purposeId && selected.value?.purposes.includes(item.purposeId))
-  const already = state.action === 'segment' ? selected.value?.segments : selected.value?.workflows
-  return (items ?? [])
-    .filter((item) => !already?.includes(item.id))
-    .map((item) => ({ value: item.id, label: item.name }))
+      ? available?.segments.filter((item) => !contact.segments.includes(item.id))
+      : state.action === 'workflow'
+        ? available?.workflows.filter(
+            (item) =>
+              item.purposeId && contact.purposes.includes(item.purposeId) && !contact.workflows.includes(item.id)
+          )
+        : available?.purposes.filter(
+            (item) =>
+              !contact.purposes.includes(item.id) &&
+              !contact.withdrawnPurposes.includes(item.id) &&
+              !contact.pendingInvitations.includes(item.id)
+          )
+  return (items ?? []).map((item) => ({ value: item.id, label: item.name }))
 })
 watch(
   () => state.action,
   () => {
     state.id = ''
+    failure.value = ''
+    notice.value = ''
   }
 )
 function open(contact: Contact) {
   selected.value = selected.value?.id === contact.id ? undefined : contact
   state.id = ''
   state.action = 'segment'
-  failure.value = false
+  failure.value = ''
+  notice.value = ''
 }
 async function change(contact: Contact, segmentId?: string) {
   busy.value = true
-  failure.value = false
+  failure.value = ''
+  notice.value = ''
   try {
     if (segmentId) {
       await api.membership(segmentId, contact.id, false)
     } else if (state.action === 'segment') {
       await api.membership(state.id, contact.id, true)
-    } else {
+    } else if (state.action === 'workflow') {
       await api.enroll(state.id, contact.id)
+    } else {
+      const { queued } = await api.inviteToTopic(contact.id, state.id)
+      notice.value = queued ? 'marketing.invitation.queued' : 'marketing.invitation.alreadyPending'
     }
     await refresh()
     selected.value = data.value?.items.find((item) => item.id === contact.id)
     state.id = ''
-  } catch {
-    failure.value = true
+  } catch (error) {
+    const code = (error as { data?: { data?: { code?: string } } }).data?.data?.code
+    failure.value = (code && inviteErrors[code]) || 'marketing.saveFailed'
   } finally {
     busy.value = false
   }
@@ -86,13 +118,15 @@ async function change(contact: Contact, segmentId?: string) {
             variant="outline"
             size="sm"
             :aria-expanded="selected?.id === contact.id"
+            :disabled="busy"
             @click="open(contact)"
             >{{ t('marketing.manage') }}</UButton
           >
         </div>
       </div>
       <div v-if="selected?.id === contact.id" class="mt-4 space-y-3 border-t border-default pt-4">
-        <MarketingAlert v-if="failure" color="error" :title="t('marketing.saveFailed')" />
+        <MarketingAlert v-if="failure" color="error" :title="t(failure)" />
+        <MarketingAlert v-if="notice" color="success" :title="t(notice)" />
         <div class="space-y-2">
           <h3 class="text-sm font-medium">{{ t('marketing.confirmedPurposes') }}</h3>
           <div v-if="contact.purposes.length" class="flex flex-wrap gap-2">
@@ -105,6 +139,18 @@ async function change(contact: Contact, segmentId?: string) {
             >
           </div>
           <p v-else class="text-sm text-muted">{{ t('marketing.noConfirmedPurposes') }}</p>
+        </div>
+        <div v-if="contact.pendingInvitations.length" class="space-y-2">
+          <h3 class="text-sm font-medium">{{ t('marketing.invitation.pendingTopics') }}</h3>
+          <div class="flex flex-wrap gap-2">
+            <UBadge
+              v-for="purpose in options?.purposes.filter((item) => contact.pendingInvitations.includes(item.id))"
+              :key="purpose.id"
+              color="neutral"
+              variant="subtle"
+              >{{ purpose.name }}</UBadge
+            >
+          </div>
         </div>
         <div v-if="contact.segments.length" class="flex flex-wrap gap-2">
           <UButton
@@ -140,25 +186,32 @@ async function change(contact: Contact, segmentId?: string) {
           <UFormField name="action" :label="t('marketing.action')">
             <USelect
               v-model="state.action"
+              :disabled="busy"
               :items="[
                 { value: 'segment', label: t('marketing.addSegment') },
-                { value: 'workflow', label: t('marketing.startWorkflow'), disabled: !contact.purposes.length }
+                { value: 'workflow', label: t('marketing.startWorkflow'), disabled: !contact.purposes.length },
+                { value: 'invite', label: t('marketing.invitation.action'), disabled: contact.invitationBlocked }
               ]"
             />
           </UFormField>
-          <UFormField name="id" :label="t(state.action === 'segment' ? 'marketing.segment' : 'marketing.workflow')">
+          <UFormField name="id" :label="t(actionLabel[state.action])">
             <USelect
               v-model="state.id"
               :items="choices"
               :placeholder="t('marketing.choose')"
-              :disabled="!choices.length"
+              :disabled="busy || !choices.length"
               class="min-w-40"
             />
           </UFormField>
-          <UButton type="submit" :loading="busy" :disabled="!state.id">{{ t('marketing.apply') }}</UButton>
+          <UButton type="submit" :loading="busy" :disabled="!state.id">
+            {{ t(state.action === 'invite' ? 'marketing.invitation.send' : 'marketing.apply') }}
+          </UButton>
         </UForm>
         <p v-if="state.action === 'workflow' && !choices.length" class="text-sm text-muted">
           {{ t('marketing.noEligibleWorkflows') }}
+        </p>
+        <p v-if="state.action === 'invite'" class="text-sm text-muted">
+          {{ t(choices.length ? 'marketing.invitation.help' : 'marketing.invitation.noTopics') }}
         </p>
       </div>
     </UCard>

@@ -9,9 +9,11 @@ const { t, loadLocaleMessages } = useI18n()
 await loadLocaleMessages(language.value)
 const copy = (key: string) => t(`marketing.permission.${key}`, {}, { locale: language.value })
 const action = route.params.action
-if (action !== 'confirm' && action !== 'unsubscribe' && action !== 'preferences') {
+if (action !== 'confirm' && action !== 'confirm-topic' && action !== 'unsubscribe' && action !== 'preferences') {
   throw createError({ statusCode: 404 })
 }
+const confirmTopic = action === 'confirm-topic'
+const confirmation = confirmTopic || action === 'confirm'
 const state = { token: typeof route.query.token === 'string' ? route.query.token : '' }
 const valid = permissionSchema.safeParse(state).success
 const pending = ref(false)
@@ -31,13 +33,13 @@ onMounted(async () => {
     return
   }
   try {
-    const resource = action === 'confirm' ? 'confirm-details' : 'preferences'
+    const resource = confirmation ? `${action}-details` : 'preferences'
     const { preferences } = await $fetch<{ preferences: EmailPreferences | null }, string>(
       `/api/marketing/permission/${resource}`,
       { method: 'POST', body: state }
     )
     topics.value = preferences?.topics ?? []
-    if (!preferences || (action === 'confirm' && !topics.value.length)) {
+    if (!preferences || (confirmation && !topics.value.length)) {
       result.value = 'invalid'
     }
   } catch {
@@ -51,7 +53,7 @@ async function submit(purposeId?: string) {
   pending.value = true
   result.value = undefined
   try {
-    const resource = purposeId ? 'unsubscribe-topic' : action === 'confirm' ? 'confirm' : 'unsubscribe'
+    const resource = purposeId ? 'unsubscribe-topic' : confirmation ? action : 'unsubscribe'
     const response = await $fetch<{ success: boolean }, string>(`/api/marketing/permission/${resource}`, {
       method: 'POST',
       body: { ...state, purposeId }
@@ -76,19 +78,21 @@ async function submit(purposeId?: string) {
   <main class="mx-auto max-w-lg p-6 sm:py-16">
     <UCard>
       <template #header>
-        <h1 class="text-xl font-semibold">{{ copy(action) }}</h1>
+        <h1 class="text-xl font-semibold">{{ copy(confirmTopic ? 'confirmTopic' : action) }}</h1>
       </template>
       <USkeleton v-if="loading" class="h-16" />
       <MarketingAlert v-else-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
       <MarketingAlert
         v-else-if="result === 'success'"
         color="success"
-        :title="copy(action === 'confirm' ? 'confirmSuccess' : 'unsubscribeSuccess')"
+        :title="copy(confirmation ? 'confirmSuccess' : 'unsubscribeSuccess')"
       />
       <template v-else>
         <MarketingAlert v-if="result === 'error'" class="mb-4" color="error" :title="copy('error')" />
         <MarketingAlert v-if="changed" class="mb-4" color="success" :title="copy('topicWithdrawn')" />
-        <p v-if="action === 'confirm' && topics.length" class="text-sm text-muted">{{ copy('confirmTopics') }}</p>
+        <p v-if="confirmation && topics.length" class="text-sm text-muted">
+          {{ copy(confirmTopic ? 'confirmInvitedTopic' : 'confirmTopics') }}
+        </p>
         <p v-if="action === 'preferences' && !topics.length && !result" class="mb-4 text-sm text-muted">
           {{ copy('noTopics') }}
         </p>
@@ -109,14 +113,14 @@ async function submit(purposeId?: string) {
           </li>
         </ul>
         <UForm
-          v-if="action !== 'confirm' || topics.length"
+          v-if="!confirmation || topics.length"
           :schema="permissionSchema"
           :state="state"
           novalidate
           @submit="submit()"
         >
           <UButton type="submit" :loading="pending">{{
-            copy(action === 'confirm' ? 'confirm' : 'unsubscribe')
+            copy(confirmTopic ? 'confirmSubscription' : confirmation ? 'confirm' : 'unsubscribe')
           }}</UButton>
         </UForm>
       </template>

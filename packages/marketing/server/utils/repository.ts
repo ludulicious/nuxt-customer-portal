@@ -56,6 +56,13 @@ export const listContacts = (storeId: string, query: Query) =>
     `c.id,c.email,c.name,c.locale,c.status,
    EXISTS(SELECT 1 FROM marketing.client_contact WHERE store_id=c.store_id AND contact_id=c.id) AS client,
    ARRAY(SELECT purpose_id FROM marketing.permission WHERE contact_id=c.id AND granted_at IS NOT NULL AND (withdrawn_at IS NULL OR granted_at>withdrawn_at)) AS purposes,
+   (c.status IN ('unsubscribed','suppressed') OR (c.status='pending' AND c.withdrawn_at IS NOT NULL)) AS "invitationBlocked",
+   ARRAY(SELECT purpose_id FROM marketing.permission p WHERE p.store_id=c.store_id AND p.contact_id=c.id AND p.withdrawn_at IS NOT NULL
+         AND (p.granted_at IS NULL OR p.granted_at<=p.withdrawn_at)) AS "withdrawnPurposes",
+   ARRAY(SELECT i.purpose_id FROM marketing.topic_invitation i WHERE i.store_id=c.store_id AND i.contact_id=c.id
+         AND i.confirmed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>now() AND NOT EXISTS (
+           SELECT 1 FROM marketing.permission p WHERE p.store_id=i.store_id AND p.contact_id=i.contact_id AND p.purpose_id=i.purpose_id
+         )) AS "pendingInvitations",
    EXISTS(SELECT 1 FROM products.orders o WHERE o.store_id=c.store_id AND lower(o.email)=c.email AND o.status IN ('paid','accepted')
           AND o.total>0 AND o.snapshot->>'storeMode'='live' AND o.snapshot->>'planningChangeAppointmentId' IS NULL) AS customer,
    ARRAY(SELECT segment_id FROM marketing.membership WHERE contact_id=c.id) AS segments,

@@ -115,7 +115,8 @@
       "confirmation": "Bevestiging van toestemming",
       "workflow": "Workflow-e-mail",
       "broadcast": "Losse e-mail",
-      "appointment": "Afspraakmail uit workflow"
+      "appointment": "Afspraakmail uit workflow",
+      "topic-invitation": "Uitnodiging voor een onderwerp"
     },
     "permission": {
       "confirm": "Marketing-e-mails bevestigen",
@@ -129,7 +130,10 @@
       "noTopics": "Je hebt geen actieve e-mailabonnementen.",
       "unsubscribeTopic": "Afmelden",
       "unsubscribeFrom": "Afmelden voor {topic}",
-      "topicWithdrawn": "Je hebt je afgemeld voor dit onderwerp."
+      "topicWithdrawn": "Je hebt je afgemeld voor dit onderwerp.",
+      "confirmTopic": "Je bent uitgenodigd om je aan te melden",
+      "confirmInvitedTopic": "Bevestig om e-mails over dit onderwerp te ontvangen.",
+      "confirmSubscription": "Aanmelding bevestigen"
     },
     "emails": "E-mailteksten",
     "editEmail": "E-mailtekst bewerken",
@@ -259,6 +263,19 @@
       "emailLanguage": "Taal van het e-mailvoorbeeld",
       "emailFallback": "Deze e-mail gebruikt {language} als terugvaltaal.",
       "emailBody": "Voorbeeld van de klantmail"
+    },
+    "invitation": {
+      "action": "Uitnodigen voor een onderwerp",
+      "send": "Uitnodiging versturen",
+      "help": "De contactpersoon ontvangt een e-mail om het gekozen onderwerp te bevestigen.",
+      "queued": "Uitnodiging staat in de wachtrij",
+      "alreadyPending": "Voor dit onderwerp staat al een bevestiging open.",
+      "pendingTopics": "Openstaande uitnodigingen",
+      "noTopics": "Er zijn geen onderwerpen beschikbaar waarvoor je deze contactpersoon kunt uitnodigen.",
+      "alreadyConfirmed": "Deze contactpersoon heeft dit onderwerp al bevestigd.",
+      "unavailable": "Deze contactpersoon kan deze uitnodiging niet ontvangen.",
+      "senderRequired": "Configureer de afzenderinstellingen om uitnodigingen te versturen.",
+      "liveStoreRequired": "Uitnodigingen zijn beschikbaar in de live-modus."
     }
   }
 }

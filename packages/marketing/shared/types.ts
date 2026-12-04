@@ -19,6 +19,9 @@ export interface Contact {
   client: boolean
   customer: boolean
   purposes: string[]
+  invitationBlocked: boolean
+  withdrawnPurposes: string[]
+  pendingInvitations: string[]
   segments: string[]
   workflows: string[]
 }
@@ -61,7 +64,7 @@ export interface Broadcast {
 export interface Delivery {
   id: string
   email: string
-  kind: 'confirmation' | 'workflow' | 'broadcast' | 'appointment'
+  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast' | 'appointment'
   status: 'queued' | 'accepted' | 'delivered' | 'bounced' | 'complained' | 'failed' | 'skipped'
   error: string | null
   createdAt: string

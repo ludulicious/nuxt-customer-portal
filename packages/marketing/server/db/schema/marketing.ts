@@ -14,7 +14,7 @@ import {
   uniqueIndex,
   uuid
 } from 'drizzle-orm/pg-core'
-import { organization } from '@nuxt-customer-portal/core/schema'
+import { organization, user } from '@nuxt-customer-portal/core/schema'
 import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
 import type { AppointmentWorkflowInput, EmailKind } from '../../../shared/validation'
 import type { EmailSnapshot, Purpose, StoredWorkflowStep } from '../../../shared/types'
@@ -67,6 +67,31 @@ export const purpose = schema.table(
     createdAt: createdAt()
   },
   (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_purpose_name').on(t.storeId, sql`lower(${t.name})`)]
+)
+export const topicInvitation = schema.table(
+  'topic_invitation',
+  {
+    id: id(),
+    storeId: text('store_id').notNull(),
+    contactId: text('contact_id').notNull(),
+    purposeId: text('purpose_id').notNull(),
+    purposeLabel: text('purpose_label').notNull(),
+    locale: text('locale').notNull(),
+    invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    expiresAt: timestampColumn('expires_at').notNull(),
+    confirmedAt: timestampColumn('confirmed_at'),
+    revokedAt: timestampColumn('revoked_at')
+  },
+  (t) => [
+    unique().on(t.storeId, t.contactId, t.id),
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] }),
+    check('topic_invitation_locale_check', sql`${t.locale} IN ('en','nl')`),
+    index('marketing_topic_invitation_open')
+      .on(t.contactId, t.purposeId, t.expiresAt)
+      .where(sql`${t.confirmedAt} IS NULL AND ${t.revokedAt} IS NULL`)
+  ]
 )
 export const permission = schema.table(
   'permission',
@@ -271,6 +296,7 @@ export const delivery = schema.table(
     broadcastId: text('broadcast_id').references(() => broadcast.id),
     step: integer('step'),
     confirmationToken: text('confirmation_token'),
+    topicInvitationId: text('topic_invitation_id'),
     copy: jsonb('copy').$type<EmailSnapshot>(),
     status: text('status').notNull().default('queued'),
     dueAt: timestampColumn('due_at').notNull().defaultNow(),
@@ -283,7 +309,12 @@ export const delivery = schema.table(
   },
   (t) => [
     foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
-    check('delivery_kind_check', sql`${t.kind} IN ('confirmation','workflow','broadcast')`),
+    foreignKey({
+      columns: [t.storeId, t.contactId, t.topicInvitationId],
+      foreignColumns: [topicInvitation.storeId, topicInvitation.contactId, topicInvitation.id]
+    }),
+    check('delivery_kind_check', sql`${t.kind} IN ('confirmation','topic-invitation','workflow','broadcast')`),
+    check('delivery_topic_invitation_check', sql`(${t.kind}='topic-invitation')=(${t.topicInvitationId} IS NOT NULL)`),
     check(
       'delivery_status_check',
       sql`${t.status} IN ('queued','accepted','delivered','bounced','complained','failed','skipped')`

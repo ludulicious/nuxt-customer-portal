@@ -72,6 +72,11 @@ export const useMarketing = () => ({
     }),
   membership: (id: string, contactId: string, add: boolean) =>
     $fetch<unknown, string>(`${path}/segments/${id}/membership`, { method: 'POST', body: { contactId, add } }),
+  inviteToTopic: (contactId: string, purposeId: string) =>
+    $fetch<{ queued: boolean }, string>(`${path}/contacts/${contactId}/invite`, {
+      method: 'POST',
+      body: { purposeId }
+    }),
   enroll: (id: string, contactId: string) =>
     $fetch<{ enrolled: boolean }, string>(`${path}/workflows/${id}/enroll`, { method: 'POST', body: { contactId } }),
   saveWorkflow: (body: WorkflowInput, id?: string) =>

@@ -113,6 +113,7 @@ export type CheckoutWorkflowInput = z.infer<typeof checkoutWorkflowSchema>
 export type AppointmentWorkflowInput = z.infer<typeof appointmentWorkflowSchema>
 export const workflowPauseSchema = z.object({ paused: z.boolean() })
 export const membershipSchema = z.object({ contactId: idSchema, add: z.boolean() })
+export const topicInvitationSchema = z.object({ purposeId: idSchema })
 export const enrollmentSchema = z.object({ contactId: idSchema })
 export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, emailId: idSchema, purposeId: idSchema })
 export const sendBroadcastSchema = broadcastSchema.extend({
