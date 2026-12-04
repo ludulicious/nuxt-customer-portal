@@ -41,7 +41,7 @@
 - Add appointment workflows with booking-time emails and reminders scheduled before the appointment. Pending reminders follow rescheduling and stop when a booking is cancelled. Appointment emails use the portal sender.
 - Preview appointment workflow send times using an example date, time, and time zone. Simulate a late booking to see which reminders would be skipped. Open any scheduled email to preview the branded English or Dutch message with the example appointment details.
 - Edit workflow timings in days, hours, and minutes. Apply Marketing migration `0004_appointment_workflows.sql` before using appointment triggers.
-- Reorder Marketing signup workflow actions with the Store media library’s drag preview and visible drop gap. Add a wait only when an action needs a delay.
+- Reorder Marketing signup workflow actions with the Store media library’s drag preview and visible drop gap. Add a wait only when an action needs a delay and drag it independently to move it to another action.
 
 ## 0.13.3 - 2026-11-16
 
