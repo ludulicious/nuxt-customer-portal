@@ -75,7 +75,7 @@ export async function collectAppointmentWorkflowRuns(storeId: string) {
          AND (v.appointment_trigger->>'date' IS NULL OR (v.appointment_trigger->>'date')::date=
            (original.start_at AT TIME ZONE COALESCE(NULLIF(original.snapshot->>'timezone',''),'Europe/Amsterdam'))::date)
          AND NOT EXISTS(SELECT 1 FROM marketing.appointment_run r WHERE r.workflow_id=w.id AND r.appointment_id=a.id)
-       ORDER BY b.created_at,b.id,w.id LIMIT 100
+       ORDER BY b.created_at,b.id,w.id LIMIT 100 FOR SHARE OF w
      ), runs AS (
        INSERT INTO marketing.appointment_run(id,store_id,workflow_id,revision,appointment_id,email)
        SELECT gen_random_uuid()::text,$1,workflow_id,revision,appointment_id,email FROM eligible
@@ -118,6 +118,7 @@ interface ScheduledJob {
   first_attempt_at: Date | null
   changed: boolean
   paused: boolean
+  archived: boolean
   valid: boolean
   confirmed_at: Date | null
   reservation_id: string
@@ -138,7 +139,7 @@ interface ScheduledJob {
 async function lockAppointmentJob(tx: PoolClient, storeId: string, id: string) {
   const [job] = await rows<ScheduledJob>(
     `SELECT d.id,d.available_at,schedule.due_at,a.start_at,d.first_attempt_at,
-       d.reservation_id<>a.reservation_id AS changed,w.paused,
+       d.reservation_id<>a.reservation_id AS changed,w.paused,w.archived_at IS NOT NULL AS archived,
        a.status='confirmed' AND o.status IN ('paid','accepted') AND o.snapshot->>'storeMode'='live' AS valid,
        booking.confirmed_at,a.reservation_id,d.attempts,context.step->'timing'->>'reference' AS reference,
        o.email,o.snapshot->'billing'->>'name' AS name,o.snapshot->'billing'->>'firstName' AS first_name,
@@ -153,15 +154,17 @@ async function lockAppointmentJob(tx: PoolClient, storeId: string, id: string) {
 }
 
 async function appointmentJobReady(tx: PoolClient, job: ScheduledJob, now: Date) {
-  const skip = !job.valid
-    ? 'appointment_unavailable'
-    : job.start_at <= now
-      ? 'appointment_started'
-      : job.changed && job.first_attempt_at
-        ? 'appointment_changed_after_attempt'
-        : job.reference === 'before-start' && job.confirmed_at && job.due_at < job.confirmed_at
-          ? 'past_due'
-          : null
+  const skip = job.archived
+    ? 'workflow_archived'
+    : !job.valid
+      ? 'appointment_unavailable'
+      : job.start_at <= now
+        ? 'appointment_started'
+        : job.changed && job.first_attempt_at
+          ? 'appointment_changed_after_attempt'
+          : job.reference === 'before-start' && job.confirmed_at && job.due_at < job.confirmed_at
+            ? 'past_due'
+            : null
   if (skip) {
     await tx.query(
       `UPDATE marketing.appointment_delivery SET status='skipped',error=$2,reservation_id=$3 WHERE id=$1`,
@@ -252,7 +255,7 @@ export async function processAppointmentWorkflowDelivery(
 export async function processAppointmentWorkflowDeliveries(storeId: string, fallback: Locale) {
   const jobs = await rows<{ id: string }>(
     `SELECT d.id ${jobSchedule} WHERE r.store_id=$1 AND ${dispatchable}
-       AND (a.status='cancelled' OR a.start_at<=now() OR d.reservation_id<>a.reservation_id OR
+       AND (w.archived_at IS NOT NULL OR a.status='cancelled' OR a.start_at<=now() OR d.reservation_id<>a.reservation_id OR
          (NOT w.paused AND schedule.due_at<=now() AND d.available_at<=now()))
      ORDER BY schedule.due_at,d.id LIMIT 100`,
     [storeId]

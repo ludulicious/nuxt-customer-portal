@@ -50,7 +50,9 @@ export async function submitSignupForm(slug: string, input: LiveSignupSubmission
       return
     }
     const workflows = await rows<{ workflow_id: string; condition: SignupTrigger['condition'] }>(
-      'SELECT workflow_id,condition FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND form_id=$2 ORDER BY workflow_id',
+      `SELECT t.workflow_id,t.condition FROM marketing.signup_workflow_trigger t
+       JOIN marketing.workflow w ON w.id=t.workflow_id AND w.store_id=t.store_id
+       WHERE t.store_id=$1 AND t.form_id=$2 AND w.archived_at IS NULL ORDER BY t.workflow_id`,
       [form.store_id, form.id],
       tx
     )

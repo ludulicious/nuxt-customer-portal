@@ -124,11 +124,13 @@ async function change(input?: WorkflowDraftInput, intent: 'draft' | 'publish' | 
         <div class="flex flex-wrap items-center gap-2">
           <UBadge color="neutral" variant="subtle">{{
             t(
-              workflow.draft
-                ? 'marketing.workflowDraft'
-                : workflow.paused
-                  ? 'marketing.paused'
-                  : 'marketing.workflowPublished'
+              workflow.archived
+                ? 'marketing.workflowLifecycle.archived'
+                : workflow.draft
+                  ? 'marketing.workflowDraft'
+                  : workflow.paused
+                    ? 'marketing.paused'
+                    : 'marketing.workflowPublished'
             )
           }}</UBadge>
           <UButton
@@ -140,7 +142,13 @@ async function change(input?: WorkflowDraftInput, intent: 'draft' | 'publish' | 
           >
             {{ t('marketing.schedulePreview.title') }}
           </UButton>
-          <UButton v-if="!workflow.draft" color="neutral" variant="outline" :loading="busy" @click="change()">
+          <UButton
+            v-if="!workflow.draft && !workflow.archived"
+            color="neutral"
+            variant="outline"
+            :loading="busy"
+            @click="change()"
+          >
             {{ t(workflow.paused ? 'marketing.resume' : 'marketing.pause') }}
           </UButton>
         </div>

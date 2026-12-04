@@ -110,6 +110,12 @@ export const useMarketing = () => ({
     }),
   pauseWorkflow: (id: string, paused: boolean) =>
     $fetch<unknown, string>(`${path}/workflows/${id}/pause`, { method: 'POST', body: { paused } }),
+  workflowDeletion: (id: string) =>
+    $fetch<{ name: string; canDelete: boolean }, string>(`${path}/workflows/${id}/deletion`),
+  deleteWorkflow: (id: string, name: string) =>
+    $fetch<{ success: boolean }, string>(`${path}/workflows/${id}`, { method: 'DELETE', body: { name } }),
+  archiveWorkflow: (id: string) =>
+    $fetch<{ id: string }, string>(`${path}/workflows/${id}/archive`, { method: 'POST' }),
   previewAppointmentSchedule: (body: AppointmentSchedulePreviewInput) =>
     $fetch<AppointmentSchedulePreview, string>(`${path}/appointment-schedule-preview`, { method: 'POST', body }),
   previewScheduledEmail: (body: ScheduleEmailPreviewInput) =>

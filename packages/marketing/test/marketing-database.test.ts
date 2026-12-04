@@ -103,6 +103,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       await readFile(new URL('../migrations/0009_signup_questions_and_segment_actions.sql', import.meta.url), 'utf8')
     )
     await db.query(await readFile(new URL('../migrations/0010_workflow_drafts.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0011_workflow_archive.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -963,6 +964,29 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
     )
   ).rows
   assert.deepEqual(publication, { paused: false, activated: true })
+  const { archiveWorkflow } = await import('../server/utils/workflow-lifecycle')
+  const [pending] = (
+    await db.query<{ id: string }>(
+      `SELECT d.id FROM marketing.appointment_delivery d JOIN marketing.appointment_run r ON r.id=d.run_id
+       WHERE r.workflow_id=$1 AND r.appointment_id=$2 AND d.status='queued' LIMIT 1`,
+      [workflow.id, second.id]
+    )
+  ).rows
+  assert.ok(pending)
+  await archiveWorkflow('store', workflow.id)
+  let dispatched = false
+  assert.equal(
+    await processAppointmentWorkflowDelivery('store', pending.id, 'en', async () => {
+      dispatched = true
+      return null
+    }),
+    false
+  )
+  assert.equal(dispatched, false)
+  assert.deepEqual(
+    (await db.query('SELECT status,error FROM marketing.appointment_delivery WHERE id=$1', [pending.id])).rows[0],
+    { status: 'skipped', error: 'workflow_archived' }
+  )
 }
 
 async function checkTopicInvitations(db: Client, emailId: string) {
@@ -1391,6 +1415,7 @@ async function checkSignupForms(db: Client) {
   assert.deepEqual(await confirmTopicInvitation(nonmatching!.id), { success: true })
   assert.equal((await getContactActivity('store', nonmatching!.contact_id)).workflows.length, 0)
   await checkWorkflowDraft(db, request!.contact_id, purpose.id, email.id)
+  await checkWorkflowLifecycle(db, request!.contact_id, purpose.id, email.id)
   await checkStandaloneWaits(db, request!.contact_id, purpose.id, email.id)
 }
 
@@ -1438,6 +1463,79 @@ async function checkWorkflowDraft(db: Client, contactId: string, purposeId: stri
   assert.equal(saved.paused, false)
   assert.equal(saved.enrolled, 0)
   await assert.rejects(repository.saveWorkflowDraft('store', revised, id), { statusCode: 404 })
+}
+
+async function checkWorkflowLifecycle(db: Client, contactId: string, purposeId: string, emailId: string) {
+  const repository = await import('../server/utils/repository')
+  const { archiveWorkflow, deleteWorkflow, workflowDeletion } = await import('../server/utils/workflow-lifecycle')
+  const { getContactActivity } = await import('../server/utils/contact-activity')
+  const { processDelivery } = await import('../server/utils/delivery')
+  const empty = {
+    name: 'Empty workflow draft',
+    steps: [{ waitMinutes: 0, action: { type: 'email' as const, emailId: '' } }]
+  }
+  const draft = await repository.saveWorkflowDraft('store', empty)
+  assert.deepEqual(await workflowDeletion('store', draft.id), { name: empty.name, canDelete: true })
+  await assert.rejects(deleteWorkflow('other', draft.id, empty.name), { statusCode: 404 })
+  await assert.rejects(deleteWorkflow('store', draft.id, 'Stale name'), { statusCode: 400 })
+  assert.deepEqual(await deleteWorkflow('store', draft.id, empty.name), { success: true })
+  await assert.rejects(workflowDeletion('store', draft.id), { statusCode: 404 })
+
+  const input = {
+    name: 'Workflow to archive',
+    purposeId,
+    steps: [{ waitMinutes: 0, action: { type: 'email' as const, emailId } }]
+  }
+  const configuredDraft = await repository.saveWorkflowDraft('store', { ...input, name: 'Configured draft' })
+  assert.equal((await workflowDeletion('store', configuredDraft.id)).canDelete, false)
+  const emptyPublished = await repository.saveWorkflow('store', { ...input, name: 'Empty legacy workflow' })
+  await db.query("UPDATE marketing.workflow_version SET steps='[]' WHERE workflow_id=$1", [emptyPublished.id])
+  assert.equal((await workflowDeletion('store', emptyPublished.id)).canDelete, true)
+  await deleteWorkflow('store', emptyPublished.id, 'Empty legacy workflow')
+
+  const { id } = await repository.saveWorkflow('store', input)
+  assert.equal((await workflowDeletion('store', id)).canDelete, false)
+  await assert.rejects(deleteWorkflow('store', id, input.name), { statusCode: 409 })
+  await assert.rejects(archiveWorkflow('other', id), { statusCode: 404 })
+  assert.deepEqual(await repository.enrollManually('store', id, contactId), { enrolled: true })
+  await archiveWorkflow('store', id)
+  const record = await repository.getMarketingRecord('store', 'workflows', id)
+  assert.equal(record.archived, true)
+  assert.equal(record.enrolled, 1)
+  assert.equal((await repository.listWorkflows('store', { search: input.name, page: 1 })).total, 0)
+  assert.equal((await repository.listWorkflows('store', { search: input.name, page: 1, status: 'archived' })).total, 1)
+  assert.ok(!(await repository.marketingOptions('store')).workflows.some((workflow) => workflow.id === id))
+  await assert.rejects(repository.setWorkflowPaused('store', id, false), { statusCode: 404 })
+  await assert.rejects(repository.enrollManually('store', id, contactId), { statusCode: 404 })
+  await assert.rejects(repository.saveWorkflow('store', input, id), { statusCode: 404 })
+  const run = (await getContactActivity('store', contactId)).workflows.find(({ name }) => name === input.name)
+  assert.equal(run?.state, 'stopped')
+  assert.equal(run?.steps[0]?.status, 'skipped')
+  const [{ deliveryId }] = (
+    await db.query(
+      'SELECT d.id AS "deliveryId" FROM marketing.delivery d JOIN marketing.enrollment e ON e.id=d.enrollment_id WHERE e.workflow_id=$1',
+      [id]
+    )
+  ).rows
+  let dispatched = false
+  assert.equal(
+    await processDelivery(
+      deliveryId,
+      { api_key: '', webhook_secret: '', sender_email: 'hello@example.test', sender_name: 'Shop', address: 'Store' },
+      '',
+      'en',
+      async () => {
+        dispatched = true
+        return { status: 200, id: 'should-not-send' }
+      }
+    ),
+    false
+  )
+  assert.equal(dispatched, false)
+  assert.equal(
+    (await db.query('SELECT status FROM marketing.delivery WHERE id=$1', [deliveryId])).rows[0].status,
+    'skipped'
+  )
 }
 
 async function checkStandaloneWaits(db: Client, contactId: string, purposeId: string, emailId: string) {
