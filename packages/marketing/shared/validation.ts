@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
-import { emailPlaceholdersByKind } from './email-placeholders'
+import { emailPlaceholdersByKind, topicInvitationBodyPlaceholders } from './email-placeholders'
 import { appointmentTimingSchema } from './workflow-timing'
 
 export const idSchema = z.uuid()
@@ -23,8 +23,9 @@ function validateEmailCopy(
   ctx: z.RefinementCtx,
   path: string[] = []
 ) {
-  const keys = emailPlaceholdersByKind[kind]
   for (const field of ['subject', 'body'] as const) {
+    const keys =
+      kind === 'topic-invitation' && field === 'body' ? topicInvitationBodyPlaceholders : emailPlaceholdersByKind[kind]
     try {
       validateEmailTemplateSyntax(copy[field], keys)
     } catch {

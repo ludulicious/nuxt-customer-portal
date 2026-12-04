@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
-import { emailKeysByKind } from '../../shared/email-placeholders'
+import { emailKeysByKind, topicInvitationBodyKeys } from '../../shared/email-placeholders'
 import { marketingEmailPreviewSchema, marketingEmailSchema, type MarketingEmailInput } from '../../shared/validation'
 import type { Locale, MarketingEmail, MarketingEmailPreview, MarketingEmailSettings } from '../../shared/types'
 
@@ -42,11 +42,19 @@ const emailKindHelp = computed(() => {
   }
   return undefined
 })
-const placeholders = computed(() =>
-  emailKeysByKind[state.kind].map((key) => ({
+function placeholderItems(keys: readonly string[]) {
+  return keys.map((key) => ({
     label: t(`marketing.placeholders.${key}`) + ' ({{' + key + '}})',
     value: '{{' + key + '}}'
   }))
+}
+const subjectPlaceholders = computed(() => placeholderItems(emailKeysByKind[state.kind]))
+const bodyPlaceholders = computed(() =>
+  state.kind === 'topic-invitation' ? placeholderItems(topicInvitationBodyKeys) : subjectPlaceholders.value
+)
+const confirmLinkExample = computed(() => `[${t('marketing.confirmationLinkExample')}]({{confirmation_url}})`)
+const confirmButtonExample = computed(
+  () => `<a class="button" href="{{confirmation_url}}">${t('marketing.confirmationLinkExample')}</a>`
 )
 const subjectPlaceholder = ref<string>()
 function insertSubjectPlaceholder(value: string) {
@@ -178,7 +186,7 @@ async function focusError(event: { errors: Array<{ name?: string }> }) {
               <UInput v-model="fields.subject" class="min-w-36 flex-1" />
               <USelect
                 v-model="subjectPlaceholder"
-                :items="placeholders"
+                :items="subjectPlaceholders"
                 :placeholder="t('marketing.insertPlaceholder')"
                 :aria-label="t('marketing.subjectPlaceholder')"
                 class="max-w-full"
@@ -187,7 +195,11 @@ async function focusError(event: { errors: Array<{ name?: string }> }) {
             </div>
           </UFormField>
           <UFormField :name="'copy.' + selectedLanguage + '.body'" :label="t('marketing.message')">
-            <PortalMarkdownEditor v-model="fields.body" :placeholders="placeholders" :rows="8" />
+            <PortalMarkdownEditor v-model="fields.body" :placeholders="bodyPlaceholders" :rows="8" />
+            <template v-if="state.kind === 'topic-invitation'" #help>
+              <p class="break-words">{{ t('marketing.confirmationLinkHelp', { link: confirmLinkExample }) }}</p>
+              <p class="break-words">{{ t('marketing.confirmationButtonHelp', { button: confirmButtonExample }) }}</p>
+            </template>
           </UFormField>
           <p class="text-sm text-muted">{{ t('marketing.conditionalHelp', conditionalExample) }}</p>
           <UButton
@@ -204,7 +216,10 @@ async function focusError(event: { errors: Array<{ name?: string }> }) {
           <MarketingAlert v-if="previewFailure" color="error" :title="t('marketing.loadFailed')" />
           <div v-if="currentPreview" class="space-y-2">
             <p class="text-sm text-muted">{{ t('marketing.previewSample') }}</p>
-            <MarketingEmailMessage :message="currentPreview" />
+            <MarketingEmailMessage
+              :message="currentPreview"
+              :document-language="state.kind === 'topic-invitation' ? selectedLanguage : undefined"
+            />
           </div>
         </div>
         <div class="flex justify-end gap-2">

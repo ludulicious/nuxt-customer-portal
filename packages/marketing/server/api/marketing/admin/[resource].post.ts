@@ -14,7 +14,8 @@ import {
   saveWorkflow
 } from '../../../utils/repository'
 import { previewAppointmentWorkflowEmail } from '../../../utils/appointment-workflow-email'
-import { renderMarketingEmail, renderTopicInvitationEmail } from '../../../utils/email-content'
+import { renderMarketingEmail } from '../../../utils/email-content'
+import { renderTopicInvitationEmail } from '../../../utils/topic-invitation-email'
 import { topicInvitationEmailExamples } from '../../../../shared/email-placeholders'
 import { senderRow } from '../../../utils/sender'
 import {
@@ -41,10 +42,15 @@ export default defineEventHandler(async (event) => {
         return previewAppointmentWorkflowEmail(copy, locale)
       }
       if (kind === 'topic-invitation') {
-        return renderTopicInvitationEmail(copy, locale, 'https://example.test/confirm-topic', {
-          ...topicInvitationEmailExamples,
-          topic_label: locale === 'nl' ? 'Nieuwsbrief' : topicInvitationEmailExamples.topic_label
-        })
+        return renderTopicInvitationEmail(
+          locale,
+          {
+            ...topicInvitationEmailExamples,
+            topic_label: locale === 'nl' ? 'Nieuwsbrief' : topicInvitationEmailExamples.topic_label
+          },
+          '100 Example Street',
+          copy
+        )
       }
       return renderMarketingEmail(copy, 'markdown')
     }

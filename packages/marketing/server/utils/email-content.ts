@@ -30,7 +30,7 @@ export function escapeMarkdown(value: string) {
 export function renderMarketingEmail(
   copy: EmailCopy[Locale],
   format: EmailSnapshot['format'],
-  values: MarketingEmailValues & { topic_label?: string } = marketingEmailExamples
+  values: MarketingEmailValues | TopicInvitationEmailValues = marketingEmailExamples
 ): MarketingEmailPreview {
   if (format !== 'markdown') {
     return copy
@@ -41,26 +41,13 @@ export function renderMarketingEmail(
     sender_name: escapeMarkdown(values.sender_name),
     sender_email: escapeMarkdown(values.sender_email),
     unsubscribe_url: values.unsubscribe_url,
-    topic_label: values.topic_label === undefined ? undefined : escapeMarkdown(values.topic_label)
+    ...('topic_label' in values
+      ? { topic_label: escapeMarkdown(values.topic_label), confirmation_url: values.confirmation_url }
+      : {})
   }
   return {
     subject: fillMarketingEmail(copy.subject, values).replace(/[\r\n]+/g, ' '),
     body: fillMarketingEmail(copy.body, values),
-    html: renderDescription(fillMarketingEmail(copy.body, markdownValues))
-  }
-}
-
-export function renderTopicInvitationEmail(
-  copy: EmailCopy[Locale],
-  locale: Locale,
-  confirmationUrl: string,
-  values: TopicInvitationEmailValues
-): MarketingEmailPreview {
-  const email = renderMarketingEmail(copy, 'markdown', values)
-  const label = locale === 'nl' ? 'Bevestig je aanmelding' : 'Confirm your subscription'
-  return {
-    subject: email.subject,
-    body: `${email.body}\n\n${label}: ${confirmationUrl}`,
-    html: `${email.html}${renderDescription(`[${label}](${confirmationUrl})`)}`
+    html: renderDescription(fillMarketingEmail(copy.body, markdownValues), 'topic_label' in values ? ['button'] : [])
   }
 }
