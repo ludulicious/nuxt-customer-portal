@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { RouteLocationRaw } from 'vue-router'
+
 defineProps<{
   title: string
   description?: string
@@ -11,9 +13,8 @@ defineProps<{
   emptyDescription: string
   createLabel?: string
   firstCreateLabel?: string
-  editing?: boolean
+  createTo?: RouteLocationRaw
   loadError?: string
-  actionError?: string
   filters?: Array<{ key: string; placeholder: string; items: { label: string; value: string }[] }>
   filterValues?: Record<string, string | undefined>
   sortOptions?: { label: string; value: string }[]
@@ -23,26 +24,18 @@ defineProps<{
 const search = defineModel<string>('search', { required: true })
 const emit = defineEmits<{
   page: [page: number]
-  create: []
   sort: [value: string]
   toggleDirection: []
   filter: [key: string, value: string | undefined]
   clearFilters: []
 }>()
 const { t } = useI18n()
-const list = useTemplateRef<HTMLElement>('list')
-
-async function openCreate() {
-  emit('create')
-  await nextTick()
-  list.value?.querySelector<HTMLInputElement>('form input:not([type="hidden"]):not(:disabled)')?.focus()
-}
 </script>
 
 <template>
   <ProductsShell :title="title" :subtitle="description" :icon="icon" constrained>
-    <template v-if="createLabel && (total || filtered) && !editing" #actions>
-      <UButton icon="i-lucide-plus" color="neutral" variant="outline" size="sm" @click="openCreate">
+    <template v-if="createTo && createLabel && (total || filtered)" #actions>
+      <UButton icon="i-lucide-plus" color="neutral" variant="outline" size="sm" :to="createTo">
         {{ createLabel }}
       </UButton>
     </template>
@@ -59,18 +52,13 @@ async function openCreate() {
         @filter="(key, value) => emit('filter', key, value)"
         @toggle-direction="emit('toggleDirection')"
       />
-      <MarketingAlert
-        v-if="loadError || actionError"
-        class="mt-3"
-        color="error"
-        :title="loadError || actionError || ''"
-      />
+      <MarketingAlert v-if="loadError" class="mt-3" color="error" :title="loadError" />
     </template>
-    <div ref="list" class="space-y-3">
+    <div class="space-y-3">
       <slot />
       <USkeleton v-if="pending" class="h-16" />
       <UEmpty
-        v-else-if="!total && !editing && !loadError"
+        v-else-if="!total && !loadError"
         :icon="filtered ? 'i-lucide-search' : icon"
         :title="filtered ? t('marketing.empty') : emptyTitle"
         :description="
@@ -87,7 +75,7 @@ async function openCreate() {
           <UButton v-else-if="filtered" color="neutral" variant="outline" @click="search = ''">
             {{ t('marketing.clearSearch') }}
           </UButton>
-          <UButton v-else size="lg" icon="i-lucide-plus" @click="openCreate">
+          <UButton v-else-if="createTo" size="lg" icon="i-lucide-plus" :to="createTo">
             {{ firstCreateLabel }}
           </UButton>
         </template>

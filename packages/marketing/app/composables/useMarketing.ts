@@ -40,6 +40,7 @@ import type {
   WorkflowInput
 } from '../../shared/validation'
 import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
+import type { MarketingDetail, MarketingResource } from '../../shared/records'
 
 type Resource = {
   'signup-forms': SignupForm
@@ -52,6 +53,8 @@ type Resource = {
 }
 const path = '/api/marketing/admin'
 export const useMarketing = () => ({
+  record: (resource: MarketingResource, id: string) =>
+    $fetch<MarketingDetail, string>(`${path}/${resource}/${encodeURIComponent(id)}`),
   list: <Key extends keyof Resource>(resource: Key, query: { search: string; page: number }) =>
     $fetch<MarketingPage<Resource[Key]>, string>(`${path}/${resource}`, { query }),
   options: () =>
@@ -116,6 +119,14 @@ export const useMarketing = () => ({
   sendBroadcast: (body: SendBroadcastInput) =>
     $fetch<{ id: string; recipients: number }, string>(`${path}/broadcasts`, { method: 'POST', body })
 })
+
+export function useMarketingRecordLink(resource: MarketingResource) {
+  const route = useRoute()
+  return (id: string, edit = false) => ({
+    path: `/admin/marketing/${resource}/${encodeURIComponent(id)}`,
+    query: { returnTo: route.fullPath, ...(edit ? { edit: 'true' } : {}) }
+  })
+}
 
 export function useMarketingCollection<Key extends keyof Resource>(
   resource: Key,

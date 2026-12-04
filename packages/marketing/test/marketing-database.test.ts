@@ -1368,7 +1368,7 @@ async function checkSignupForms(db: Client) {
 }
 
 async function checkStandaloneWaits(db: Client, contactId: string, purposeId: string, emailId: string) {
-  const { enrollManually, listDeliveries, listWorkflows, saveWorkflow, setWorkflowPaused } =
+  const { enrollManually, getMarketingRecord, listDeliveries, saveWorkflow, setWorkflowPaused } =
     await import('../server/utils/repository')
   const { processDelivery } = await import('../server/utils/delivery')
   const { getContactActivity } = await import('../server/utils/contact-activity')
@@ -1380,8 +1380,11 @@ async function checkStandaloneWaits(db: Client, contactId: string, purposeId: st
     steps: [{ waitMinutes: 15, action: { type: 'wait' } }, email, { waitMinutes: 5, action: { type: 'wait' } }]
   })
   const workflow = await saveWorkflow('store', input)
-  const saved = (await listWorkflows('store', { search: input.name, page: 1 })).items[0]
-  assert.deepEqual(saved?.steps, input.steps)
+  const saved = await getMarketingRecord('store', 'workflows', workflow.id)
+  assert.deepEqual(saved.steps, input.steps)
+  assert.equal((await getMarketingRecord('store', 'contacts', contactId)).email, 'signup-reader@example.test')
+  await assert.rejects(getMarketingRecord('other', 'workflows', workflow.id), { statusCode: 404 })
+  await assert.rejects(getMarketingRecord('other', 'contacts', contactId), { statusCode: 404 })
   assert.deepEqual(await enrollManually('store', workflow.id, contactId), { enrolled: true })
 
   async function jobAt(step: number) {

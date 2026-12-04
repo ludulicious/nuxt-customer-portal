@@ -6,7 +6,7 @@ import { idSchema, topicInvitationSchema } from '../../shared/validation'
 
 const props = defineProps<{
   contact: Contact
-  action: ContactAction
+  action: Extract<ContactAction, 'invite' | 'enroll'>
   options?: CheckoutMarketingOptions
   optionsError: boolean
   refresh: () => Promise<void>
@@ -14,24 +14,17 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const api = useMarketing()
-const toast = useToast()
 const busy = ref(false)
 const failure = ref('')
 const notice = ref('')
-const originalSegments = props.contact.segments
-const edit = reactive({ segmentIds: [...props.contact.segments], removeOptIn: false })
 const invite = reactive<{ purposeId?: string }>({})
 const workflow = reactive<{ workflowId?: string }>({})
-const editForm = z.object({ segmentIds: z.array(idSchema), removeOptIn: z.boolean() })
 const workflowForm = z.object({ workflowId: idSchema })
 const inviteSchema = useProductFormSchema(topicInvitationSchema, () => t('marketing.contactActions.chooseTopic'))
 const workflowSchema = useProductFormSchema(workflowForm, () => t('marketing.contactActions.chooseWorkflow'))
-const titles: Record<ContactAction, string> = {
-  edit: 'marketing.contactActions.edit',
+const titles = {
   invite: 'marketing.invitation.action',
-  enroll: 'marketing.startWorkflow',
-  history: 'marketing.contactActions.history',
-  progress: 'marketing.contactActions.progress'
+  enroll: 'marketing.startWorkflow'
 }
 const errors: Record<string, string> = {
   SELF_CONTACT: 'marketing.contactActions.selfEdit',
@@ -40,17 +33,7 @@ const errors: Record<string, string> = {
   INVITE_UNAVAILABLE: 'marketing.invitation.unavailable',
   INVITE_ALREADY_CONFIRMED: 'marketing.invitation.alreadyConfirmed'
 }
-const segmentOptions = computed(() => props.options?.segments ?? [])
-const segmentLabels = computed(() => segmentOptions.value.filter(({ id }) => edit.segmentIds.includes(id)))
-const segmentChanges = computed(() => ({
-  add: edit.segmentIds.filter((id) => !originalSegments.includes(id)),
-  remove: originalSegments.filter((id) => !edit.segmentIds.includes(id))
-}))
-const mayRemoveOptIn = computed(
-  () => ['confirmed', 'pending'].includes(props.contact.status) || props.contact.pendingInvitations.length > 0
-)
 const purposes = computed(() => props.options?.purposes ?? [])
-const confirmedTopics = computed(() => purposes.value.filter(({ id }) => props.contact.purposes.includes(id)))
 const pendingTopics = computed(() => purposes.value.filter(({ id }) => props.contact.pendingInvitations.includes(id)))
 const inviteOptions = computed(() =>
   purposes.value.filter(
@@ -70,7 +53,7 @@ const workflowOptions = computed(() =>
   )
 )
 
-async function apply(action: () => Promise<string>, close = false) {
+async function apply(action: () => Promise<string>) {
   if (busy.value) {
     return
   }
@@ -80,12 +63,7 @@ async function apply(action: () => Promise<string>, close = false) {
   try {
     const message = await action()
     await props.refresh()
-    if (close) {
-      toast.add({ title: t(message), color: 'success' })
-      open.value = false
-    } else {
-      notice.value = message
-    }
+    notice.value = message
   } catch (error) {
     const code = (error as { data?: { data?: { code?: string } } }).data?.data?.code
     failure.value = (code && errors[code]) || 'marketing.saveFailed'
@@ -93,12 +71,6 @@ async function apply(action: () => Promise<string>, close = false) {
     busy.value = false
   }
 }
-
-const save = ({ removeOptIn }: z.infer<typeof editForm>) =>
-  apply(async () => {
-    await api.editContact(props.contact.id, { segments: segmentChanges.value, removeOptIn })
-    return 'marketing.contactActions.saved'
-  }, true)
 
 const sendInvitation = ({ purposeId }: z.infer<typeof topicInvitationSchema>) =>
   apply(async () => {
@@ -126,80 +98,11 @@ const enroll = ({ workflowId }: z.infer<typeof workflowForm>) =>
     :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>
-      <MarketingContactActivity
-        v-if="action === 'history' || action === 'progress'"
-        :contact-id="contact.id"
-        :mode="action"
-      />
-      <div v-else class="space-y-4">
+      <div class="space-y-4">
         <MarketingAlert v-if="optionsError" color="error" :title="t('marketing.loadFailed')" />
         <MarketingAlert v-else-if="failure" color="error" :title="t(failure)" />
         <MarketingAlert v-else-if="notice" color="success" :title="t(notice)" />
-        <UForm
-          v-if="action === 'edit' && options"
-          :schema="editForm"
-          :state="edit"
-          novalidate
-          class="space-y-4"
-          @submit="save($event.data)"
-        >
-          <UFormField
-            v-if="segmentOptions.length"
-            name="segmentIds"
-            :label="t('marketing.contactActions.segmentMembership')"
-          >
-            <USelectMenu
-              v-model="edit.segmentIds"
-              :items="segmentOptions"
-              value-key="id"
-              label-key="name"
-              multiple
-              :disabled="busy"
-              :aria-label="t('marketing.contactActions.segmentMembership')"
-              :placeholder="t('marketing.contactActions.chooseSegments')"
-              class="w-full"
-            >
-              <template v-if="segmentLabels.length" #default>
-                <span class="flex min-w-0 flex-wrap gap-1">
-                  <UBadge v-for="segment in segmentLabels" :key="segment.id" color="neutral" variant="subtle">
-                    {{ segment.name }}
-                  </UBadge>
-                </span>
-              </template>
-            </USelectMenu>
-          </UFormField>
-          <p v-else class="text-sm text-muted">{{ t('marketing.contactActions.noSegments') }}</p>
-          <section class="space-y-3 border-t border-default pt-4">
-            <h3 class="text-sm font-medium">{{ t('marketing.contactFilters.optIn') }}</h3>
-            <div class="flex flex-wrap gap-2">
-              <UBadge color="neutral" variant="subtle">{{ t(`marketing.status.${contact.status}`) }}</UBadge>
-              <UBadge v-for="topic in confirmedTopics" :key="topic.id" color="neutral" variant="outline">{{
-                topic.name
-              }}</UBadge>
-            </div>
-            <UFormField v-if="mayRemoveOptIn" name="removeOptIn">
-              <UCheckbox
-                v-model="edit.removeOptIn"
-                :label="t('marketing.contactActions.removeOptIn')"
-                :description="t('marketing.contactActions.removeOptInHelp')"
-                :disabled="busy"
-              />
-            </UFormField>
-          </section>
-          <div class="flex justify-end gap-2">
-            <UButton color="neutral" variant="outline" :disabled="busy" @click="open = false">{{
-              t('marketing.cancel')
-            }}</UButton>
-            <UButton
-              type="submit"
-              :loading="busy"
-              :disabled="!(segmentChanges.add.length || segmentChanges.remove.length || edit.removeOptIn)"
-            >
-              {{ t('marketing.save') }}
-            </UButton>
-          </div>
-        </UForm>
-        <div v-else-if="action === 'invite' && options" class="space-y-4">
+        <div v-if="action === 'invite' && options" class="space-y-4">
           <div v-if="pendingTopics.length" class="space-y-2">
             <h3 class="text-sm font-medium">{{ t('marketing.invitation.pendingTopics') }}</h3>
             <div class="flex flex-wrap gap-2">
