@@ -244,17 +244,19 @@ async function calculate(input: AppointmentSchedulePreviewInput) {
                     })
                   }}
                 </p>
-                <p class="break-words text-sm font-semibold">
-                  {{ t('marketing.subject') }} · {{ emailMessage.subject }}
-                </p>
-                <iframe
-                  :srcdoc="emailMessage.html"
-                  :lang="emailMessage.locale"
-                  sandbox=""
-                  referrerpolicy="no-referrer"
-                  class="h-96 w-full rounded-md border border-default bg-white"
-                  :title="copy('emailBody')"
-                />
+                <template v-else>
+                  <p class="break-words text-sm font-semibold">
+                    {{ t('marketing.subject') }} · {{ emailMessage.subject }}
+                  </p>
+                  <iframe
+                    :srcdoc="emailMessage.html"
+                    :lang="emailMessage.locale"
+                    sandbox=""
+                    referrerpolicy="no-referrer"
+                    class="h-96 w-full rounded-md border border-default bg-white"
+                    :title="copy('emailBody')"
+                  />
+                </template>
               </template>
             </div>
           </li>

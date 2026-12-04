@@ -141,6 +141,9 @@
     "recipientCount": "{count} eligible recipients",
     "subject": "Subject",
     "message": "Message",
+    "translationMissing": "No translation in the selected language.",
+    "unnamedQuestion": "Question {number}",
+    "unnamedOption": "Option {number}",
     "language": {
       "en": "English",
       "nl": "Dutch"
@@ -419,7 +422,7 @@
       "failedEmail": "Could not load the email preview",
       "retryEmail": "Try again",
       "emailLanguage": "Email preview language",
-      "emailFallback": "This email uses the {language} fallback.",
+      "emailFallback": "This email uses the {language} fallback. Select that language to preview it.",
       "emailBody": "Customer email preview"
     },
     "invitation": {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const language = computed(() => (locale.value === 'nl' ? 'nl' : 'en'))
 const { data, search, pending, error, query, setPage } = useMarketingCollection('emails')
 const detailTo = useMarketingRecordLink('emails')
 </script>
@@ -24,11 +25,7 @@ const detailTo = useMarketingRecordLink('emails')
     <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">
       <p v-if="item.kind !== 'marketing'" class="text-sm text-muted">{{ t(`marketing.emailKinds.${item.kind}`) }}</p>
       <p class="text-sm text-muted">
-        {{
-          [item.copy.en.subject && t('marketing.language.en'), item.copy.nl.subject && t('marketing.language.nl')]
-            .filter(Boolean)
-            .join(' · ')
-        }}
+        {{ item.copy[language]?.subject || t('marketing.translationMissing') }}
       </p>
     </MarketingRecordCard>
   </MarketingList>

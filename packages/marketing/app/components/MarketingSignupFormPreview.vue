@@ -11,25 +11,45 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 const { t, loadLocaleMessages } = useI18n()
 const { previewCheckoutForm } = useProducts()
-const languages = computed(() => portalLanguages.filter(({ value }) => !!props.draft.copy[value].title))
-const language = ref(
-  props.draft.copy[props.initialLanguage].title ? props.initialLanguage : (languages.value[0]?.value ?? 'en')
+const languages = computed(() =>
+  portalLanguages.filter(({ value }) => value === props.initialLanguage || !!props.draft.copy[value]?.title)
 )
+const language = ref(props.initialLanguage)
+const hasTranslation = computed(() => !!props.draft.copy[language.value]?.title)
 const form = shallowRef<PublicSignupForm>()
 const failed = ref(false)
 
 watch(
   language,
   async (locale, _, onCleanup) => {
-    const request = new AbortController()
-    onCleanup(() => request.abort())
     form.value = undefined
     failed.value = false
+    if (!props.draft.copy[locale]?.title) {
+      return
+    }
+    const request = new AbortController()
+    onCleanup(() => request.abort())
     try {
-      const [preview] = await Promise.all([
-        previewCheckoutForm({ locale, questions: props.draft.questions ?? [] }, request.signal),
-        loadLocaleMessages(locale)
-      ])
+      await loadLocaleMessages(locale)
+      const label = (copy: Record<Locale, string>, key: string, index: number) => ({
+        en: '',
+        nl: '',
+        [locale]: copy[locale].trim() || t(key, { number: index + 1 }, { locale })
+      })
+      const questions = (props.draft.questions ?? []).map((question, index) => {
+        const questionLabel = label(question.label, 'marketing.unnamedQuestion', index)
+        return question.type === 'choice' || question.type === 'multiple'
+          ? {
+              ...question,
+              label: questionLabel,
+              options: question.options.map((option, index) => ({
+                ...option,
+                label: label(option.label, 'marketing.unnamedOption', index)
+              }))
+            }
+          : { ...question, label: questionLabel }
+      })
+      const preview = await previewCheckoutForm({ locale, questions }, request.signal)
       if (!request.signal.aborted) {
         form.value = {
           ...props.draft.copy[locale],
@@ -37,7 +57,7 @@ watch(
           languages: languages.value.map(({ value }) => value),
           revision: 1,
           questions: preview.questions,
-          topic: props.topic.label[locale] || props.topic.label[locale === 'en' ? 'nl' : 'en'] || props.topic.name
+          topic: props.topic.label[locale] || props.topic.name
         }
       }
     } catch {
@@ -60,7 +80,8 @@ watch(
     <template #body>
       <div class="space-y-4">
         <UTabs v-if="languages.length > 1" v-model="language" :items="languages" :content="false" variant="link" />
-        <MarketingAlert v-if="failed" color="error" :title="t('marketing.signup.previewFailed')" />
+        <p v-if="!hasTranslation" class="text-sm text-muted">{{ t('marketing.translationMissing') }}</p>
+        <MarketingAlert v-else-if="failed" color="error" :title="t('marketing.signup.previewFailed')" />
         <template v-else-if="form">
           <div>
             <h3 class="text-lg font-semibold">{{ form.title }}</h3>

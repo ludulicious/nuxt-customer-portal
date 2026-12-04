@@ -11,7 +11,7 @@ const props = defineProps<{
   busy: boolean
 }>()
 const emit = defineEmits<{ save: [input: SignupFormInput]; cancel: [] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const state = reactive<SignupFormInput & { questions: FormQuestion[] }>({
   name: props.form?.name ?? '',
   purposeId: props.form?.purposeId ?? '',
@@ -25,10 +25,10 @@ const state = reactive<SignupFormInput & { questions: FormQuestion[] }>({
 const previewOpen = ref(false)
 const previewTopic = computed(() => props.purposes.find(({ id }) => id === state.purposeId))
 const hasTitle = computed(() => !!(state.copy.en.title.trim() || state.copy.nl.title.trim()))
-const language = ref(props.settings.defaultLocale)
 const languages = computed(() =>
   portalLanguages.filter((item) => props.settings.languages.includes(item.value) || !!state.copy[item.value].title)
 )
+const language = ref(languages.value.find(({ value }) => value === locale.value)?.value ?? props.settings.defaultLocale)
 const schema = useProductFormSchema(signupFormSchema, (issue) => {
   if (issue.code === 'custom' && issue.path.at(-2) === 'scale') {
     return t(issue.path.at(-1) === 'max' ? 'forms.sliderInvalidMax' : 'forms.sliderInvalidStep')
