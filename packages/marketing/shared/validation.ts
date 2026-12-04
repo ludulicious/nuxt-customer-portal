@@ -189,6 +189,7 @@ export const appointmentWorkflowSchema = namedSchema.extend({
     .max(20)
 })
 export const workflowSchema = z.discriminatedUnion('kind', [checkoutWorkflowSchema, appointmentWorkflowSchema])
+export const workflowCreateSchema = workflowSchema.and(z.object({ publish: z.boolean().optional() }))
 export type AppointmentTrigger = z.infer<typeof appointmentTriggerSchema>
 export type CheckoutWorkflowInput = z.infer<typeof checkoutWorkflowSchema>
 export type AppointmentWorkflowInput = z.infer<typeof appointmentWorkflowSchema>

@@ -27,7 +27,7 @@ import {
   namedSchema,
   sendBroadcastSchema,
   signupFormSchema,
-  workflowSchema
+  workflowCreateSchema
 } from '../../../../shared/validation'
 
 export default defineEventHandler(async (event) => {
@@ -66,7 +66,7 @@ export default defineEventHandler(async (event) => {
     case 'segments':
       return saveSegment(organizationId, parseInput(namedSchema, body).name)
     case 'workflows':
-      return saveWorkflow(organizationId, parseInput(workflowSchema, body))
+      return saveWorkflow(organizationId, parseInput(workflowCreateSchema, body))
     case 'preview':
       return previewBroadcast(organizationId, parseInput(broadcastSchema, body))
     case 'broadcasts': {

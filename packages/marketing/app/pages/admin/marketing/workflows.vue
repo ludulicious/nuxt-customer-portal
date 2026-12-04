@@ -33,9 +33,11 @@ const { data: options } = await useAsyncData('marketing:options', useMarketing()
             : (options?.purposes.find(({ id }) => id === item.purposeId)?.name ?? t('marketing.purposeUnassigned'))
         }}
       </p>
-      <template v-if="item.paused" #status
-        ><UBadge color="neutral" variant="subtle">{{ t('marketing.paused') }}</UBadge></template
-      >
+      <template #status>
+        <UBadge color="neutral" variant="subtle">
+          {{ t(item.paused ? 'marketing.paused' : 'marketing.workflowPublished') }}
+        </UBadge>
+      </template>
     </MarketingRecordCard>
   </MarketingList>
 </template>

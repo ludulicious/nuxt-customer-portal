@@ -103,10 +103,10 @@ export const useMarketing = () => ({
     }),
   enroll: (id: string, contactId: string) =>
     $fetch<{ enrolled: boolean }, string>(`${path}/workflows/${id}/enroll`, { method: 'POST', body: { contactId } }),
-  saveWorkflow: (body: WorkflowInput, id?: string) =>
+  saveWorkflow: (body: WorkflowInput, id?: string, publish?: boolean) =>
     $fetch<Workflow, string>(id ? `${path}/workflows/${id}` : `${path}/workflows`, {
       method: id ? 'PUT' : 'POST',
-      body
+      body: id ? body : { ...body, publish }
     }),
   pauseWorkflow: (id: string, paused: boolean) =>
     $fetch<unknown, string>(`${path}/workflows/${id}/pause`, { method: 'POST', body: { paused } }),
