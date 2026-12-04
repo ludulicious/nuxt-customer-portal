@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import type { FormQuestion } from '@nuxt-customer-portal/core/shared/forms'
 import type { CheckoutTriggerForm, SignupFormOption } from '../../shared/types'
-import type { WorkflowTrigger } from '../../shared/validation'
+import type { SignupTrigger, WorkflowTrigger } from '../../shared/validation'
 
 const props = defineProps<{
   forms: CheckoutTriggerForm[]
@@ -9,7 +10,15 @@ const props = defineProps<{
   busy: boolean
 }>()
 const triggers = defineModel<WorkflowTrigger[]>({ required: true })
-const signupFormIds = defineModel<string[]>('signupFormIds', { required: true })
+const signupTriggers = defineModel<SignupTrigger[]>('signupTriggers', { required: true })
+const signupFormIds = computed({
+  get: () => signupTriggers.value.map(({ formId }) => formId),
+  set: (formIds: string[]) => {
+    signupTriggers.value = formIds.map(
+      (formId) => signupTriggers.value.find((trigger) => trigger.formId === formId) ?? { formId, condition: null }
+    )
+  }
+})
 const { t, locale } = useI18n()
 const canAdd = computed(() =>
   props.forms.some(
@@ -42,6 +51,40 @@ function questionOptions(trigger: WorkflowTrigger) {
       label: question.label[language] || question.label[language === 'en' ? 'nl' : 'en'],
       disabled: question.purposeId !== props.purposeId
     }))
+}
+const language = computed(() => (locale.value === 'nl' ? 'nl' : 'en'))
+function label(copy: Record<'en' | 'nl', string>) {
+  return copy[language.value] || copy[language.value === 'nl' ? 'en' : 'nl']
+}
+function signupQuestions(trigger: SignupTrigger) {
+  return props.signupForms.find(({ id }) => id === trigger.formId)?.questions ?? []
+}
+function ruleQuestion(trigger: SignupTrigger) {
+  return signupQuestions(trigger).find(({ id }) => id === trigger.condition?.questionId)
+}
+function ruleOptions(trigger: SignupTrigger) {
+  return [
+    { value: 'any', label: t('marketing.signup.anyAnswer') },
+    ...signupQuestions(trigger).map(({ id, label: copy }) => ({ value: id, label: label(copy) }))
+  ]
+}
+function selectRule(trigger: SignupTrigger, questionId: string) {
+  const question = signupQuestions(trigger).find(({ id }) => id === questionId)
+  if (question) {
+    const value = question.type === 'checkbox' ? true : question.type === 'slider' ? question.scale.min : ''
+    trigger.condition = { questionId, value }
+  } else {
+    trigger.condition = null
+  }
+}
+function answers(question?: FormQuestion) {
+  if (question?.type === 'choice' || question?.type === 'multiple') {
+    return question.options.map(({ id, label: copy }) => ({ value: id, label: label(copy) }))
+  }
+  return [
+    { value: 'yes', label: t('forms.yes') },
+    { value: 'no', label: t('forms.no'), disabled: !!question?.required }
+  ]
 }
 function selectForm(trigger: WorkflowTrigger, formId: string) {
   trigger.formId = formId
@@ -120,7 +163,7 @@ function selectForm(trigger: WorkflowTrigger, formId: string) {
       </NuxtLink>
     </p>
     <UFormField
-      name="signupFormIds"
+      name="signupTriggers"
       :label="t('marketing.signup.forms')"
       :description="t('marketing.signup.triggerHelp')"
     >
@@ -136,5 +179,66 @@ function selectForm(trigger: WorkflowTrigger, formId: string) {
         class="w-full"
       />
     </UFormField>
+    <div
+      v-for="(trigger, index) in signupTriggers"
+      :key="trigger.formId"
+      class="space-y-3 rounded-lg border border-default bg-default p-3"
+    >
+      <p class="font-medium">{{ signupForms.find(({ id }) => id === trigger.formId)?.name }}</p>
+      <UFormField :name="`signupTriggers.${index}.condition.questionId`" :label="t('marketing.signup.matchField')">
+        <USelect
+          :model-value="trigger.condition?.questionId ?? 'any'"
+          :items="ruleOptions(trigger)"
+          :disabled="busy"
+          class="w-full"
+          @update:model-value="selectRule(trigger, $event)"
+        />
+      </UFormField>
+      <UFormField
+        v-if="trigger.condition"
+        :name="`signupTriggers.${index}.condition.value`"
+        :label="
+          t(
+            ruleQuestion(trigger)?.type === 'multiple'
+              ? 'marketing.signup.includesAnswer'
+              : 'marketing.signup.matchAnswer'
+          )
+        "
+        required
+      >
+        <USelect
+          v-if="ruleQuestion(trigger)?.type === 'checkbox'"
+          :model-value="trigger.condition.value === true ? 'yes' : 'no'"
+          :items="answers(ruleQuestion(trigger))"
+          :disabled="busy"
+          class="w-full"
+          @update:model-value="trigger.condition.value = $event === 'yes'"
+        />
+        <USelect
+          v-else-if="['choice', 'multiple'].some((type) => type === ruleQuestion(trigger)?.type)"
+          :model-value="String(trigger.condition.value)"
+          :items="answers(ruleQuestion(trigger))"
+          :placeholder="t('marketing.signup.chooseAnswer')"
+          :disabled="busy"
+          class="w-full"
+          @update:model-value="trigger.condition.value = $event"
+        />
+        <UInput
+          v-else-if="ruleQuestion(trigger)?.type === 'slider'"
+          :model-value="String(trigger.condition.value)"
+          type="number"
+          :disabled="busy"
+          class="w-full"
+          @update:model-value="trigger.condition.value = $event === '' ? '' : Number($event)"
+        />
+        <UInput
+          v-else
+          :model-value="String(trigger.condition.value)"
+          :disabled="busy"
+          class="w-full"
+          @update:model-value="trigger.condition.value = $event"
+        />
+      </UFormField>
+    </div>
   </div>
 </template>

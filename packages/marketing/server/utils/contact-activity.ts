@@ -13,17 +13,17 @@ export async function getContactActivity(storeId: string, contactId: string) {
   const [history, workflows] = await Promise.all([
     rows<ConsentHistoryEntry>(
       `SELECT * FROM (
-        SELECT e.id,e.kind,e.method,e.topic_label AS topic,e.occurred_at AS "occurredAt",u.name AS actor,NULL::text AS wording
+        SELECT e.id,e.kind,e.method,e.topic_label AS topic,e.occurred_at AS "occurredAt",u.name AS actor,NULL::text AS wording,NULL::jsonb AS answers
         FROM marketing.consent_event e LEFT JOIN public."user" u ON u.id=e.actor_id
         WHERE e.store_id=$1 AND e.contact_id=$2
         UNION ALL
-        SELECT 'order:' || s.order_id || ':' || s.question_id,'requested','checkout',s.purpose_label,s.consent_at,NULL,s.wording
+        SELECT 'order:' || s.order_id || ':' || s.question_id,'requested','checkout',s.purpose_label,s.consent_at,NULL,s.wording,NULL
         FROM marketing.source s WHERE s.store_id=$1 AND s.contact_id=$2
         UNION ALL
         SELECT 'invitation:' || i.id,
           CASE WHEN i.signup_form_id IS NULL THEN 'invited' ELSE 'requested' END,
           CASE WHEN i.signup_form_id IS NULL THEN 'invitation' ELSE 'signup-form' END,
-          i.purpose_label,i.created_at,u.name,i.signup_wording
+          i.purpose_label,i.created_at,u.name,i.signup_wording,CASE WHEN i.confirmed_at IS NOT NULL THEN i.signup_answers END
         FROM marketing.topic_invitation i LEFT JOIN public."user" u ON u.id=i.invited_by
         WHERE i.store_id=$1 AND i.contact_id=$2
       ) events ORDER BY "occurredAt" DESC,id`,
@@ -49,7 +49,8 @@ export async function getContactActivity(storeId: string, contactId: string) {
       FROM runs r JOIN marketing.workflow_version v ON v.workflow_id=r.workflow_id AND v.revision=r.revision
       CROSS JOIN LATERAL (
         SELECT COALESCE(jsonb_agg(jsonb_build_object(
-          'name',COALESCE(
+          'type',COALESCE(s.step->'action'->>'type','email'),
+          'name',COALESCE(s.step->>'segmentName',
             NULLIF(d.payload->>'subject',''), NULLIF(ad.payload->>'subject',''),
             NULLIF(s.step->'copy'->$4::text->>'subject',''),
             NULLIF(s.step->'copy'->'en'->>'subject',''), NULLIF(s.step->'copy'->'nl'->>'subject','')

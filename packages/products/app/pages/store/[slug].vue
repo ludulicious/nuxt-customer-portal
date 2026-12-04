@@ -689,7 +689,7 @@ async function refreshCheckoutForm() {
               {{ t('products.finalTax') }}
             </p>
             <template v-if="customForm">
-              <ProductsCheckoutQuestion
+              <PortalFormQuestion
                 v-for="question in customForm.questions"
                 :key="question.id"
                 v-model="state.answers[question.id]"

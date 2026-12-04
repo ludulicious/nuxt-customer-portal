@@ -92,8 +92,14 @@
       "appointmentRun": "Appointment workflow",
       "waiting": "Waiting for earlier steps",
       "notSent": "Not sent",
+      "notRun": "Not run",
       "refresh": "Refresh",
-      "state": { "active": "In progress", "paused": "Paused", "completed": "Completed", "stopped": "Stopped" },
+      "state": {
+        "active": "In progress",
+        "paused": "Paused",
+        "completed": "Completed",
+        "stopped": "Stopped"
+      },
       "event": {
         "requested": "Opt-in requested",
         "invited": "Invitation queued",
@@ -174,7 +180,8 @@
       "workflow": "Workflow email",
       "broadcast": "One-off email",
       "appointment": "Appointment workflow email",
-      "topic-invitation": "Topic invitation"
+      "topic-invitation": "Topic invitation",
+      "segment": "Add to segment"
     },
     "permission": {
       "confirmSignup": "Confirm your signup",
@@ -199,7 +206,7 @@
     },
     "signup": {
       "forms": "Signup forms",
-      "intro": "Create a shareable name and email form for a guide, a waitlist, or another email topic.",
+      "intro": "Create a shareable signup form with custom questions for a guide, a waitlist, or another email topic.",
       "empty": "No signup forms yet",
       "emptyHelp": "Create a form and connect it to a workflow to follow up after confirmation.",
       "new": "New signup form",
@@ -217,9 +224,9 @@
       "previewHelp": "Submissions in this preview are temporary and send no emails.",
       "previewComplete": "Preview complete. A live signup would receive a confirmation email.",
       "previewAgain": "Try again",
-      "triggerHelp": "Start this workflow when someone confirms their email after submitting one of these forms.",
+      "triggerHelp": "Start this workflow after someone confirms their email. Choose a field to limit which signups qualify.",
       "chooseForms": "Choose signup forms",
-      "invalidTrigger": "Choose signup forms with the same consent purpose as the workflow.",
+      "invalidTrigger": "Choose forms for this consent purpose and valid values for their fields.",
       "purposeInUse": "Remove this form from its workflow triggers before changing its consent purpose.",
       "name": "Name",
       "email": "Email address",
@@ -229,7 +236,17 @@
       "sent": "Check your inbox for a confirmation email.",
       "changed": "This form has changed. Review it and submit again.",
       "unavailable": "This signup form is unavailable right now. Try again later.",
-      "rateLimited": "Too many signup attempts. Try again in a minute."
+      "rateLimited": "Too many signup attempts. Try again in a minute.",
+      "anyAnswer": "Any submission",
+      "matchField": "Run when",
+      "matchAnswer": "Answer equals",
+      "includesAnswer": "Answer includes",
+      "chooseAnswer": "Choose an answer",
+      "questionInUse": "Update the workflow’s start rule before removing or changing this field or answer.",
+      "previewFailed": "The preview could not load. Check the field options and slider settings.",
+      "requiredAnswer": "Answer this question.",
+      "invalidAnswer": "Enter a valid answer.",
+      "nameEmailHelp": "Name and email address are included on every signup form."
     },
     "emails": "Email texts",
     "editEmail": "Edit email text",
@@ -263,7 +280,7 @@
     "invalidCheckoutTrigger": "Choose an available signup question with the same consent purpose as the workflow.",
     "duplicateTrigger": "This question already starts the workflow.",
     "workflowSequence": "Workflow sequence",
-    "waitZero": "Set every field to zero to send immediately.",
+    "waitZero": "Set every field to zero to run the action immediately.",
     "emailAction": "Send email",
     "placeholders": {
       "contact_name": "Contact name",
@@ -317,7 +334,7 @@
     "whenBooked": "When booked",
     "appointmentStarts": "Appointment starts",
     "savePausedWorkflow": "Save paused workflow",
-    "waitDuration": "Wait before this email",
+    "waitDuration": "Wait before this action",
     "durationTooLong": "Enter a duration of at most 365 days.",
     "beforeStartRequired": "Enter a duration greater than zero.",
     "emailKindLabel": "Email type",
@@ -384,6 +401,12 @@
       "unavailable": "This contact cannot receive this invitation.",
       "senderRequired": "Configure Sender settings to send topic invitations.",
       "liveStoreRequired": "Topic invitations are available in live mode."
-    }
+    },
+    "actionType": "Action type",
+    "addAction": "Add action",
+    "segmentAction": "Add to segment",
+    "segmentStep": "Add to segment · {name}",
+    "chooseSegment": "Choose a segment",
+    "duplicateSignupTrigger": "Choose each signup form once."
   }
 }

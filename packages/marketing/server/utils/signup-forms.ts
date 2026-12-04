@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import type { PoolClient } from 'pg'
+import { renderFormQuestions } from '@nuxt-customer-portal/core/server/utils/form-questions'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
+import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import type { Locale, SignupForm, SignupFormOption, PublicSignupForm, Purpose } from '../../shared/types'
-import type { SignupFormInput } from '../../shared/validation'
+import type { SignupFormInput, SignupTrigger } from '../../shared/validation'
+import { validSignupCondition } from '../../shared/signup-form'
 import { purposeLabel, requirePurpose } from './purposes'
 
-const formColumns = 'id,name,slug,purpose_id AS "purposeId",copy,published,revision'
+const formColumns = 'id,name,slug,purpose_id AS "purposeId",copy,published,revision,questions'
 export const listSignupFormOptions = (storeId: string) =>
   rows<SignupFormOption>(
-    'SELECT id,name,purpose_id AS "purposeId" FROM marketing.signup_form WHERE store_id=$1 ORDER BY lower(name),id',
+    'SELECT id,name,purpose_id AS "purposeId",questions FROM marketing.signup_form WHERE store_id=$1 ORDER BY lower(name),id',
     [storeId]
   )
 
@@ -25,20 +28,22 @@ export async function saveSignupForm(storeId: string, input: SignupFormInput, id
       if (!current) {
         throw createError({ statusCode: 404 })
       }
-      if (current.purposeId !== input.purposeId) {
-        const [trigger] = await rows(
-          'SELECT 1 FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND form_id=$2 LIMIT 1',
-          [storeId, id],
-          tx
-        )
-        if (trigger) {
-          throw createError({ statusCode: 409, data: { code: 'SIGNUP_PURPOSE_IN_USE' } })
-        }
+      const questions = input.questions ?? current.questions
+      const triggers = await rows<Pick<SignupTrigger, 'condition'>>(
+        'SELECT condition FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND form_id=$2',
+        [storeId, id],
+        tx
+      )
+      if (triggers.length && current.purposeId !== input.purposeId) {
+        throw createError({ statusCode: 409, data: { code: 'SIGNUP_PURPOSE_IN_USE' } })
+      }
+      if (triggers.some(({ condition }) => !validSignupCondition(questions, condition))) {
+        throw createError({ statusCode: 409, data: { code: 'SIGNUP_QUESTION_IN_USE' } })
       }
       const [saved] = await rows<SignupForm>(
-        `UPDATE marketing.signup_form SET name=$3,purpose_id=$4,copy=$5,published=$6,revision=revision+1
+        `UPDATE marketing.signup_form SET name=$3,purpose_id=$4,copy=$5,published=$6,questions=$7,revision=revision+1
          WHERE store_id=$1 AND id=$2 RETURNING ${formColumns}`,
-        [storeId, id, input.name, input.purposeId, input.copy, input.published],
+        [storeId, id, input.name, input.purposeId, input.copy, input.published, JSON.stringify(questions)],
         tx
       )
       return saved!
@@ -53,9 +58,18 @@ export async function saveSignupForm(storeId: string, input: SignupFormInput, id
       .replace(/^-|-$/g, '')
     const slug = `${stem || 'signup'}-${formId.slice(0, 8)}`
     const [saved] = await rows<SignupForm>(
-      `INSERT INTO marketing.signup_form(id,store_id,name,slug,purpose_id,copy,published)
-       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING ${formColumns}`,
-      [formId, storeId, input.name, slug, input.purposeId, input.copy, input.published],
+      `INSERT INTO marketing.signup_form(id,store_id,name,slug,purpose_id,copy,published,questions)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${formColumns}`,
+      [
+        formId,
+        storeId,
+        input.name,
+        slug,
+        input.purposeId,
+        input.copy,
+        input.published,
+        JSON.stringify(input.questions ?? [])
+      ],
       tx
     )
     return saved!
@@ -68,6 +82,7 @@ interface LiveSignupForm {
   purpose_id: string
   revision: number
   copy: SignupForm['copy']
+  questions: SignupForm['questions']
   default_locale: Locale
   languages: Locale[]
   label: Purpose['label']
@@ -75,7 +90,7 @@ interface LiveSignupForm {
 
 export async function liveSignupForm(slug: string, tx?: PoolClient) {
   const [form] = await rows<LiveSignupForm>(
-    `SELECT f.id,f.store_id,f.purpose_id,f.revision,f.copy,s.default_locale,s.languages,p.label
+    `SELECT f.id,f.store_id,f.purpose_id,f.revision,f.copy,f.questions,s.default_locale,s.languages,p.label
      FROM marketing.signup_form f
      JOIN products.store s ON s.id=true AND s.organization_id=f.store_id
      JOIN marketing.purpose p ON p.store_id=f.store_id AND p.id=f.purpose_id
@@ -102,6 +117,7 @@ export function publicSignupCopy(form: LiveSignupForm, requested?: Locale): Publ
     locale,
     languages: languages.length ? languages : [locale],
     topic: purposeLabel(form.label, locale),
+    questions: renderFormQuestions(form.questions, locale, renderDescription),
     revision: form.revision
   }
 }

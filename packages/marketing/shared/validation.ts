@@ -1,24 +1,43 @@
 import { z } from 'zod'
 import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
+import {
+  formAnswersSchema,
+  formQuestionsSchema,
+  requireFormQuestionTranslations
+} from '@nuxt-customer-portal/core/shared/forms'
+import { portalLanguageCodes } from '@nuxt-customer-portal/core/shared/languages'
 import { emailPlaceholdersByKind, topicInvitationBodyPlaceholders } from './email-placeholders'
 import { appointmentTimingSchema } from './workflow-timing'
 
 export const idSchema = z.uuid()
 export const namedSchema = z.object({ name: z.string().trim().min(1).max(120) })
 const signupCopy = z.object({ title: z.string().trim().max(120), description: z.string().trim().max(600) })
-export const signupFormSchema = namedSchema.extend({
-  purposeId: idSchema,
-  published: z.boolean(),
-  copy: z
-    .object({ en: signupCopy, nl: signupCopy })
-    .refine(
-      ({ en, nl }) => Boolean((en.title || nl.title) && (!en.description || en.title) && (!nl.description || nl.title)),
-      { message: 'signupTitleRequired' }
+export const signupFormSchema = namedSchema
+  .extend({
+    purposeId: idSchema,
+    questions: formQuestionsSchema
+      .refine((questions) => questions.every(({ type }) => type !== 'marketing'))
+      .optional(),
+    published: z.boolean(),
+    copy: z
+      .object({ en: signupCopy, nl: signupCopy })
+      .refine(
+        ({ en, nl }) =>
+          Boolean((en.title || nl.title) && (!en.description || en.title) && (!nl.description || nl.title)),
+        { message: 'signupTitleRequired' }
+      )
+  })
+  .superRefine(({ copy, questions }, ctx) => {
+    requireFormQuestionTranslations(
+      questions ?? [],
+      portalLanguageCodes.filter((language) => !!copy[language].title),
+      ctx
     )
-})
+  })
 export const signupSubmissionSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  email: z.string().trim().max(254).toLowerCase().pipe(z.email())
+  email: z.string().trim().max(254).toLowerCase().pipe(z.email()),
+  answers: formAnswersSchema.optional()
 })
 export const signupLocaleSchema = z.enum(['en', 'nl'])
 export const signupSlugSchema = z
@@ -95,13 +114,29 @@ const checkoutTriggerSchema = z.object({
   formId: idSchema,
   questionId: idSchema
 })
+export const signupConditionSchema = z.object({
+  questionId: idSchema,
+  value: z.union([z.string().trim().min(1).max(3000), z.boolean(), z.int()])
+})
+export const signupTriggerSchema = z.object({ formId: idSchema, condition: signupConditionSchema.nullable() })
+export type SignupTrigger = z.infer<typeof signupTriggerSchema>
+
+const emailActionSchema = z.object({ type: z.literal('email'), emailId: idSchema })
 export const workflowActionSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('email'), emailId: idSchema })
+  emailActionSchema,
+  z.object({ type: z.literal('add-to-segment'), segmentId: idSchema })
 ])
 export const checkoutWorkflowSchema = namedSchema.extend({
   kind: z.literal('checkout').optional(),
   purposeId: idSchema,
   signupFormIds: z.array(idSchema).max(40).optional(),
+  signupTriggers: z
+    .array(signupTriggerSchema)
+    .max(40)
+    .refine((triggers) => new Set(triggers.map(({ formId }) => formId)).size === triggers.length, {
+      message: 'duplicateSignupTrigger'
+    })
+    .optional(),
   triggers: z
     .array(checkoutTriggerSchema)
     .max(40)
@@ -134,7 +169,7 @@ export const appointmentWorkflowSchema = namedSchema.extend({
   kind: z.literal('appointment'),
   appointmentTrigger: appointmentTriggerSchema,
   steps: z
-    .array(z.object({ timing: appointmentTimingSchema, action: workflowActionSchema }))
+    .array(z.object({ timing: appointmentTimingSchema, action: emailActionSchema }))
     .min(1)
     .max(20)
 })

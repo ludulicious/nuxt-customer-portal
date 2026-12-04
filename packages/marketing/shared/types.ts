@@ -1,3 +1,4 @@
+import type { FormAnswerSnapshot, FormQuestion, PublicFormQuestion } from '@nuxt-customer-portal/core/shared/forms'
 import type {
   AppointmentWorkflowInput,
   CheckoutWorkflowInput,
@@ -15,9 +16,9 @@ export interface SignupForm extends SignupFormInput {
   id: string
   slug: string
   revision: number
-  topicLabel?: Record<Locale, string>
+  questions: FormQuestion[]
 }
-export type SignupFormOption = Pick<SignupForm, 'id' | 'name' | 'purposeId'>
+export type SignupFormOption = Pick<SignupForm, 'id' | 'name' | 'purposeId' | 'questions'>
 export interface PublicSignupForm {
   locale: Locale
   languages: Locale[]
@@ -25,6 +26,7 @@ export interface PublicSignupForm {
   description: string
   topic: string
   revision: number
+  questions: PublicFormQuestion[]
 }
 export interface Contact {
   id: string
@@ -61,6 +63,7 @@ export interface ConsentHistoryEntry {
   occurredAt: string
   actor: string | null
   wording: string | null
+  answers?: FormAnswerSnapshot[] | null
 }
 export interface ContactWorkflowProgress {
   id: string
@@ -71,6 +74,7 @@ export interface ContactWorkflowProgress {
   revision: number
   steps: {
     name: string | null
+    type: 'email' | 'add-to-segment'
     status: Delivery['status'] | 'waiting'
     dueAt: string | null
   }[]
@@ -115,7 +119,7 @@ export interface Broadcast {
 export interface Delivery {
   id: string
   email: string
-  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast' | 'appointment'
+  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast' | 'appointment' | 'segment'
   status: 'queued' | 'accepted' | 'delivered' | 'bounced' | 'complained' | 'failed' | 'skipped'
   error: string | null
   createdAt: string
@@ -161,10 +165,16 @@ export interface CheckoutTriggerForm {
   archived: boolean
   questions: { id: string; purposeId: string | null; label: Record<Locale, string> }[]
 }
-export type StoredWorkflowStep = ({ waitMinutes: number } | { timing: AppointmentTiming }) & {
-  copy: EmailSnapshot
-  action?: WorkflowStep['action']
-}
+export type StoredWorkflowStep =
+  | (({ waitMinutes: number } | { timing: AppointmentTiming }) & {
+      copy: EmailSnapshot
+      action?: Extract<WorkflowStep['action'], { type: 'email' }>
+    })
+  | {
+      waitMinutes: number
+      action: Extract<WorkflowStep['action'], { type: 'add-to-segment' }>
+      segmentName: string
+    }
 
 export interface EmailPreferences {
   topics: { id: string; label: string }[]

@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
+import { formAnswerSchema } from '@nuxt-customer-portal/core/shared/forms'
+import { snapshotFormAnswers } from '@nuxt-customer-portal/core/server/utils/form-questions'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
+import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import type { Contact } from '../../shared/types'
-import type { LiveSignupSubmission } from '../../shared/validation'
-import { signupConsentText } from '../../shared/signup-form'
+import type { LiveSignupSubmission, SignupTrigger } from '../../shared/validation'
+import { matchesSignupCondition, signupConsentText } from '../../shared/signup-form'
 import { liveSignupForm, publicSignupCopy } from './signup-forms'
 import { queueTopicConfirmation } from './topic-invitations'
 
@@ -14,6 +17,7 @@ export async function submitSignupForm(slug: string, input: LiveSignupSubmission
     if (form.revision !== input.revision || copy.topic !== input.topic || copy.locale !== input.locale) {
       throw createError({ statusCode: 409, data: { code: 'SIGNUP_FORM_CHANGED' } })
     }
+    const answers = parseInput(formAnswerSchema(copy), input.answers ?? {})
 
     await tx.query(
       `INSERT INTO marketing.contact(id,store_id,email,name,locale,unsubscribe_token) VALUES($1,$2,$3,$4,$5,$6)
@@ -45,8 +49,8 @@ export async function submitSignupForm(slug: string, input: LiveSignupSubmission
     if (recent) {
       return
     }
-    const workflows = await rows<{ workflow_id: string }>(
-      'SELECT workflow_id FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND form_id=$2 ORDER BY workflow_id',
+    const workflows = await rows<{ workflow_id: string; condition: SignupTrigger['condition'] }>(
+      'SELECT workflow_id,condition FROM marketing.signup_workflow_trigger WHERE store_id=$1 AND form_id=$2 ORDER BY workflow_id',
       [form.store_id, form.id],
       tx
     )
@@ -58,7 +62,10 @@ export async function submitSignupForm(slug: string, input: LiveSignupSubmission
       locale: copy.locale,
       signup: {
         formId: form.id,
-        workflowIds: workflows.map(({ workflow_id }) => workflow_id),
+        workflowIds: workflows
+          .filter(({ condition }) => matchesSignupCondition(condition, answers))
+          .map(({ workflow_id }) => workflow_id),
+        answers: snapshotFormAnswers(copy.questions, answers),
         wording: [copy.description, signupConsentText(copy.locale, copy.topic)].filter(Boolean).join('\n\n')
       }
     })

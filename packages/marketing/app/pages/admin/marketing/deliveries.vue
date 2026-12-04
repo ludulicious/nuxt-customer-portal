@@ -37,7 +37,11 @@ const { data, search, pending, error, query, setPage } = useMarketingCollection(
           </p>
         </div>
         <UBadge :color="delivery.status === 'failed' ? 'error' : 'neutral'" variant="subtle">{{
-          t(`marketing.status.${delivery.status}`)
+          t(
+            delivery.kind === 'segment' && delivery.status === 'delivered'
+              ? 'marketing.contactActivity.state.completed'
+              : `marketing.status.${delivery.status}`
+          )
         }}</UBadge>
       </div>
     </UCard>

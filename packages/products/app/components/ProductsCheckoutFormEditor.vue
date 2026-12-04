@@ -3,8 +3,6 @@ import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
 import type { Locale } from '../../shared/types'
 import {
   checkoutFormSchemaFor,
-  checkoutQuestionTypes,
-  maxCheckoutQuestions,
   type CheckoutFormInput,
   type CheckoutMarketingOptions
 } from '../../shared/checkout-forms'
@@ -34,11 +32,7 @@ const schema = useProductFormSchema(
   ),
   (issue) => {
     if (issue.code === 'custom' && issue.path.at(-2) === 'scale') {
-      return t(
-        issue.path.at(-1) === 'max'
-          ? 'products.checkoutForms.sliderInvalidMax'
-          : 'products.checkoutForms.sliderInvalidStep'
-      )
+      return t(issue.path.at(-1) === 'max' ? 'forms.sliderInvalidMax' : 'forms.sliderInvalidStep')
     }
   }
 )
@@ -58,53 +52,6 @@ watch(previewOpen, async (open) => {
     previewButton.value?.$el.focus()
   }
 })
-const types = computed(() =>
-  checkoutQuestionTypes
-    .filter((value) => value !== 'marketing' || props.marketing || state.questions.some((q) => q.type === 'marketing'))
-    .map((value) => ({
-      value,
-      label: t(`products.checkoutForms.${value}`)
-    }))
-)
-const blankOption = () => ({ id: crypto.randomUUID(), label: { en: '', nl: '' } })
-function addQuestion() {
-  state.questions.push({ ...blankOption(), type: 'short', required: false })
-}
-function changeType(index: number, type: CheckoutFormInput['questions'][number]['type']) {
-  const question = state.questions[index]!
-  const base = { id: question.id, label: question.label, required: question.required }
-  if (type === 'marketing') {
-    state.questions[index] = {
-      ...base,
-      type,
-      required: false,
-      segmentId: question.type === 'marketing' ? question.segmentId : null,
-      purposeId: question.type === 'marketing' ? question.purposeId : null
-    }
-  } else if (type === 'choice' || type === 'multiple') {
-    state.questions[index] = {
-      ...base,
-      type,
-      options: 'options' in question ? question.options : [blankOption(), blankOption()]
-    }
-  } else if (type === 'slider') {
-    state.questions[index] = {
-      ...base,
-      type,
-      scale: question.type === 'slider' ? question.scale : { min: 0, max: 10, step: 1 }
-    }
-  } else {
-    state.questions[index] = { ...base, type }
-  }
-}
-
-function move(index: number, delta: number) {
-  const destination = index + delta
-  if (destination >= 0 && destination < state.questions.length) {
-    const [question] = state.questions.splice(index, 1)
-    state.questions.splice(destination, 0, question!)
-  }
-}
 function choices(items: { id: string; name: string }[], selected: string | null) {
   const options = items.map((item) => ({ value: item.id, label: item.name }))
   if (selected && !items.some((item) => item.id === selected)) {
@@ -169,150 +116,42 @@ onMounted(async () => {
           :content="false"
           :ui="{ list: 'justify-start', trigger: 'grow-0' }"
         />
-        <UFormField name="questions" :label="t('products.checkoutForms.questions')">
-          <p class="mb-2 text-sm text-muted">{{ t('products.checkoutForms.requiredHelp') }}</p>
-          <div
-            v-for="(question, index) in state.questions"
-            :key="question.id"
-            class="mb-3 space-y-3 rounded-lg border border-default p-3"
-          >
-            <div class="flex flex-wrap items-end justify-between gap-2">
-              <UFormField :name="`questions.${index}.type`" :label="t('products.checkoutForms.type')">
-                <USelect :model-value="question.type" :items="types" @update:model-value="changeType(index, $event)" />
-              </UFormField>
-              <UFormField v-if="question.type !== 'marketing'" :name="`questions.${index}.required`">
-                <UCheckbox v-model="question.required" :label="t('products.checkoutForms.required')" />
-              </UFormField>
-              <div class="flex">
-                <UButton
-                  icon="i-lucide-arrow-up"
-                  color="neutral"
-                  variant="ghost"
-                  :disabled="index === 0"
-                  :aria-label="t('products.checkoutForms.moveUp')"
-                  @click="move(index, -1)"
-                />
-                <UButton
-                  icon="i-lucide-arrow-down"
-                  color="neutral"
-                  variant="ghost"
-                  :disabled="index === state.questions.length - 1"
-                  :aria-label="t('products.checkoutForms.moveDown')"
-                  @click="move(index, 1)"
-                />
-                <UButton
-                  icon="i-lucide-x"
-                  color="neutral"
-                  variant="ghost"
-                  :aria-label="t('products.checkoutForms.remove')"
-                  @click="state.questions.splice(index, 1)"
-                />
-              </div>
-            </div>
-            <UFormField
-              :key="selectedLanguage"
-              :name="`questions.${index}.label.${selectedLanguage}`"
-              :label="t('products.checkoutForms.questionLabel')"
-              required
-            >
-              <PortalMarkdownEditor v-model="question.label[selectedLanguage]" :rows="3" />
+        <PortalFormQuestionsEditor
+          v-model="state.questions"
+          :language="selectedLanguage"
+          :allow-consent="!!marketing"
+          :required-help="t('products.checkoutForms.requiredHelp')"
+        >
+          <template #consent="{ question, index }">
+            <p class="text-sm text-muted">{{ t('products.checkoutForms.marketingQuestionHelp') }}</p>
+            <UFormField :name="`questions.${index}.purposeId`" :label="t('products.checkoutForms.purpose')" required>
+              <USelectMenu
+                :model-value="question.purposeId ?? undefined"
+                :items="choices(marketing?.purposes ?? [], question.purposeId ?? null).slice(1)"
+                value-key="value"
+                :placeholder="t('products.checkoutForms.choosePurpose')"
+                :aria-label="t('products.checkoutForms.purpose')"
+                :disabled="!marketing"
+                class="w-full sm:w-72"
+                @update:model-value="question.purposeId = $event"
+              />
+              <template v-if="marketing && !marketing.purposes.length" #help>
+                <NuxtLink to="/admin/marketing/purposes" class="text-primary underline">
+                  {{ t('products.checkoutForms.managePurposes') }}
+                </NuxtLink>
+              </template>
             </UFormField>
-            <template v-if="question.type === 'choice' || question.type === 'multiple'">
-              <UFormField :name="`questions.${index}.options`" :label="t('products.checkoutForms.options')">
-                <div v-for="(option, item) in question.options" :key="option.id" class="mb-2 flex items-end gap-2">
-                  <UFormField
-                    :key="selectedLanguage"
-                    :name="`questions.${index}.options.${item}.label.${selectedLanguage}`"
-                    :label="t('products.checkoutForms.optionLabel')"
-                    class="flex-1"
-                    required
-                  >
-                    <UInput v-model="option.label[selectedLanguage]" class="w-full" />
-                  </UFormField>
-                  <UButton
-                    icon="i-lucide-x"
-                    color="neutral"
-                    variant="ghost"
-                    :disabled="question.options.length <= 2"
-                    :aria-label="t('products.checkoutForms.remove')"
-                    @click="question.options.splice(item, 1)"
-                  />
-                </div>
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                  :disabled="question.options.length >= 20"
-                  @click="question.options.push(blankOption())"
-                >
-                  {{ t('products.checkoutForms.addOption') }}
-                </UButton>
-              </UFormField>
-            </template>
-            <div v-else-if="question.type === 'slider'" class="grid gap-3 sm:grid-cols-3">
-              <UFormField
-                :name="`questions.${index}.scale.min`"
-                :label="t('products.checkoutForms.sliderMin')"
-                required
-              >
-                <UInput v-model.number="question.scale.min" type="number" class="w-full" />
-              </UFormField>
-              <UFormField
-                :name="`questions.${index}.scale.max`"
-                :label="t('products.checkoutForms.sliderMax')"
-                required
-              >
-                <UInput v-model.number="question.scale.max" type="number" class="w-full" />
-              </UFormField>
-              <UFormField
-                :name="`questions.${index}.scale.step`"
-                :label="t('products.checkoutForms.sliderStep')"
-                required
-              >
-                <UInput v-model.number="question.scale.step" type="number" class="w-full" />
-              </UFormField>
-            </div>
-            <template v-else-if="question.type === 'marketing'">
-              <p class="text-sm text-muted">{{ t('products.checkoutForms.marketingQuestionHelp') }}</p>
-              <UFormField :name="`questions.${index}.purposeId`" :label="t('products.checkoutForms.purpose')" required>
-                <USelectMenu
-                  :model-value="question.purposeId ?? undefined"
-                  :items="choices(marketing?.purposes ?? [], question.purposeId ?? null).slice(1)"
-                  value-key="value"
-                  :placeholder="t('products.checkoutForms.choosePurpose')"
-                  :aria-label="t('products.checkoutForms.purpose')"
-                  :disabled="!marketing"
-                  class="w-full sm:w-72"
-                  @update:model-value="question.purposeId = $event"
-                />
-                <template v-if="marketing && !marketing.purposes.length" #help>
-                  <NuxtLink to="/admin/marketing/purposes" class="text-primary underline">
-                    {{ t('products.checkoutForms.managePurposes') }}
-                  </NuxtLink>
-                </template>
-              </UFormField>
-              <UFormField :name="`questions.${index}.segmentId`" :label="t('products.checkoutForms.segment')">
-                <USelect
-                  :model-value="question.segmentId || 'none'"
-                  :items="choices(marketing?.segments ?? [], question.segmentId)"
-                  :disabled="!marketing"
-                  class="w-full sm:w-auto"
-                  @update:model-value="question.segmentId = $event === 'none' ? null : $event"
-                />
-              </UFormField>
-            </template>
-          </div>
-          <UButton
-            icon="i-lucide-plus"
-            color="neutral"
-            variant="outline"
-            size="sm"
-            :disabled="state.questions.length >= maxCheckoutQuestions"
-            @click="addQuestion"
-          >
-            {{ t('products.checkoutForms.addQuestion') }}
-          </UButton>
-        </UFormField>
+            <UFormField :name="`questions.${index}.segmentId`" :label="t('products.checkoutForms.segment')">
+              <USelect
+                :model-value="question.segmentId || 'none'"
+                :items="choices(marketing?.segments ?? [], question.segmentId)"
+                :disabled="!marketing"
+                class="w-full sm:w-auto"
+                @update:model-value="question.segmentId = $event === 'none' ? null : $event"
+              />
+            </UFormField>
+          </template>
+        </PortalFormQuestionsEditor>
         <div class="flex flex-wrap justify-end gap-2">
           <UButton
             ref="previewButton"

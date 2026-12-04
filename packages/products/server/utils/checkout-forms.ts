@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { z } from 'zod'
+import { renderFormQuestions, snapshotFormAnswers } from '@nuxt-customer-portal/core/server/utils/form-questions'
 import type { PoolClient } from 'pg'
 import {
   checkoutAnswerSchema,
@@ -9,7 +10,6 @@ import {
   checkoutFormPreviewSchema,
   checkoutFormSchema,
   checkoutFormSchemaFor,
-  type CheckoutAnswer,
   defaultCheckoutFormSchema,
   type CheckoutForm,
   type CheckoutFormInput,
@@ -20,8 +20,7 @@ import {
   type CheckoutMarketingOptions,
   type CheckoutQuestion,
   type CheckoutPurposeLabel,
-  type PublicCheckoutForm,
-  type PublicCheckoutQuestion
+  type PublicCheckoutForm
 } from '../../shared/checkout-forms'
 import { checkoutAppearanceSchema } from '../../shared/checkout-appearance'
 import { markdownStyleSchema } from '../../shared/markdown-style'
@@ -227,30 +226,8 @@ export function renderCheckoutQuestions(
   questions: CheckoutQuestion[],
   locale: Locale,
   purposes: CheckoutPurposeLabel[] = []
-): PublicCheckoutQuestion[] {
-  return questions.map((question) => {
-    const label = checkoutCopy(question.label, locale)
-    const base = { id: question.id, label, labelHtml: renderDescription(label), required: question.required }
-    if (question.type === 'choice' || question.type === 'multiple') {
-      return {
-        ...base,
-        type: question.type,
-        options: question.options.map((item) => ({ id: item.id, label: checkoutCopy(item.label, locale) }))
-      }
-    }
-    if (question.type === 'slider') {
-      return { ...base, type: question.type, scale: question.scale }
-    }
-    if (question.type === 'marketing') {
-      const topic = purposes.find((item) => item.id === question.purposeId)
-      return { ...base, type: question.type, purposeLabel: topic ? checkoutCopy(topic.label, locale) : undefined }
-    }
-    return { ...base, type: question.type }
-  })
-}
-
-function checkoutCopy(value: Record<Locale, string>, locale: Locale) {
-  return value[locale] || value[locale === 'en' ? 'nl' : 'en']
+) {
+  return renderFormQuestions(questions, locale, renderDescription, purposes)
 }
 
 function questionPurposeIds(questions: CheckoutQuestion[]) {
@@ -363,35 +340,7 @@ export function captureCheckoutForm(
     formId: form.id,
     revision: publicForm.revision,
     name: form.name,
-    answers: publicForm.questions.flatMap((question) => {
-      const value = snapshotValue(question, answers[question.id])
-      return value === undefined
-        ? []
-        : [
-            {
-              questionId: question.id,
-              label: question.label,
-              labelHtml: question.labelHtml,
-              value
-            }
-          ]
-    }),
+    answers: snapshotFormAnswers(publicForm.questions, answers),
     consent: consent.length ? consent : undefined
   }
-}
-
-function snapshotValue(
-  question: PublicCheckoutQuestion,
-  answer: CheckoutAnswer | undefined
-): CheckoutAnswer | undefined {
-  if (answer === '' || (Array.isArray(answer) && !answer.length)) {
-    return
-  }
-  if (question.type === 'choice') {
-    return question.options.find((option) => option.id === answer)?.label
-  }
-  if (question.type === 'multiple' && Array.isArray(answer)) {
-    return question.options.filter((option) => answer.includes(option.id)).map((option) => option.label)
-  }
-  return answer
 }
