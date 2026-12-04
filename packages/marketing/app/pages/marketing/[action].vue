@@ -21,9 +21,11 @@ const pending = ref(false)
 const loading = ref(valid && !unsubscribeAll)
 const result = ref<'success' | 'invalid' | 'error'>()
 const topics = ref<EmailPreferences['topics']>([])
+const fromSignup = ref(false)
+const confirmHeading = computed(() => (fromSignup.value ? 'confirmSignup' : confirmTopic ? 'confirmTopic' : action))
 const changed = ref(false)
 useHead({
-  title: copy(confirmTopic ? 'confirmTopic' : action),
+  title: computed(() => copy(confirmHeading.value)),
   htmlAttrs: { lang: language },
   meta: [
     { name: 'referrer', content: 'no-referrer' },
@@ -44,6 +46,7 @@ onMounted(async () => {
       { method: 'POST', body: state }
     )
     topics.value = preferences?.topics ?? []
+    fromSignup.value = preferences?.fromSignup ?? false
     if (!preferences || (confirmation && !topics.value.length)) {
       result.value = 'invalid'
     }
@@ -89,7 +92,7 @@ async function submit(purposeId?: string) {
   <main class="mx-auto max-w-lg p-6 sm:py-16">
     <UCard>
       <template #header>
-        <h1 class="text-xl font-semibold">{{ copy(confirmTopic ? 'confirmTopic' : action) }}</h1>
+        <h1 class="text-xl font-semibold">{{ copy(confirmHeading) }}</h1>
       </template>
       <USkeleton v-if="loading" class="h-16" />
       <MarketingAlert v-else-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
@@ -102,7 +105,7 @@ async function submit(purposeId?: string) {
         <MarketingAlert v-if="result === 'error'" class="mb-4" color="error" :title="copy('error')" />
         <MarketingAlert v-if="changed" class="mb-4" color="success" :title="copy('topicWithdrawn')" />
         <p v-if="confirmation && topics.length" class="text-sm text-muted">
-          {{ copy(confirmTopic ? 'confirmInvitedTopic' : 'confirmTopics') }}
+          {{ copy(fromSignup ? 'confirmSignupHelp' : confirmTopic ? 'confirmInvitedTopic' : 'confirmTopics') }}
         </p>
         <p v-if="action === 'preferences' && !topics.length && !result" class="mb-4 text-sm text-muted">
           {{ copy('noTopics') }}

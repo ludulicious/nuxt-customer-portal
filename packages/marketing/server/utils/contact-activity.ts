@@ -20,7 +20,10 @@ export async function getContactActivity(storeId: string, contactId: string) {
         SELECT 'order:' || s.order_id || ':' || s.question_id,'requested','checkout',s.purpose_label,s.consent_at,NULL,s.wording
         FROM marketing.source s WHERE s.store_id=$1 AND s.contact_id=$2
         UNION ALL
-        SELECT 'invitation:' || i.id,'invited','invitation',i.purpose_label,i.created_at,u.name,NULL
+        SELECT 'invitation:' || i.id,
+          CASE WHEN i.signup_form_id IS NULL THEN 'invited' ELSE 'requested' END,
+          CASE WHEN i.signup_form_id IS NULL THEN 'invitation' ELSE 'signup-form' END,
+          i.purpose_label,i.created_at,u.name,i.signup_wording
         FROM marketing.topic_invitation i LEFT JOIN public."user" u ON u.id=i.invited_by
         WHERE i.store_id=$1 AND i.contact_id=$2
       ) events ORDER BY "occurredAt" DESC,id`,

@@ -98,6 +98,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       await readFile(new URL('../migrations/0006_topic_invitation_email_texts.sql', import.meta.url), 'utf8')
     )
     await db.query(await readFile(new URL('../migrations/0007_contact_history.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0008_signup_forms.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -640,6 +641,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       assert.ok(buyerActivity.history.some((entry) => entry.kind === kind && entry.method === method))
     }
     await checkTopicInvitations(db, email.id)
+    await checkSignupForms(db)
   } finally {
     await pool?.end()
     await db.end()
@@ -1141,4 +1143,126 @@ async function checkTopicInvitations(db: Client, emailId: string) {
     })
     assert.equal(sent, true)
   }
+}
+
+async function checkSignupForms(db: Client) {
+  const { savePurpose } = await import('../server/utils/purposes')
+  const { saveSignupForm, liveSignupForm, publicSignupCopy } = await import('../server/utils/signup-forms')
+  const { submitSignupForm } = await import('../server/utils/signup-submission')
+  const { saveWorkflow, saveMarketingEmail, setWorkflowPaused } = await import('../server/utils/repository')
+  const { confirmTopicInvitation, readTopicInvitation } = await import('../server/utils/topic-invitations')
+  const { processDelivery } = await import('../server/utils/delivery')
+  const { unsubscribeContact } = await import('../server/utils/consent')
+  const { getContactActivity } = await import('../server/utils/contact-activity')
+  const sender = {
+    api_key: '',
+    webhook_secret: '',
+    sender_email: 'hello@example.test',
+    sender_name: 'Shop',
+    address: 'Store address'
+  }
+  await db.query("UPDATE products.store SET enabled=true,mode='live' WHERE organization_id='store'")
+  const purpose = await savePurpose('store', {
+    name: 'Signup guide',
+    label: { en: 'Planning guide', nl: 'Planningsgids' }
+  })
+  const copy = {
+    en: { title: 'Get the guide', description: 'Our sample guide.' },
+    nl: { title: 'Ontvang de gids', description: 'Onze voorbeeldgids.' }
+  }
+  const input = { name: 'Guide signup', purposeId: purpose.id, published: false, copy }
+  const draft = await saveSignupForm('store', input)
+  await assert.rejects(liveSignupForm(draft.slug), { statusCode: 404 })
+  const form = await saveSignupForm('store', { ...input, published: true }, draft.id)
+  const publicCopy = publicSignupCopy(await liveSignupForm(form.slug), 'nl')
+  assert.equal(publicCopy.title, 'Ontvang de gids')
+  assert.equal(publicCopy.topic, 'Planningsgids')
+  const email = await saveMarketingEmail('store', {
+    name: 'Signup guide download',
+    copy: {
+      en: { subject: 'Your guide', body: '[Download the guide](https://example.test/guide.txt)' },
+      nl: { subject: 'Je gids', body: '[Download je gids](https://example.test/guide.txt)' }
+    }
+  })
+  const workflow = await saveWorkflow('store', {
+    name: 'Deliver the signup guide',
+    purposeId: purpose.id,
+    signupFormIds: [form.id],
+    steps: [{ waitMinutes: 0, action: { type: 'email', emailId: email.id } }]
+  })
+  const otherPurpose = await savePurpose('other', { name: 'Other signup', label: { en: 'Other guide', nl: '' } })
+  const otherForm = await saveSignupForm('other', { ...input, purposeId: otherPurpose.id })
+  await assert.rejects(
+    saveWorkflow('store', {
+      name: 'Wrong signup form',
+      purposeId: purpose.id,
+      signupFormIds: [otherForm.id],
+      steps: [{ waitMinutes: 0, action: { type: 'email', emailId: email.id } }]
+    }),
+    { statusCode: 409 }
+  )
+  await setWorkflowPaused('store', workflow.id, true)
+  const signup = {
+    name: 'Demo reader',
+    email: 'signup-reader@example.test',
+    locale: publicCopy.locale,
+    revision: publicCopy.revision,
+    topic: publicCopy.topic
+  }
+  await assert.rejects(submitSignupForm(form.slug, { ...signup, revision: draft.revision }), { statusCode: 409 })
+  await Promise.all([submitSignupForm(form.slug, signup), submitSignupForm(form.slug, signup)])
+  const requests = (
+    await db.query<{ id: string; token: string; contact_id: string }>(
+      'SELECT d.id,d.contact_id,i.id AS token FROM marketing.delivery d JOIN marketing.topic_invitation i ON i.id=d.topic_invitation_id WHERE i.signup_form_id=$1',
+      [form.id]
+    )
+  ).rows
+  assert.equal(requests.length, 1)
+  const [request] = requests
+  assert.equal((await getContactActivity('store', request!.contact_id)).workflows.length, 0)
+  assert.equal((await readTopicInvitation(request!.token))?.fromSignup, true)
+  assert.equal(
+    await processDelivery(request!.id, sender, '', 'en', async (_secret, _id, payload) => {
+      assert.match(payload.subject, /Planningsgids/)
+      assert.ok(payload.html?.includes('Bevestig mijn e-mailadres'))
+      assert.doesNotMatch(payload.text, /guide\.txt/)
+      return { id: 'mock-signup-confirmation', status: 200 }
+    }),
+    true
+  )
+  assert.deepEqual(await confirmTopicInvitation(request!.token), { success: true })
+  assert.deepEqual(await confirmTopicInvitation(request!.token), { success: false })
+  const activity = await getContactActivity('store', request!.contact_id)
+  assert.equal(activity.workflows[0]?.state, 'paused')
+  assert.ok(activity.history.some(({ kind, method }) => kind === 'confirmed' && method === 'signup-form'))
+  const [download] = (
+    await db.query<{ id: string }>("SELECT id FROM marketing.delivery WHERE contact_id=$1 AND kind='workflow'", [
+      request!.contact_id
+    ])
+  ).rows
+  assert.equal(await processDelivery(download!.id, sender, '', 'en', async () => ({ status: 500 })), false)
+  await setWorkflowPaused('store', workflow.id, false)
+  assert.equal(
+    await processDelivery(download!.id, sender, '', 'en', async (_secret, _id, payload) => {
+      assert.equal(payload.subject, 'Je gids')
+      assert.ok(payload.html?.includes('href="https://example.test/guide.txt"'))
+      return { id: 'mock-signup-download', status: 200 }
+    }),
+    true
+  )
+  const [contact] = (
+    await db.query<{ unsubscribe_token: string }>('SELECT unsubscribe_token FROM marketing.contact WHERE id=$1', [
+      request!.contact_id
+    ])
+  ).rows
+  await unsubscribeContact(contact!.unsubscribe_token)
+  await submitSignupForm(form.slug, signup)
+  const [resubmission] = (
+    await db.query<{ id: string }>(
+      'SELECT id FROM marketing.topic_invitation WHERE signup_form_id=$1 AND confirmed_at IS NULL AND revoked_at IS NULL',
+      [form.id]
+    )
+  ).rows
+  assert.deepEqual(await confirmTopicInvitation(resubmission!.id), { success: true })
+  assert.equal((await getContactActivity('store', request!.contact_id)).workflows.length, 1)
 }

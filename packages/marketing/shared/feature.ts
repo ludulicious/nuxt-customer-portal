@@ -26,6 +26,13 @@ export const marketingFeature: PortalFeatureDefinition<'manage'> = {
           audiences: ['providerAdmin']
         },
         {
+          id: 'signup-forms',
+          icon: 'i-lucide-list-checks',
+          labelKey: 'marketing.signup.forms',
+          to: '/admin/marketing/signup-forms',
+          audiences: ['providerAdmin']
+        },
+        {
           id: 'purposes',
           icon: 'i-lucide-shield-check',
           labelKey: 'marketing.purposes',

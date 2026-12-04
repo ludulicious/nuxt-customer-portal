@@ -17,7 +17,7 @@ import {
 import { organization, user } from '@nuxt-customer-portal/core/schema'
 import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
 import type { AppointmentWorkflowInput, EmailKind } from '../../../shared/validation'
-import type { EmailSnapshot, Purpose, StoredWorkflowStep } from '../../../shared/types'
+import type { EmailSnapshot, Purpose, SignupForm, StoredWorkflowStep } from '../../../shared/types'
 
 const schema = pgSchema('marketing')
 const storeId = () =>
@@ -92,6 +92,24 @@ export const purpose = schema.table(
     })
   ]
 )
+export const signupForm = schema.table(
+  'signup_form',
+  {
+    id: id(),
+    storeId: storeId(),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    purposeId: text('purpose_id').notNull(),
+    copy: jsonb('copy').$type<SignupForm['copy']>().notNull(),
+    revision: integer('revision').notNull().default(1),
+    published: boolean('published').notNull().default(false)
+  },
+  (t) => [
+    unique().on(t.storeId, t.id),
+    unique().on(t.storeId, t.slug),
+    foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] })
+  ]
+)
 export const topicInvitation = schema.table(
   'topic_invitation',
   {
@@ -102,6 +120,12 @@ export const topicInvitation = schema.table(
     purposeLabel: text('purpose_label').notNull(),
     locale: text('locale').notNull(),
     invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
+    signupFormId: text('signup_form_id'),
+    signupWorkflowIds: text('signup_workflow_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    signupWording: text('signup_wording'),
     createdAt: createdAt(),
     expiresAt: timestampColumn('expires_at').notNull(),
     confirmedAt: timestampColumn('confirmed_at'),
@@ -111,10 +135,14 @@ export const topicInvitation = schema.table(
     unique().on(t.storeId, t.contactId, t.id),
     foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
     foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] }),
+    foreignKey({ columns: [t.storeId, t.signupFormId], foreignColumns: [signupForm.storeId, signupForm.id] }),
     check('topic_invitation_locale_check', sql`${t.locale} IN ('en','nl')`),
     index('marketing_topic_invitation_open')
       .on(t.contactId, t.purposeId, t.expiresAt)
-      .where(sql`${t.confirmedAt} IS NULL AND ${t.revokedAt} IS NULL`)
+      .where(sql`${t.confirmedAt} IS NULL AND ${t.revokedAt} IS NULL`),
+    index('marketing_invitation_signup')
+      .on(t.storeId, t.contactId, t.signupFormId, t.createdAt.desc())
+      .where(sql`${t.signupFormId} IS NOT NULL AND ${t.revokedAt} IS NULL`)
   ]
 )
 export const permission = schema.table(
@@ -152,7 +180,7 @@ export const consentEvent = schema.table(
     check('consent_event_kind_check', sql`${t.kind} IN ('confirmed','withdrawn','suppressed')`),
     check(
       'consent_event_method_check',
-      sql`${t.method} IN ('checkout','invitation','unsubscribe-page','email-client','preferences','admin','bounce','complaint','provider','legacy')`
+      sql`${t.method} IN ('checkout','invitation','signup-form','unsubscribe-page','email-client','preferences','admin','bounce','complaint','provider','legacy')`
     )
   ]
 )
@@ -208,6 +236,20 @@ export const workflow = schema.table(
     unique().on(t.storeId, t.id),
     uniqueIndex('marketing_workflow_name').on(t.storeId, sql`lower(${t.name})`),
     check('workflow_kind_check', sql`${t.kind} IN ('checkout','appointment')`)
+  ]
+)
+export const signupWorkflowTrigger = schema.table(
+  'signup_workflow_trigger',
+  {
+    storeId: text('store_id').notNull(),
+    workflowId: text('workflow_id').notNull(),
+    formId: text('form_id').notNull()
+  },
+  (t) => [
+    primaryKey({ columns: [t.workflowId, t.formId] }),
+    foreignKey({ columns: [t.storeId, t.workflowId], foreignColumns: [workflow.storeId, workflow.id] }),
+    foreignKey({ columns: [t.storeId, t.formId], foreignColumns: [signupForm.storeId, signupForm.id] }),
+    index('marketing_signup_trigger_form').on(t.storeId, t.formId)
   ]
 )
 export const workflowVersion = schema.table(

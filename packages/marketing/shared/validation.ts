@@ -5,6 +5,34 @@ import { appointmentTimingSchema } from './workflow-timing'
 
 export const idSchema = z.uuid()
 export const namedSchema = z.object({ name: z.string().trim().min(1).max(120) })
+const signupCopy = z.object({ title: z.string().trim().max(120), description: z.string().trim().max(600) })
+export const signupFormSchema = namedSchema.extend({
+  purposeId: idSchema,
+  published: z.boolean(),
+  copy: z
+    .object({ en: signupCopy, nl: signupCopy })
+    .refine(
+      ({ en, nl }) => Boolean((en.title || nl.title) && (!en.description || en.title) && (!nl.description || nl.title)),
+      { message: 'signupTitleRequired' }
+    )
+})
+export const signupSubmissionSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  email: z.string().trim().max(254).toLowerCase().pipe(z.email())
+})
+export const signupLocaleSchema = z.enum(['en', 'nl'])
+export const signupSlugSchema = z
+  .string()
+  .max(110)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+export const liveSignupSubmissionSchema = signupSubmissionSchema.extend({
+  locale: signupLocaleSchema,
+  revision: z.number().int().positive(),
+  topic: z.string().max(120)
+})
+export type SignupFormInput = z.infer<typeof signupFormSchema>
+export type SignupSubmission = z.infer<typeof signupSubmissionSchema>
+export type LiveSignupSubmission = z.infer<typeof liveSignupSubmissionSchema>
 const purposeLabel = z.string().trim().max(120)
 export const purposeSchema = namedSchema
   .extend({
@@ -73,6 +101,7 @@ export const workflowActionSchema = z.discriminatedUnion('type', [
 export const checkoutWorkflowSchema = namedSchema.extend({
   kind: z.literal('checkout').optional(),
   purposeId: idSchema,
+  signupFormIds: z.array(idSchema).max(40).optional(),
   triggers: z
     .array(checkoutTriggerSchema)
     .max(40)

@@ -4,6 +4,7 @@ import {
   scheduleEmailPreviewSchema
 } from '../../../../shared/appointment-schedule-preview'
 import { savePurpose } from '../../../utils/purposes'
+import { saveSignupForm } from '../../../utils/signup-forms'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { marketingAdmin, liveMarketingEnabled } from '../../../utils/access'
 import {
@@ -25,6 +26,7 @@ import {
   purposeSchema,
   namedSchema,
   sendBroadcastSchema,
+  signupFormSchema,
   workflowSchema
 } from '../../../../shared/validation'
 
@@ -32,6 +34,8 @@ export default defineEventHandler(async (event) => {
   const { organizationId } = await marketingAdmin(event)
   const body = await readBody(event)
   switch (getRouterParam(event, 'resource')) {
+    case 'signup-forms':
+      return saveSignupForm(organizationId, parseInput(signupFormSchema, body))
     case 'purposes':
       return savePurpose(organizationId, parseInput(purposeSchema, body))
     case 'emails':

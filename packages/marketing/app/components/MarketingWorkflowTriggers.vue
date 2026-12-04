@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import type { CheckoutTriggerForm } from '../../shared/types'
+import type { CheckoutTriggerForm, SignupFormOption } from '../../shared/types'
 import type { WorkflowTrigger } from '../../shared/validation'
 
-const props = defineProps<{ forms: CheckoutTriggerForm[]; purposeId: string; busy: boolean }>()
+const props = defineProps<{
+  forms: CheckoutTriggerForm[]
+  signupForms: SignupFormOption[]
+  purposeId: string
+  busy: boolean
+}>()
 const triggers = defineModel<WorkflowTrigger[]>({ required: true })
+const signupFormIds = defineModel<string[]>('signupFormIds', { required: true })
 const { t, locale } = useI18n()
 const canAdd = computed(() =>
   props.forms.some(
     (form) => !form.archived && form.questions.some((question) => question.purposeId === props.purposeId)
   )
+)
+const signupOptions = computed(() =>
+  props.signupForms.filter((form) => form.purposeId === props.purposeId || signupFormIds.value.includes(form.id))
 )
 function formOptions(trigger: WorkflowTrigger) {
   return props.forms
@@ -50,7 +59,9 @@ function selectForm(trigger: WorkflowTrigger, formId: string) {
       </div>
     </div>
     <UFormField name="triggers">
-      <p v-if="!triggers.length" class="text-sm text-muted">{{ t('marketing.manualTriggerHelp') }}</p>
+      <p v-if="!triggers.length && !signupFormIds.length" class="text-sm text-muted">
+        {{ t('marketing.manualTriggerHelp') }}
+      </p>
       <div
         v-for="(trigger, index) in triggers"
         :key="index"
@@ -102,11 +113,28 @@ function selectForm(trigger: WorkflowTrigger, formId: string) {
     >
       {{ t('marketing.addStartTrigger') }}
     </UButton>
-    <p v-if="!canAdd" class="text-sm text-muted">
+    <p v-if="!canAdd && !signupFormIds.length" class="text-sm text-muted">
       {{ t('marketing.noTriggerForms') }}
       <NuxtLink to="/admin/products/checkout-forms" class="font-medium text-primary underline">
         {{ t('marketing.openCheckoutForms') }}
       </NuxtLink>
     </p>
+    <UFormField
+      name="signupFormIds"
+      :label="t('marketing.signup.forms')"
+      :description="t('marketing.signup.triggerHelp')"
+    >
+      <USelectMenu
+        v-model="signupFormIds"
+        :items="signupOptions"
+        value-key="id"
+        label-key="name"
+        :aria-label="t('marketing.signup.forms')"
+        :disabled="busy || !signupOptions.length"
+        :placeholder="t('marketing.signup.chooseForms')"
+        multiple
+        class="w-full"
+      />
+    </UFormField>
   </div>
 </template>
