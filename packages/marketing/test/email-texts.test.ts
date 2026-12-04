@@ -41,6 +41,25 @@ test('workflow and one-off inputs reference a saved email instead of embedded co
   assert.equal(workflowSchema.safeParse({ name: 'Welcome', steps: [step] }).success, false)
 })
 
+test('a checkout workflow can have standalone waits separated by actions', () => {
+  const wait = { waitMinutes: 15, action: { type: 'wait' } }
+  const email = { waitMinutes: 0, action: { type: 'email', emailId } }
+  const workflow = { name: 'Welcome', kind: 'checkout', purposeId }
+  assert.equal(workflowSchema.safeParse({ ...workflow, steps: [wait, email, wait] }).success, true)
+  for (const steps of [[wait, wait, email], [email, wait, wait], [wait], [wait, { ...email, waitMinutes: 5 }]]) {
+    assert.equal(workflowSchema.safeParse({ ...workflow, steps }).success, false)
+  }
+  assert.equal(
+    workflowSchema.safeParse({
+      name: 'Booking',
+      kind: 'appointment',
+      appointmentTrigger: { productId: purposeId, date: null },
+      steps: [{ timing: { reference: 'booking' }, action: wait.action }]
+    }).success,
+    false
+  )
+})
+
 test('the confirmation URL is available in topic invitation messages', () => {
   const body = '[Get the updates]({{confirmation_url}})'
   const invitation = { name: 'Guide invitation', copy: { ...copy, en: { ...copy.en, body } } }

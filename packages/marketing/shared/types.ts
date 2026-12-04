@@ -74,7 +74,7 @@ export interface ContactWorkflowProgress {
   revision: number
   steps: {
     name: string | null
-    type: 'email' | 'add-to-segment'
+    type: WorkflowStep['action']['type']
     status: Delivery['status'] | 'waiting'
     dueAt: string | null
   }[]
@@ -119,7 +119,7 @@ export interface Broadcast {
 export interface Delivery {
   id: string
   email: string
-  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast' | 'appointment' | 'segment'
+  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast' | 'appointment' | 'segment' | 'wait'
   status: 'queued' | 'accepted' | 'delivered' | 'bounced' | 'complained' | 'failed' | 'skipped'
   error: string | null
   createdAt: string
@@ -174,6 +174,10 @@ export type StoredWorkflowStep =
       waitMinutes: number
       action: Extract<WorkflowStep['action'], { type: 'add-to-segment' }>
       segmentName: string
+    }
+  | {
+      waitMinutes: number
+      action: Extract<WorkflowStep['action'], { type: 'wait' }>
     }
 
 export interface EmailPreferences {

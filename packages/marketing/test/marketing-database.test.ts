@@ -1364,4 +1364,89 @@ async function checkSignupForms(db: Client) {
   ).rows
   assert.deepEqual(await confirmTopicInvitation(nonmatching!.id), { success: true })
   assert.equal((await getContactActivity('store', nonmatching!.contact_id)).workflows.length, 0)
+  await checkStandaloneWaits(db, request!.contact_id, purpose.id, email.id)
+}
+
+async function checkStandaloneWaits(db: Client, contactId: string, purposeId: string, emailId: string) {
+  const { enrollManually, listDeliveries, listWorkflows, saveWorkflow, setWorkflowPaused } =
+    await import('../server/utils/repository')
+  const { processDelivery } = await import('../server/utils/delivery')
+  const { getContactActivity } = await import('../server/utils/contact-activity')
+  const { checkoutWorkflowSchema } = await import('../shared/validation')
+  const email = { waitMinutes: 0, action: { type: 'email' as const, emailId } }
+  const input = checkoutWorkflowSchema.parse({
+    name: 'Standalone waits',
+    purposeId,
+    steps: [{ waitMinutes: 15, action: { type: 'wait' } }, email, { waitMinutes: 5, action: { type: 'wait' } }]
+  })
+  const workflow = await saveWorkflow('store', input)
+  const saved = (await listWorkflows('store', { search: input.name, page: 1 })).items[0]
+  assert.deepEqual(saved?.steps, input.steps)
+  assert.deepEqual(await enrollManually('store', workflow.id, contactId), { enrolled: true })
+
+  async function jobAt(step: number) {
+    const [job] = (
+      await db.query<{ id: string; seconds: number }>(
+        `SELECT d.id, round(EXTRACT(EPOCH FROM (d.due_at-d.created_at)))::integer AS seconds
+       FROM marketing.delivery d JOIN marketing.enrollment e ON e.id=d.enrollment_id
+       WHERE e.workflow_id=$1 AND e.contact_id=$2 AND d.step=$3`,
+        [workflow.id, contactId, step]
+      )
+    ).rows
+    assert.ok(job)
+    return job
+  }
+  const noSend = async () => assert.fail('A wait does not send an email')
+  const firstWait = await jobAt(0)
+  assert.equal(firstWait.seconds, 900)
+  assert.ok(
+    (await listDeliveries('store', { search: 'signup-reader@example.test', page: 1 })).items.some(
+      (job) => job.id === firstWait.id && job.kind === 'wait'
+    )
+  )
+  assert.equal(await processDelivery(firstWait.id, undefined, '', 'en', noSend), false)
+  await db.query('UPDATE marketing.delivery SET due_at=now() WHERE id=$1', [firstWait.id])
+  await setWorkflowPaused('store', workflow.id, true)
+  assert.equal(await processDelivery(firstWait.id, undefined, '', 'en', noSend), false)
+
+  await saveWorkflow('store', { ...input, steps: [email] }, workflow.id)
+  await setWorkflowPaused('store', workflow.id, false)
+  assert.equal(await processDelivery(firstWait.id, undefined, '', 'en', noSend), true)
+  const emailJob = await jobAt(1)
+  assert.equal(emailJob.seconds, 0)
+  assert.equal(
+    await processDelivery(
+      emailJob.id,
+      {
+        api_key: '',
+        webhook_secret: '',
+        sender_email: 'hello@example.test',
+        sender_name: 'Shop',
+        address: 'Store address'
+      },
+      '',
+      'en',
+      async () => ({ id: 'mock-email-after-standalone-wait', status: 200 })
+    ),
+    true
+  )
+
+  const finalWait = await jobAt(2)
+  assert.equal(finalWait.seconds, 300)
+  const progress = async () =>
+    (await getContactActivity('store', contactId)).workflows.find((run) => run.name === input.name)
+  const active = await progress()
+  assert.equal(active?.revision, workflow.revision)
+  assert.equal(active?.state, 'active')
+  assert.deepEqual(
+    active?.steps.map(({ type, status }) => [type, status]),
+    [
+      ['wait', 'delivered'],
+      ['email', 'accepted'],
+      ['wait', 'queued']
+    ]
+  )
+  await db.query('UPDATE marketing.delivery SET due_at=now() WHERE id=$1', [finalWait.id])
+  assert.equal(await processDelivery(finalWait.id, undefined, '', 'en', noSend), true)
+  assert.equal((await progress())?.state, 'completed')
 }

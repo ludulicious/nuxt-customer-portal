@@ -23,12 +23,12 @@ const workflowRuns = computed(() =>
 )
 const stepLabel = (run: ContactWorkflowProgress, step: ContactWorkflowProgress['steps'][number]) => {
   if (step.status === 'waiting' || (step.status === 'queued' && run.state === 'stopped')) {
-    return copy(run.state === 'stopped' ? (step.type === 'add-to-segment' ? 'notRun' : 'notSent') : 'waiting')
+    return copy(run.state === 'stopped' ? (step.type === 'email' ? 'notSent' : 'notRun') : 'waiting')
   }
   if (step.status === 'queued' && run.state === 'paused') {
     return copy('state.paused')
   }
-  if (step.type === 'add-to-segment' && step.status === 'delivered') {
+  if (step.type !== 'email' && step.status === 'delivered') {
     return copy('state.completed')
   }
   return t(`marketing.status.${step.status}`)
@@ -116,9 +116,11 @@ const stepColor = (status: ContactWorkflowProgress['steps'][number]['status']) =
                   <p class="break-words text-sm">
                     {{ index + 1 }}.
                     {{
-                      step.type === 'add-to-segment'
-                        ? t('marketing.segmentStep', { name: step.name })
-                        : step.name || copy('emailStep')
+                      step.type === 'wait'
+                        ? t('marketing.waitDuration')
+                        : step.type === 'add-to-segment'
+                          ? t('marketing.segmentStep', { name: step.name })
+                          : step.name || copy('emailStep')
                     }}
                   </p>
                   <time
