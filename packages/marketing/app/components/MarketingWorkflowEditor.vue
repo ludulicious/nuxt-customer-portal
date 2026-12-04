@@ -84,6 +84,8 @@ const workflowForm = useTemplateRef('workflowForm')
 const sequence = useTemplateRef<HTMLElement>('sequence')
 const stepIds = computed(() => state.steps.map(({ key }) => key))
 const sortingDisabled = computed(() => appointment.value || props.busy || state.steps.length < 2)
+const draggingWait = ref(false)
+const draggedWaitHeight = ref(0)
 const { draggedId, orderedIds, start, over, finish, cancel } = useDragOrder({
   ids: stepIds,
   disabled: sortingDisabled,
@@ -91,7 +93,12 @@ const { draggedId, orderedIds, start, over, finish, cancel } = useDragOrder({
   selector: '[data-workflow-step]'
 })
 const stepsById = computed(() => new Map(state.steps.map((step, index) => [step.key, { step, index }])))
-const displayedSteps = computed(() => orderedIds.value.map((id) => stepsById.value.get(id)!))
+const waitDropPosition = computed(() =>
+  draggingWait.value && draggedId.value ? orderedIds.value.indexOf(draggedId.value) : -1
+)
+const displayedSteps = computed(() =>
+  (waitDropPosition.value < 0 ? orderedIds.value : stepIds.value).map((id) => stepsById.value.get(id)!)
+)
 const reorderHelpId = useId()
 const orderAnnouncement = ref('')
 const schema = useProductFormSchema(
@@ -167,14 +174,50 @@ function reorderSteps(ids: string[], movedId: string) {
   workflowForm.value?.clear(/^steps\./)
   orderAnnouncement.value = t('marketing.actionMoved', { position: position + 1, count: ids.length })
 }
+function startActionDrag(event: DragEvent, id: string) {
+  draggingWait.value = false
+  start(event, id)
+}
+function startWaitDrag(event: DragEvent, id: string) {
+  draggingWait.value = true
+  draggedWaitHeight.value = (event.currentTarget as HTMLElement).offsetHeight
+  start(event, id)
+}
+function moveWait(from: number, to: number) {
+  const source = state.steps[from]
+  const target = state.steps[to]
+  if (!source?.duration || !target || from === to) {
+    return
+  }
+  const previous = target.duration
+  target.duration = source.duration
+  source.duration = previous
+  workflowForm.value?.clear(new RegExp(`^steps\\.(?:${from}|${to})\\.duration(?:\\.|$)`))
+  orderAnnouncement.value = t(previous ? 'marketing.waitsSwapped' : 'marketing.waitMoved', { number: to + 1 })
+}
 function dropStep(event: DragEvent) {
   over(event)
   const result = finish()
   if (result) {
     event.preventDefault()
     event.stopPropagation()
-    reorderSteps(result.ids, result.id)
+    if (draggingWait.value) {
+      moveWait(stepIds.value.indexOf(result.id), result.ids.indexOf(result.id))
+    } else {
+      reorderSteps(result.ids, result.id)
+    }
   }
+}
+async function moveWaitByKey(index: number, delta: number) {
+  const target = index + delta
+  if (sortingDisabled.value || draggedId.value || !state.steps[target]) {
+    return
+  }
+  moveWait(index, target)
+  await nextTick()
+  sequence.value
+    ?.querySelector<HTMLElement>(`[data-workflow-step="${state.steps[target]!.key}"] [data-wait-handle]`)
+    ?.focus({ preventScroll: true })
 }
 function moveStep(index: number, delta: number, event: KeyboardEvent) {
   const target = index + delta
@@ -334,17 +377,53 @@ function removeWait(index: number) {
               :key="step.key"
               :data-workflow-step="step.key"
               :draggable="!sortingDisabled"
-              :class="{ 'products-sort-slot rounded-lg': draggedId === step.key }"
-              @dragstart.self="start($event, step.key)"
+              :class="{ 'products-sort-slot rounded-lg': waitDropPosition < 0 && draggedId === step.key }"
+              @dragstart.self="startActionDrag($event, step.key)"
               @dragend="cancel"
             >
               <div class="flex justify-center py-2" aria-hidden="true">
                 <UIcon name="i-lucide-arrow-down" class="size-5 text-muted" />
               </div>
-              <template v-if="!appointment && step.duration">
-                <div class="space-y-3 rounded-lg border border-default bg-muted p-4">
+              <template v-if="!appointment">
+                <div
+                  v-if="waitDropPosition === position"
+                  aria-hidden="true"
+                  class="products-sort-slot flex items-center justify-center rounded-lg"
+                  :style="{ height: `${draggedWaitHeight}px` }"
+                >
+                  <span v-if="step.duration && draggedId !== step.key" class="visible! text-sm text-muted">
+                    {{ t('marketing.swapWaits') }}
+                  </span>
+                </div>
+                <div
+                  v-if="step.duration"
+                  :draggable="!sortingDisabled"
+                  :class="{
+                    'pointer-events-none absolute opacity-0':
+                      waitDropPosition === position || (waitDropPosition >= 0 && draggedId === step.key)
+                  }"
+                  class="space-y-3 rounded-lg border border-default bg-muted p-4"
+                  @dragstart.self.stop="startWaitDrag($event, step.key)"
+                  @dragend.stop="cancel"
+                >
                   <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
+                      <button
+                        v-if="state.steps.length > 1"
+                        type="button"
+                        data-wait-handle
+                        :disabled="sortingDisabled"
+                        class="grid size-9 shrink-0 cursor-grab place-items-center rounded text-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
+                        :aria-label="t('marketing.reorderWait', { number: position + 1 })"
+                        :aria-describedby="reorderHelpId"
+                        :title="t('marketing.reorderWait', { number: position + 1 })"
+                        aria-keyshortcuts="ArrowUp ArrowDown"
+                        @keydown.esc.stop.prevent="cancel"
+                        @keydown.up.prevent="moveWaitByKey(index, -1)"
+                        @keydown.down.prevent="moveWaitByKey(index, 1)"
+                      >
+                        <UIcon name="i-lucide-grip-vertical" class="size-5" aria-hidden="true" />
+                      </button>
                       <UIcon name="i-lucide-clock-3" class="size-5 shrink-0 text-muted" aria-hidden="true" />
                       <span class="font-medium">{{ t('marketing.waitDuration') }}</span>
                     </div>
@@ -360,7 +439,14 @@ function removeWait(index: number) {
                   </div>
                   <MarketingWorkflowDuration v-model="step.duration" :field="`steps.${index}.duration`" />
                 </div>
-                <div class="flex justify-center py-2" aria-hidden="true">
+                <div
+                  v-if="
+                    waitDropPosition === position ||
+                    (step.duration && !(waitDropPosition >= 0 && draggedId === step.key))
+                  "
+                  class="flex justify-center py-2"
+                  aria-hidden="true"
+                >
                   <UIcon name="i-lucide-arrow-down" class="size-5 text-muted" />
                 </div>
               </template>
