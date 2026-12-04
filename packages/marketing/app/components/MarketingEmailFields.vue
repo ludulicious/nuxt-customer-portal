@@ -11,7 +11,7 @@ const props = defineProps<{
   failure?: string
 }>()
 const emit = defineEmits<{ save: [input: MarketingEmailInput]; cancel: [] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const api = useMarketing()
 const conditionalExample = { opening: '{{#if contact_name}}', otherwise: '{{else}}', closing: '{{/if}}' }
 const state = reactive<MarketingEmailInput & { kind: NonNullable<MarketingEmailInput['kind']> }>({
@@ -22,7 +22,6 @@ const state = reactive<MarketingEmailInput & { kind: NonNullable<MarketingEmailI
     nl: { subject: '', body: '', ...props.email?.copy.nl }
   }
 })
-const selectedLanguage = ref(props.settings.defaultLocale)
 const locales = computed(() =>
   [props.settings.defaultLocale, ...portalLanguages.map((language) => language.value)]
     .filter(
@@ -31,6 +30,9 @@ const locales = computed(() =>
         (props.settings.languages.includes(language) || !!state.copy[language].subject || !!state.copy[language].body)
     )
     .map((language) => portalLanguages.find((entry) => entry.value === language)!)
+)
+const selectedLanguage = ref(
+  locales.value.find(({ value }) => value === locale.value)?.value ?? props.settings.defaultLocale
 )
 const fields = computed(() => state.copy[selectedLanguage.value])
 const emailKindHelp = computed(() => {

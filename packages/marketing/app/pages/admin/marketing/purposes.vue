@@ -3,6 +3,7 @@ import type { Purpose } from '../../../../shared/types'
 import { purposeListSchema } from '../../../../shared/validation'
 
 const { t, locale } = useI18n()
+const language = computed(() => (locale.value === 'nl' ? 'nl' : 'en'))
 const api = useMarketing()
 const route = useRoute()
 const router = useRouter()
@@ -119,7 +120,7 @@ const detailTo = useMarketingRecordLink('purposes')
     <div v-if="hasPreviousPage" ref="previous" class="h-px" aria-hidden="true" />
     <MarketingRecordCard v-for="purpose in items" :key="purpose.id" :to="detailTo(purpose.id)" :title="purpose.name">
       <p class="text-sm text-muted">
-        {{ locale === 'nl' ? purpose.label.nl || purpose.label.en : purpose.label.en || purpose.label.nl }}
+        {{ purpose.label[language] || t('marketing.translationMissing') }}
       </p>
     </MarketingRecordCard>
     <div v-if="hasNextPage" ref="next" class="h-px" aria-hidden="true" />

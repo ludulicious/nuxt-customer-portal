@@ -22,6 +22,7 @@ const signupFormIds = computed({
   }
 })
 const { t, locale } = useI18n()
+const language = computed(() => (locale.value === 'nl' ? 'nl' : 'en'))
 const canAdd = computed(() =>
   props.forms.some(
     (form) => !form.archived && form.questions.some((question) => question.purposeId === props.purposeId)
@@ -45,18 +46,13 @@ function formOptions(trigger: WorkflowTrigger) {
 }
 function questionOptions(trigger: WorkflowTrigger) {
   const form = props.forms.find((item) => item.id === trigger.formId)
-  const language = locale.value === 'nl' ? 'nl' : 'en'
   return (form?.questions ?? [])
     .filter((question) => question.purposeId === props.purposeId || question.id === trigger.questionId)
-    .map((question) => ({
+    .map((question, index) => ({
       value: question.id,
-      label: question.label[language] || question.label[language === 'en' ? 'nl' : 'en'],
+      label: question.label[language.value] || t('marketing.unnamedQuestion', { number: index + 1 }),
       disabled: question.purposeId !== props.purposeId
     }))
-}
-const language = computed(() => (locale.value === 'nl' ? 'nl' : 'en'))
-function label(copy: Record<'en' | 'nl', string>) {
-  return copy[language.value] || copy[language.value === 'nl' ? 'en' : 'nl']
 }
 function signupQuestions(trigger: SignupTrigger) {
   return props.signupForms.find(({ id }) => id === trigger.formId)?.questions ?? []
@@ -67,7 +63,10 @@ function ruleQuestion(trigger: SignupTrigger) {
 function ruleOptions(trigger: SignupTrigger) {
   return [
     { value: 'any', label: t('marketing.signup.anyAnswer') },
-    ...signupQuestions(trigger).map(({ id, label: copy }) => ({ value: id, label: label(copy) }))
+    ...signupQuestions(trigger).map(({ id, label }, index) => ({
+      value: id,
+      label: label[language.value] || t('marketing.unnamedQuestion', { number: index + 1 })
+    }))
   ]
 }
 function selectRule(trigger: SignupTrigger, questionId: string) {
@@ -81,7 +80,10 @@ function selectRule(trigger: SignupTrigger, questionId: string) {
 }
 function answers(question?: FormQuestion) {
   if (question?.type === 'choice' || question?.type === 'multiple') {
-    return question.options.map(({ id, label: copy }) => ({ value: id, label: label(copy) }))
+    return question.options.map(({ id, label }, index) => ({
+      value: id,
+      label: label[language.value] || t('marketing.unnamedOption', { number: index + 1 })
+    }))
   }
   return [
     { value: 'yes', label: t('forms.yes') },

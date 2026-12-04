@@ -23,6 +23,7 @@ const routes = {
   broadcasts: { title: 'broadcasts', icon: 'send', create: 'newBroadcast' }
 }
 const { t, locale } = useI18n()
+const language = computed(() => (locale.value === 'nl' ? 'nl' : 'en'))
 const api = useMarketing()
 const toast = useToast()
 const route = useRoute()
@@ -64,6 +65,7 @@ const email = computed(() => (detail.value?.resource === 'emails' ? detail.value
 const purpose = computed(() => (detail.value?.resource === 'purposes' ? detail.value.record : null))
 const broadcast = computed(() => (detail.value?.resource === 'broadcasts' ? detail.value.record : null))
 const topic = computed(() => options.value?.purposes.find(({ id }) => id === form.value?.purposeId))
+const signupCopy = computed(() => form.value?.copy[language.value])
 const name = computed(() =>
   isNew
     ? t(`marketing.${config.create}`)
@@ -350,17 +352,13 @@ async function applyWorkflowAction() {
               </UButton>
             </div>
           </div>
-          <div class="mt-4 grid gap-4 sm:grid-cols-2">
-            <section v-for="language in ['en', 'nl'] as const" :key="language">
-              <template v-if="form.copy[language].title">
-                <h2 class="text-sm font-semibold">{{ t(`marketing.language.${language}`) }}</h2>
-                <p>{{ form.copy[language].title }}</p>
-                <p v-if="form.copy[language].description" class="whitespace-pre-line text-sm text-muted">
-                  {{ form.copy[language].description }}
-                </p>
-              </template>
-            </section>
-          </div>
+          <section v-if="signupCopy?.title" class="mt-4">
+            <h2 class="text-sm font-semibold">{{ signupCopy.title }}</h2>
+            <p v-if="signupCopy.description" class="whitespace-pre-line text-sm text-muted">
+              {{ signupCopy.description }}
+            </p>
+          </section>
+          <p v-else class="mt-4 text-sm text-muted">{{ t('marketing.translationMissing') }}</p>
         </UCard>
         <UCard v-else-if="segment">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -377,20 +375,16 @@ async function applyWorkflowAction() {
         </UCard>
         <UCard v-else-if="email">
           <p class="mb-4 text-sm text-muted">{{ t(`marketing.emailKinds.${email.kind}`) }}</p>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <section v-for="language in ['en', 'nl'] as const" :key="language">
-              <template v-if="email.copy[language].subject">
-                <h2 class="text-sm font-semibold">{{ t(`marketing.language.${language}`) }}</h2>
-                <p>{{ email.copy[language].subject }}</p>
-              </template>
-            </section>
-          </div>
+          <dl>
+            <dt class="text-sm font-semibold">{{ t('marketing.subject') }}</dt>
+            <dd>{{ email.copy[language]?.subject || t('marketing.translationMissing') }}</dd>
+          </dl>
         </UCard>
         <UCard v-else-if="purpose">
           <dl class="grid gap-4 sm:grid-cols-2">
-            <div v-for="language in ['en', 'nl'] as const" :key="language">
-              <dt class="text-sm font-semibold">{{ t(`marketing.language.${language}`) }}</dt>
-              <dd>{{ purpose.label[language] || '—' }}</dd>
+            <div>
+              <dt class="text-sm font-semibold">{{ t('marketing.purposeLabel') }}</dt>
+              <dd>{{ purpose.label[language] || t('marketing.translationMissing') }}</dd>
             </div>
             <div v-if="purpose.invitationEmailId">
               <dt class="text-sm font-semibold">{{ t('marketing.invitationEmail') }}</dt>
@@ -433,6 +427,6 @@ async function applyWorkflowAction() {
     v-model:open="previewOpen"
     :draft="form"
     :topic="topic"
-    :initial-language="settings.defaultLocale"
+    :initial-language="language"
   />
 </template>

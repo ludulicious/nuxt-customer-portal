@@ -29,9 +29,10 @@ const schema = useProductFormSchema(broadcastSchema, (issue) =>
 )
 const previewOpen = ref(false)
 const preview = ref<{ message: BroadcastInput; result: BroadcastPreview; requestId: string }>()
-const previewLanguage = ref<Locale>('en')
+const preferredLanguage = computed<Locale>(() => (locale.value === 'nl' ? 'nl' : 'en'))
+const previewLanguage = ref(preferredLanguage.value)
 const previewLanguages = computed(() =>
-  portalLanguages.filter((language) => preview.value?.result.messages[language.value])
+  portalLanguages.filter(({ value }) => value === preferredLanguage.value || preview.value?.result.messages[value])
 )
 const previewMessage = computed(() => preview.value?.result.messages[previewLanguage.value])
 const busy = ref(false)
@@ -42,8 +43,7 @@ async function review(message: BroadcastInput) {
   try {
     const result = await api.previewBroadcast(message)
     preview.value = { message, result, requestId: crypto.randomUUID() }
-    const preferred = locale.value === 'nl' ? 'nl' : 'en'
-    previewLanguage.value = result.messages[preferred] ? preferred : (previewLanguages.value[0]?.value ?? 'en')
+    previewLanguage.value = preferredLanguage.value
     previewOpen.value = true
   } catch {
     failure.value = t('marketing.loadFailed')
@@ -171,6 +171,7 @@ async function queue() {
           :ui="{ list: 'justify-start', trigger: 'grow-0' }"
         />
         <MarketingEmailMessage v-if="previewMessage" :message="previewMessage" />
+        <p v-else class="text-sm text-muted">{{ t('marketing.translationMissing') }}</p>
       </div>
     </template>
     <template #footer>

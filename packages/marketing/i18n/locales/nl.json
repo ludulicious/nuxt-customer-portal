@@ -141,6 +141,9 @@
     "recipientCount": "{count} geschikte ontvangers",
     "subject": "Onderwerp",
     "message": "Bericht",
+    "translationMissing": "Er is geen vertaling in de geselecteerde taal.",
+    "unnamedQuestion": "Vraag {number}",
+    "unnamedOption": "Optie {number}",
     "language": {
       "en": "Engels",
       "nl": "Nederlands"
@@ -419,7 +422,7 @@
       "failedEmail": "Kon het e-mailvoorbeeld niet laden",
       "retryEmail": "Opnieuw proberen",
       "emailLanguage": "Taal van het e-mailvoorbeeld",
-      "emailFallback": "Deze e-mail gebruikt {language} als terugvaltaal.",
+      "emailFallback": "Deze e-mail gebruikt {language} als terugvaltaal. Selecteer die taal om het voorbeeld te zien.",
       "emailBody": "Voorbeeld van de klantmail"
     },
     "invitation": {

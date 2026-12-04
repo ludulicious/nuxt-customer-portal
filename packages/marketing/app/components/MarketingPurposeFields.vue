@@ -11,7 +11,7 @@ const props = defineProps<{
   fieldError?: 'name' | 'invitationEmailId'
 }>()
 const emit = defineEmits<{ save: [input: PurposeInput]; cancel: [] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const state = reactive<PurposeInput>({
   name: props.purpose?.name ?? '',
   label: { en: '', nl: '', ...props.purpose?.label },
@@ -27,7 +27,6 @@ const invitationEmailItems = computed(() => [
   { value: 'default', label: t('marketing.defaultInvitationEmail') },
   ...props.invitationEmails.map(({ id, name }) => ({ value: id, label: name }))
 ])
-const selectedLanguage = ref(props.settings.defaultLocale)
 const languages = computed(() =>
   [props.settings.defaultLocale, ...portalLanguages.map((language) => language.value)]
     .filter(
@@ -35,6 +34,9 @@ const languages = computed(() =>
         values.indexOf(language) === index && (props.settings.languages.includes(language) || state.label[language])
     )
     .map((language) => portalLanguages.find((item) => item.value === language)!)
+)
+const selectedLanguage = ref(
+  languages.value.find(({ value }) => value === locale.value)?.value ?? props.settings.defaultLocale
 )
 const schema = useProductFormSchema(purposeSchema, (issue) =>
   issue.path[0] === 'label' && issue.message === 'required' ? t('marketing.purposeLabelRequired') : undefined
