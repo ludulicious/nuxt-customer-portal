@@ -31,6 +31,9 @@
 - Invite an existing contact to confirm a marketing topic from Contacts. Invitations expire after 48 hours and use the Marketing delivery queue. Apply migration `0005_topic_invitations.sql`.
 - Select a reusable bilingual invitation email text for each consent purpose. The portal adds the confirmation link and keeps a copy for each queued invitation. Apply migration `0006_topic_invitation_email_texts.sql`.
 - Use the portal email template for topic invitations and their previews. Edit the confirmation link or button directly in the email text with `{{confirmation_url}}` and use friendlier default copy.
+- Manage segment membership, consent, and workflow enrollment from a contact’s Actions dialog. Select multiple segments and save the changes together.
+- Filter Marketing contacts by segment and opt-in status.
+- Add the public unsubscribe and email preferences links to every marketing email footer, including checkout confirmations. Clarify the opt-out choices on the public page.
 - Add appointment workflows with booking-time emails and reminders scheduled before the appointment. Pending reminders follow rescheduling and stop when a booking is cancelled. Appointment emails use the portal sender.
 - Preview appointment workflow send times using an example date, time, and time zone. Simulate a late booking to see which reminders would be skipped. Open any scheduled email to preview the branded English or Dutch message with the example appointment details.
 - Edit workflow timings in days, hours, and minutes. Apply Marketing migration `0004_appointment_workflows.sql` before using appointment triggers.

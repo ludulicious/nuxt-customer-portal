@@ -383,6 +383,47 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       await db.query('SELECT confirmation_token,unsubscribe_token FROM marketing.contact WHERE id=$1', [buyer.id])
     ).rows
     await repository.setMembership('store', segment.id, client!.id, true)
+    const additional = await repository.saveSegment('store', 'Additional segment')
+    const alternative = await repository.saveSegment('store', 'Alternative segment')
+    const added = await repository.changeContactSegments('store', client!.id, {
+      add: [additional.id, alternative.id],
+      remove: []
+    })
+    assert.deepEqual(new Set(added.segmentIds), new Set([segment.id, additional.id, alternative.id]))
+    await assert.rejects(
+      repository.changeContactSegments('store', client!.id, { add: [other.id], remove: [segment.id] }),
+      { statusCode: 404 }
+    )
+    await assert.rejects(repository.changeContactSegments('other', client!.id, { add: [other.id], remove: [] }), {
+      statusCode: 404
+    })
+    const updated = await repository.changeContactSegments('store', client!.id, {
+      add: [alternative.id],
+      remove: [additional.id]
+    })
+    assert.deepEqual(new Set(updated.segmentIds), new Set([segment.id, alternative.id]))
+    const filteredContacts = await repository.listContacts('store', {
+      page: 1,
+      search: '',
+      segmentId: alternative.id,
+      optIn: 'none'
+    })
+    assert.equal(filteredContacts.total, 1)
+    assert.deepEqual(
+      filteredContacts.items.map(({ id }) => id),
+      [client!.id]
+    )
+    assert.equal(
+      (await repository.listContacts('store', { page: 1, search: 'unmatched@example.test', segmentId: alternative.id }))
+        .total,
+      0
+    )
+    assert.equal(
+      (await repository.listContacts('store', { page: 1, search: '', segmentId: alternative.id, optIn: 'confirmed' }))
+        .total,
+      0
+    )
+    assert.equal((await repository.listContacts('store', { page: 1, search: '', segmentId: other.id })).total, 0)
     assert.deepEqual(await repository.marketingRecipients('store', segment.id, guide.id), [])
     assert.deepEqual((await consent.readPreferences(tokens.confirmation_token, true))?.topics, [
       { id: guide.id, label: guide.label.nl },
@@ -480,6 +521,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     assert.equal(preview.emailRevision, revised.revision)
     assert.equal(preview.messages.en?.subject, 'Revised')
     assert.match(preview.messages.en?.html ?? '', /Alex Morgan/)
+    assert.match(preview.messages.en?.html ?? '', /href="https:\/\/example.test\/unsubscribe"/)
     await assert.rejects(repository.queueBroadcast('store', { ...broadcast, expectedEmailRevision: email.revision }), {
       statusCode: 409
     })
@@ -514,6 +556,18 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     const reToken = (await db.query('SELECT confirmation_token FROM marketing.contact WHERE id=$1', [buyer.id])).rows[0]
       .confirmation_token
     assert.deepEqual((await consent.readPreferences(reToken, true))?.topics, [{ id: guide.id, label: guide.label.nl }])
+    const [confirmationJob] = (
+      await db.query("SELECT id FROM marketing.delivery WHERE kind='confirmation' AND confirmation_token=$1", [reToken])
+    ).rows
+    assert.equal(
+      await processDelivery(confirmationJob.id, sender, '', 'en', async (_secret, _id, payload) => {
+        assert.match(payload.text, /Afmelden voor alle marketingmails.*\/marketing\/unsubscribe/)
+        assert.match(payload.html ?? '', /<hr>.*\n[\s\S]*href="[^"]+\/marketing\/unsubscribe/)
+        assert.equal(payload.headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')
+        return { id: 'mock-checkout-confirmation', status: 200 }
+      }),
+      true
+    )
     assert.equal((await consent.confirmContact(reToken)).success, true)
     assert.deepEqual(await repository.marketingRecipients('store', segment.id, guide.id), [buyer.id])
     let unexpectedSends = 0

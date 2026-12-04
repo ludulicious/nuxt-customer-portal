@@ -8,7 +8,7 @@ import { webhookSchema } from '../../shared/validation'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import { getOpenTopicInvitation } from './topic-invitations'
 import { stopContact } from './consent'
-import { escapeMarkdown, renderMarketingEmail, selectEmail, selectEmailLocale } from './email-content'
+import { marketingEmailFooter, renderMarketingEmail, selectEmail, selectEmailLocale } from './email-content'
 import { renderTopicInvitationEmail } from './topic-invitation-email'
 import { queueWorkflowStep } from './repository'
 import { hasPurposePermission } from './purposes'
@@ -53,16 +53,12 @@ const copy = {
   en: {
     confirmSubject: 'Confirm your email preferences',
     confirmText: 'Review and confirm the email topics you selected at checkout.',
-    footer: 'You received this email because you subscribed to this topic.',
-    preferences: 'Manage email preferences',
-    unsubscribe: 'Unsubscribe from all emails'
+    reason: 'You received this email because you subscribed to this topic.'
   },
   nl: {
     confirmSubject: 'Bevestig je e-mailvoorkeuren',
     confirmText: 'Bekijk en bevestig de e-mailonderwerpen die je bij het afrekenen hebt gekozen.',
-    footer: 'Je ontvangt deze e-mail omdat je je hebt aangemeld voor dit onderwerp.',
-    preferences: 'E-mailvoorkeuren beheren',
-    unsubscribe: 'Afmelden voor alle e-mails'
+    reason: 'Je ontvangt deze e-mail omdat je je hebt aangemeld voor dit onderwerp.'
   }
 }
 async function messagePayload(
@@ -74,18 +70,25 @@ async function messagePayload(
 ): Promise<Payload> {
   const mail = copy[recipient.locale]
   const origin = baseUrl()
-  const senderLine = `${sender.sender_name}\n${sender.address}`
-  const payload = { from: `${sender.sender_name} <${sender.sender_email}>`, to: [recipient.email] }
-  if (job.kind === 'confirmation') {
-    const link = `${origin}/marketing/confirm?token=${job.confirmation_token}&locale=${recipient.locale}`
-    return { ...payload, subject: mail.confirmSubject, text: `${mail.confirmText}\n${link}\n\n${senderLine}` }
-  }
   const unsubscribeLink = `${origin}/marketing/unsubscribe?token=${recipient.unsubscribe_token}&locale=${recipient.locale}`
   const preferencesLink = `${origin}/marketing/preferences?token=${recipient.unsubscribe_token}&locale=${recipient.locale}`
   const unsubscribePost = `${origin}/api/marketing/permission/unsubscribe?token=${recipient.unsubscribe_token}`
-  const unsubscribeHeaders = {
+  const headers = {
     'List-Unsubscribe': `<${unsubscribePost}>`,
     'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+  }
+  const payload = { from: `${sender.sender_name} <${sender.sender_email}>`, to: [recipient.email], headers }
+  const footerLinks = { preferences: preferencesLink, unsubscribe: unsubscribeLink }
+  if (job.kind === 'confirmation') {
+    const link = `${origin}/marketing/confirm?token=${job.confirmation_token}&locale=${recipient.locale}`
+    const footer = marketingEmailFooter(recipient.locale, sender.sender_name, sender.address, footerLinks)
+    const message = renderDescription(`${mail.confirmText}\n\n[${mail.confirmSubject}](${link})`)
+    return {
+      ...payload,
+      subject: mail.confirmSubject,
+      text: `${mail.confirmText}\n${link}\n\n${footer.text}`,
+      html: `${message}<hr>${footer.html}`
+    }
   }
   const placeholders = {
     contact_name: recipient.name,
@@ -105,30 +108,24 @@ async function messagePayload(
         confirmation_url: `${origin}/marketing/confirm-topic?token=${invitation.id}&locale=${invitation.locale}`
       },
       sender.address,
+      preferencesLink,
       snapshot?.[locale]
     )
     return {
       ...payload,
       subject: email.subject,
       text: email.body,
-      html: email.html,
-      headers: unsubscribeHeaders
+      html: email.html
     }
   }
   const snapshot = job.copy!
   const email = renderMarketingEmail(selectEmail(snapshot, recipient.locale, fallback), snapshot.format, placeholders)
-  const footerHtml =
-    email.html === undefined
-      ? undefined
-      : renderDescription(
-          `${escapeMarkdown(sender.sender_name)}\n\n${escapeMarkdown(sender.address)}\n\n${mail.footer}\n\n[${mail.preferences}](${preferencesLink}) · [${mail.unsubscribe}](${unsubscribeLink})`
-        )
+  const footer = marketingEmailFooter(recipient.locale, sender.sender_name, sender.address, footerLinks, mail.reason)
   return {
     ...payload,
     subject: email.subject,
-    text: `${email.body}\n\n${senderLine}\n${mail.footer}\n${mail.preferences}: ${preferencesLink}\n${mail.unsubscribe}: ${unsubscribeLink}`,
-    ...(footerHtml === undefined ? {} : { html: `${email.html}<hr>${footerHtml}` }),
-    headers: unsubscribeHeaders
+    text: `${email.body}\n\n${footer.text}`,
+    ...(email.html === undefined ? {} : { html: `${email.html}<hr>${footer.html}` })
   }
 }
 

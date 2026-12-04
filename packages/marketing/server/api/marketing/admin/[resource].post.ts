@@ -14,7 +14,7 @@ import {
   saveWorkflow
 } from '../../../utils/repository'
 import { previewAppointmentWorkflowEmail } from '../../../utils/appointment-workflow-email'
-import { renderMarketingEmail } from '../../../utils/email-content'
+import { previewMarketingEmail } from '../../../utils/email-content'
 import { renderTopicInvitationEmail } from '../../../utils/topic-invitation-email'
 import { topicInvitationEmailExamples } from '../../../../shared/email-placeholders'
 import { senderRow } from '../../../utils/sender'
@@ -49,10 +49,11 @@ export default defineEventHandler(async (event) => {
             topic_label: locale === 'nl' ? 'Nieuwsbrief' : topicInvitationEmailExamples.topic_label
           },
           '100 Example Street',
+          'https://example.test/preferences',
           copy
         )
       }
-      return renderMarketingEmail(copy, 'markdown')
+      return previewMarketingEmail(copy, locale, 'markdown')
     }
     case 'appointment-schedule-preview':
       return previewAppointmentSchedule(parseInput(appointmentSchedulePreviewSchema, body))

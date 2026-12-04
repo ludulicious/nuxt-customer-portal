@@ -2,7 +2,7 @@
 import type { EmailPreferences } from '../../../shared/types'
 import { permissionSchema } from '../../../shared/validation'
 
-definePageMeta({ public: true, layout: false })
+definePageMeta({ public: true, layout: false, key: (route) => route.fullPath })
 const route = useRoute()
 const language = computed(() => (route.query.locale === 'nl' ? 'nl' : 'en'))
 const { t, loadLocaleMessages } = useI18n()
@@ -14,20 +14,25 @@ if (action !== 'confirm' && action !== 'confirm-topic' && action !== 'unsubscrib
 }
 const confirmTopic = action === 'confirm-topic'
 const confirmation = confirmTopic || action === 'confirm'
+const unsubscribeAll = action === 'unsubscribe'
 const state = { token: typeof route.query.token === 'string' ? route.query.token : '' }
 const valid = permissionSchema.safeParse(state).success
 const pending = ref(false)
-const loading = ref(valid && action !== 'unsubscribe')
+const loading = ref(valid && !unsubscribeAll)
 const result = ref<'success' | 'invalid' | 'error'>()
 const topics = ref<EmailPreferences['topics']>([])
 const changed = ref(false)
 useHead({
+  title: copy(confirmTopic ? 'confirmTopic' : action),
   htmlAttrs: { lang: language },
   meta: [
     { name: 'referrer', content: 'no-referrer' },
     { name: 'robots', content: 'noindex, nofollow' }
   ]
 })
+if (import.meta.server) {
+  useResponseHeader('Cache-Control').value = 'no-store'
+}
 onMounted(async () => {
   if (!loading.value) {
     return
@@ -96,6 +101,9 @@ async function submit(purposeId?: string) {
         <p v-if="action === 'preferences' && !topics.length && !result" class="mb-4 text-sm text-muted">
           {{ copy('noTopics') }}
         </p>
+        <p v-if="unsubscribeAll" class="mb-4 text-sm text-muted">
+          {{ copy('unsubscribeHelp') }}
+        </p>
         <ul v-if="topics.length" class="my-4 divide-y divide-default rounded-md border border-default px-3">
           <li v-for="topic in topics" :key="topic.id" class="flex items-center justify-between gap-3 py-3">
             <span>{{ topic.label }}</span>
@@ -117,11 +125,21 @@ async function submit(purposeId?: string) {
           :schema="permissionSchema"
           :state="state"
           novalidate
+          class="flex flex-wrap items-center gap-3"
           @submit="submit()"
         >
           <UButton type="submit" :loading="pending">{{
             copy(confirmTopic ? 'confirmSubscription' : confirmation ? 'confirm' : 'unsubscribe')
           }}</UButton>
+          <UButton
+            v-if="unsubscribeAll"
+            :to="{ path: '/marketing/preferences', query: { token: state.token, locale: language } }"
+            color="neutral"
+            variant="ghost"
+            :disabled="pending"
+          >
+            {{ copy('manageTopics') }}
+          </UButton>
         </UForm>
       </template>
     </UCard>

@@ -14,12 +14,21 @@ defineProps<{
   editing?: boolean
   loadError?: string
   actionError?: string
+  filters?: Array<{ key: string; placeholder: string; items: { label: string; value: string }[] }>
+  filterValues?: Record<string, string | undefined>
   sortOptions?: { label: string; value: string }[]
   sortBy?: string
   sortDir?: 'asc' | 'desc'
 }>()
 const search = defineModel<string>('search', { required: true })
-const emit = defineEmits<{ page: [page: number]; create: []; sort: [value: string]; toggleDirection: [] }>()
+const emit = defineEmits<{
+  page: [page: number]
+  create: []
+  sort: [value: string]
+  toggleDirection: []
+  filter: [key: string, value: string | undefined]
+  clearFilters: []
+}>()
 const { t } = useI18n()
 const list = useTemplateRef<HTMLElement>('list')
 
@@ -41,10 +50,13 @@ async function openCreate() {
       <PortalListToolbar
         v-model:search="search"
         :search-placeholder="t('marketing.search')"
+        :filters="filters"
+        :filter-values="filterValues"
         :sort-options="sortOptions"
         :sort-by="sortBy"
         :sort-dir="sortDir"
         @sort="emit('sort', $event)"
+        @filter="(key, value) => emit('filter', key, value)"
         @toggle-direction="emit('toggleDirection')"
       />
       <MarketingAlert
@@ -61,13 +73,18 @@ async function openCreate() {
         v-else-if="!total && !editing && !loadError"
         :icon="filtered ? 'i-lucide-search' : icon"
         :title="filtered ? t('marketing.empty') : emptyTitle"
-        :description="filtered ? t('marketing.emptySearchHelp') : emptyDescription"
+        :description="
+          filtered ? t(filters?.length ? 'marketing.emptyFiltersHelp' : 'marketing.emptySearchHelp') : emptyDescription
+        "
         variant="outline"
         size="lg"
         class="min-h-72"
       >
         <template v-if="filtered || firstCreateLabel" #actions>
-          <UButton v-if="filtered" color="neutral" variant="outline" @click="search = ''">
+          <UButton v-if="filtered && filters?.length" color="neutral" variant="outline" @click="emit('clearFilters')">
+            {{ t('marketing.clearFilters') }}
+          </UButton>
+          <UButton v-else-if="filtered" color="neutral" variant="outline" @click="search = ''">
             {{ t('marketing.clearSearch') }}
           </UButton>
           <UButton v-else size="lg" icon="i-lucide-plus" @click="openCreate">

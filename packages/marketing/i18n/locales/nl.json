@@ -11,6 +11,8 @@
     "search": "Zoeken",
     "empty": "Geen resultaten gevonden",
     "emptySearchHelp": "Gebruik een andere zoekterm of wis de zoekopdracht om alle resultaten te zien.",
+    "emptyFiltersHelp": "Gebruik een andere zoekterm of pas de filters aan.",
+    "clearFilters": "Filters wissen",
     "clearSearch": "Zoekopdracht wissen",
     "emptyStates": {
       "contacts": {
@@ -55,13 +57,30 @@
     "save": "Opslaan",
     "cancel": "Annuleren",
     "edit": "Bewerken",
-    "manage": "Beheren",
-    "apply": "Toepassen",
     "choose": "Kies een optie",
-    "action": "Actie",
-    "addSegment": "Toevoegen aan segment",
     "startWorkflow": "Aanmelden voor workflow",
-    "removeSegment": "Verwijder uit {segment}",
+    "contactActions": {
+      "label": "Acties",
+      "forContact": "Acties voor {name}",
+      "consent": "Toestemming",
+      "segmentMembership": "Segmentindeling",
+      "chooseSegments": "Kies segmenten",
+      "saveSegments": "Segmenten opslaan",
+      "segmentsSaved": "Segmenten opgeslagen",
+      "noSegments": "Maak een segment aan voordat je contactpersonen toevoegt.",
+      "topic": "Onderwerp",
+      "chooseTopic": "Kies een onderwerp",
+      "chooseWorkflow": "Kies een workflow",
+      "enrolledWorkflows": "Aangemelde workflows",
+      "workflowEnrolled": "Contactpersoon aangemeld voor workflow",
+      "alreadyEnrolled": "Deze contactpersoon is al aangemeld.",
+      "consentRequired": "Deze contactpersoon moet een onderwerp bevestigen voordat je die kunt aanmelden voor een workflow."
+    },
+    "contactFilters": {
+      "optIn": "Marketingtoestemming",
+      "allOptIns": "Alle toestemmingsstatussen",
+      "allSegments": "Alle segmenten"
+    },
     "segment": "Segment",
     "newSegment": "Nieuw segment",
     "workflow": "Workflow",
@@ -121,6 +140,8 @@
     "permission": {
       "confirm": "Marketing-e-mails bevestigen",
       "unsubscribe": "Afmelden voor alle marketingmails",
+      "unsubscribeHelp": "Bevestig hieronder om geen marketingmails meer te ontvangen van deze winkel. Wil je je afmelden voor bepaalde onderwerpen, pas dan je e-mailvoorkeuren aan.",
+      "manageTopics": "Onderwerpen beheren",
       "confirmSuccess": "Je marketingvoorkeuren zijn bevestigd.",
       "unsubscribeSuccess": "Je bent afgemeld voor winkelmarketing.",
       "invalid": "Deze link is ongeldig of verlopen.",

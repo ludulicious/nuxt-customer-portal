@@ -2,8 +2,14 @@ import { parseInput } from '@nuxt-customer-portal/products/server/utils/validati
 import { inviteContactToTopic } from '../../../../../utils/topic-invitations'
 import { senderRow } from '../../../../../utils/sender'
 import { liveMarketingEnabled, marketingAdmin } from '../../../../../utils/access'
-import { enrollManually, setMembership, setWorkflowPaused } from '../../../../../utils/repository'
 import {
+  changeContactSegments,
+  enrollManually,
+  setMembership,
+  setWorkflowPaused
+} from '../../../../../utils/repository'
+import {
+  contactSegmentsSchema,
   enrollmentSchema,
   idSchema,
   membershipSchema,
@@ -20,6 +26,8 @@ export default defineEventHandler(async (event) => {
       const { contactId, add } = parseInput(membershipSchema, body)
       return setMembership(organizationId, id, contactId, add)
     }
+    case 'contacts/segments':
+      return changeContactSegments(organizationId, id, parseInput(contactSegmentsSchema, body))
     case 'contacts/invite': {
       const { purposeId } = parseInput(topicInvitationSchema, body)
       if (!(await liveMarketingEnabled()) || !(await senderRow(organizationId))) {

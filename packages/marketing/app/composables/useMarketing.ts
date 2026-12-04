@@ -24,6 +24,7 @@ import type {
 } from '../../shared/types'
 import type {
   BroadcastInput,
+  ContactSegmentsInput,
   EmailCopy,
   EmailKind,
   MarketingEmailInput,
@@ -70,8 +71,8 @@ export const useMarketing = () => ({
       method: id ? 'PUT' : 'POST',
       body: { name }
     }),
-  membership: (id: string, contactId: string, add: boolean) =>
-    $fetch<unknown, string>(`${path}/segments/${id}/membership`, { method: 'POST', body: { contactId, add } }),
+  changeContactSegments: (contactId: string, body: ContactSegmentsInput) =>
+    $fetch<{ segmentIds: string[] }, string>(`${path}/contacts/${contactId}/segments`, { method: 'POST', body }),
   inviteToTopic: (contactId: string, purposeId: string) =>
     $fetch<{ queued: boolean }, string>(`${path}/contacts/${contactId}/invite`, {
       method: 'POST',
@@ -96,11 +97,15 @@ export const useMarketing = () => ({
     $fetch<{ id: string; recipients: number }, string>(`${path}/broadcasts`, { method: 'POST', body })
 })
 
-export function useMarketingCollection<Key extends keyof Resource>(resource: Key) {
+export function useMarketingCollection<Key extends keyof Resource>(
+  resource: Key,
+  filters?: () => Record<string, string | undefined>
+) {
   const api = useMarketing()
   const route = useRoute()
   const router = useRouter()
   const query = computed(() => ({
+    ...filters?.(),
     search: typeof route.query.search === 'string' ? route.query.search.slice(0, 120) : '',
     page: Math.max(1, Number(route.query.page) || 1)
   }))
