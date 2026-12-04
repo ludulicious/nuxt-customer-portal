@@ -24,6 +24,8 @@ const invite = reactive<{ purposeId?: string }>({})
 const workflow = reactive<{ workflowId?: string }>({})
 const editForm = z.object({ segmentIds: z.array(idSchema), removeOptIn: z.boolean() })
 const workflowForm = z.object({ workflowId: idSchema })
+const inviteSchema = useProductFormSchema(topicInvitationSchema, () => t('marketing.contactActions.chooseTopic'))
+const workflowSchema = useProductFormSchema(workflowForm, () => t('marketing.contactActions.chooseWorkflow'))
 const titles: Record<ContactAction, string> = {
   edit: 'marketing.contactActions.edit',
   invite: 'marketing.invitation.action',
@@ -210,8 +212,9 @@ const enroll = ({ workflowId }: z.infer<typeof workflowForm>) =>
           <p v-else-if="!inviteOptions.length" class="text-sm text-muted">{{ t('marketing.invitation.noTopics') }}</p>
           <UForm
             v-else
-            :schema="topicInvitationSchema"
+            :schema="inviteSchema"
             :state="invite"
+            :validate-on="['change']"
             novalidate
             class="space-y-4"
             @submit="sendInvitation($event.data)"
@@ -220,6 +223,7 @@ const enroll = ({ workflowId }: z.infer<typeof workflowForm>) =>
               name="purposeId"
               :label="t('marketing.contactActions.topic')"
               :help="t('marketing.invitation.help')"
+              required
             >
               <USelectMenu
                 v-model="invite.purposeId"
@@ -247,13 +251,14 @@ const enroll = ({ workflowId }: z.infer<typeof workflowForm>) =>
           </p>
           <UForm
             v-else
-            :schema="workflowForm"
+            :schema="workflowSchema"
             :state="workflow"
+            :validate-on="['change']"
             novalidate
             class="space-y-4"
             @submit="enroll($event.data)"
           >
-            <UFormField name="workflowId" :label="t('marketing.workflow')">
+            <UFormField name="workflowId" :label="t('marketing.workflow')" required>
               <USelectMenu
                 v-model="workflow.workflowId"
                 :items="workflowOptions"
