@@ -11,6 +11,8 @@
     "search": "Search",
     "empty": "No records found",
     "emptySearchHelp": "Try a different search or clear it to see all records.",
+    "emptyFiltersHelp": "Try a different search or change the filters.",
+    "clearFilters": "Clear filters",
     "clearSearch": "Clear search",
     "emptyStates": {
       "contacts": {
@@ -55,13 +57,30 @@
     "save": "Save",
     "cancel": "Cancel",
     "edit": "Edit",
-    "manage": "Manage",
-    "apply": "Apply",
     "choose": "Choose an option",
-    "action": "Action",
-    "addSegment": "Add to segment",
     "startWorkflow": "Enroll in workflow",
-    "removeSegment": "Remove from {segment}",
+    "contactActions": {
+      "label": "Actions",
+      "forContact": "Actions for {name}",
+      "consent": "Consent",
+      "segmentMembership": "Segment membership",
+      "chooseSegments": "Choose segments",
+      "saveSegments": "Save segments",
+      "segmentsSaved": "Segments saved",
+      "noSegments": "Create a segment before assigning contacts to it.",
+      "topic": "Topic",
+      "chooseTopic": "Choose a topic",
+      "chooseWorkflow": "Choose a workflow",
+      "enrolledWorkflows": "Enrolled workflows",
+      "workflowEnrolled": "Contact enrolled in workflow",
+      "alreadyEnrolled": "This contact is already enrolled.",
+      "consentRequired": "This contact must confirm a topic before they can join a workflow."
+    },
+    "contactFilters": {
+      "optIn": "Marketing opt-in",
+      "allOptIns": "All opt-in statuses",
+      "allSegments": "All segments"
+    },
     "segment": "Segment",
     "newSegment": "New segment",
     "workflow": "Workflow",
@@ -121,6 +140,8 @@
     "permission": {
       "confirm": "Confirm marketing emails",
       "unsubscribe": "Unsubscribe from all marketing emails",
+      "unsubscribeHelp": "Confirm below to stop receiving marketing emails from this store. To unsubscribe from specific topics, manage your email preferences.",
+      "manageTopics": "Manage individual topics",
       "confirmSuccess": "Your marketing preferences are confirmed.",
       "unsubscribeSuccess": "You’ve unsubscribed from store marketing.",
       "invalid": "This link is invalid or has expired.",

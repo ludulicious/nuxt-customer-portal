@@ -3,7 +3,7 @@ import type { PortalEmailDefinition } from '@nuxt-customer-portal/core/shared/ty
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 import type { TopicInvitationEmailValues } from '../../shared/email-placeholders'
 import type { EmailSnapshot, Locale } from '../../shared/types'
-import { escapeMarkdown, renderMarketingEmail } from './email-content'
+import { marketingEmailFooter, renderMarketingEmail } from './email-content'
 
 const defaultCopy = {
   en: {
@@ -47,18 +47,19 @@ export async function renderTopicInvitationEmail(
   locale: Locale,
   values: TopicInvitationEmailValues,
   mailingAddress: string,
+  preferencesUrl: string,
   copy: EmailSnapshot[Locale] = defaultCopy[locale]
 ) {
   const email = renderMarketingEmail(copy, 'markdown', values)
-  const unsubscribe = locale === 'nl' ? 'Afmelden voor alle e-mails' : 'Unsubscribe from all emails'
   const confirm = locale === 'nl' ? 'Bevestig je aanmelding' : 'Confirm your subscription'
   const confirmationHref = values.confirmation_url.replaceAll('&', '&amp;')
   const hasConfirmationLink = email.html?.includes(`href="${confirmationHref}"`)
   // Previously saved invitation copy can rely on the automatic confirmation link.
   const confirmation = hasConfirmationLink ? '' : renderDescription(`[${confirm}](${values.confirmation_url})`)
-  const footer = renderDescription(
-    `${escapeMarkdown(values.sender_name)}\n\n${escapeMarkdown(mailingAddress)}\n\n[${unsubscribe}](${values.unsubscribe_url})`
-  )
+  const footer = marketingEmailFooter(locale, values.sender_name, mailingAddress, {
+    preferences: preferencesUrl,
+    unsubscribe: values.unsubscribe_url
+  })
   const { html } = await renderPortalEmail({
     moduleId: 'marketing',
     definition,
@@ -66,7 +67,7 @@ export async function renderTopicInvitationEmail(
     text: shellText,
     values: {
       subject_line: email.subject,
-      invitation_message: `${email.html}${confirmation}<hr>${footer}`
+      invitation_message: `${email.html}${confirmation}<hr>${footer.html}`
     }
   })
   const actionText = hasConfirmationLink ? '' : `\n\n${confirm}: ${values.confirmation_url}`
@@ -76,7 +77,7 @@ export async function renderTopicInvitationEmail(
   })
   return {
     subject: email.subject,
-    body: `${messageText}${actionText}\n\n${values.sender_name}\n${mailingAddress}\n${unsubscribe}: ${values.unsubscribe_url}`,
+    body: `${messageText}${actionText}\n\n${footer.text}`,
     html
   }
 }

@@ -27,6 +27,36 @@ export function escapeMarkdown(value: string) {
     .replaceAll('>', '&gt;')
 }
 
+export function marketingEmailFooter(
+  locale: Locale,
+  senderName: string,
+  address: string,
+  links: { preferences: string; unsubscribe: string },
+  reason?: string
+) {
+  const preferences = locale === 'nl' ? 'E-mailvoorkeuren beheren' : 'Manage email preferences'
+  const unsubscribe = locale === 'nl' ? 'Afmelden voor alle marketingmails' : 'Unsubscribe from all marketing emails'
+  return {
+    text: [
+      `${senderName}\n${address}`,
+      reason,
+      `${preferences}: ${links.preferences}\n${unsubscribe}: ${links.unsubscribe}`
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+    html: renderDescription(
+      [
+        escapeMarkdown(senderName),
+        escapeMarkdown(address),
+        reason,
+        `[${preferences}](${links.preferences}) · [${unsubscribe}](${links.unsubscribe})`
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    )
+  }
+}
+
 export function renderMarketingEmail(
   copy: EmailCopy[Locale],
   format: EmailSnapshot['format'],
@@ -49,5 +79,18 @@ export function renderMarketingEmail(
     subject: fillMarketingEmail(copy.subject, values).replace(/[\r\n]+/g, ' '),
     body: fillMarketingEmail(copy.body, values),
     html: renderDescription(fillMarketingEmail(copy.body, markdownValues), 'topic_label' in values ? ['button'] : [])
+  }
+}
+
+export function previewMarketingEmail(copy: EmailCopy[Locale], locale: Locale, format: EmailSnapshot['format']) {
+  const email = renderMarketingEmail(copy, format)
+  const footer = marketingEmailFooter(locale, marketingEmailExamples.sender_name, '100 Example Street', {
+    preferences: 'https://example.test/preferences',
+    unsubscribe: marketingEmailExamples.unsubscribe_url
+  })
+  return {
+    ...email,
+    body: `${email.body}\n\n${footer.text}`,
+    ...(email.html === undefined ? {} : { html: `${email.html}<hr>${footer.html}` })
   }
 }

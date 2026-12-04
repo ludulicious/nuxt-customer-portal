@@ -115,6 +115,12 @@ export type CheckoutWorkflowInput = z.infer<typeof checkoutWorkflowSchema>
 export type AppointmentWorkflowInput = z.infer<typeof appointmentWorkflowSchema>
 export const workflowPauseSchema = z.object({ paused: z.boolean() })
 export const membershipSchema = z.object({ contactId: idSchema, add: z.boolean() })
+export const contactSegmentsSchema = z
+  .object({ add: z.array(idSchema), remove: z.array(idSchema) })
+  .refine(({ add, remove }) => {
+    const added = new Set(add)
+    return added.size === add.length && new Set(remove).size === remove.length && !remove.some((id) => added.has(id))
+  }, 'Select each segment once')
 export const topicInvitationSchema = z.object({ purposeId: idSchema })
 export const enrollmentSchema = z.object({ contactId: idSchema })
 export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, emailId: idSchema, purposeId: idSchema })
@@ -149,6 +155,11 @@ export const pageSchema = z.object({
   search: z.string().trim().max(120).default(''),
   page: z.coerce.number().int().min(1).max(100000).default(1)
 })
+export const contactListSchema = pageSchema.extend({
+  segmentId: idSchema.optional(),
+  optIn: z.enum(['confirmed', 'pending', 'none', 'unsubscribed', 'suppressed']).optional()
+})
+export type ContactListQuery = z.infer<typeof contactListSchema>
 export const purposeListSchema = pageSchema.extend({
   sortBy: z.enum(['name', 'createdAt']).default('name'),
   sortDir: z.enum(['asc', 'desc']).default('asc')
@@ -169,5 +180,6 @@ export type MarketingEmailInput = z.input<typeof marketingEmailSchema>
 export type WorkflowInput = z.infer<typeof workflowSchema>
 export type WorkflowTrigger = z.infer<typeof checkoutTriggerSchema>
 export type BroadcastInput = z.infer<typeof broadcastSchema>
+export type ContactSegmentsInput = z.infer<typeof contactSegmentsSchema>
 export type SendBroadcastInput = z.infer<typeof sendBroadcastSchema>
 export type SenderInput = z.infer<typeof senderSchema>

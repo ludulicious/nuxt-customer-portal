@@ -18,13 +18,15 @@ import type {
 } from '../../shared/types'
 import type {
   BroadcastInput,
+  ContactListQuery,
+  ContactSegmentsInput,
   MarketingEmailInput,
   PurposeListQuery,
   SendBroadcastInput,
   WorkflowInput,
   WorkflowTrigger
 } from '../../shared/validation'
-import { renderMarketingEmail } from './email-content'
+import { previewMarketingEmail } from './email-content'
 import { hasPurposePermission, requirePurpose } from './purposes'
 import { requireAppointmentWorkflowProduct } from './appointment-workflows'
 import { durationMinutes } from '../../shared/workflow-timing'
@@ -38,12 +40,13 @@ export async function paginated<T extends QueryResultRow>(
   where: string,
   order: string,
   storeId: string,
-  query: Query
+  query: Query,
+  filterArgs: (string | null)[] = []
 ): Promise<MarketingPage<T>> {
-  const args = [storeId, `%${query.search}%`]
+  const args = [storeId, `%${query.search}%`, ...filterArgs]
   const [[count], items] = await Promise.all([
     rows<{ count: number }>(`SELECT count(*)::int AS count FROM ${from} WHERE ${where}`, args),
-    rows<T>(`SELECT ${select} FROM ${from} WHERE ${where} ORDER BY ${order} LIMIT 20 OFFSET $3`, [
+    rows<T>(`SELECT ${select} FROM ${from} WHERE ${where} ORDER BY ${order} LIMIT 20 OFFSET $${args.length + 1}`, [
       ...args,
       (query.page - 1) * 20
     ])
@@ -51,7 +54,7 @@ export async function paginated<T extends QueryResultRow>(
   return { items, total: count?.count ?? 0, page: query.page }
 }
 
-export const listContacts = (storeId: string, query: Query) =>
+export const listContacts = (storeId: string, query: ContactListQuery) =>
   paginated<Contact>(
     `c.id,c.email,c.name,c.locale,c.status,
    EXISTS(SELECT 1 FROM marketing.client_contact WHERE store_id=c.store_id AND contact_id=c.id) AS client,
@@ -68,10 +71,15 @@ export const listContacts = (storeId: string, query: Query) =>
    ARRAY(SELECT segment_id FROM marketing.membership WHERE contact_id=c.id) AS segments,
    ARRAY(SELECT workflow_id FROM marketing.enrollment WHERE contact_id=c.id) AS workflows`,
     'marketing.contact c',
-    'c.store_id=$1 AND (c.email ILIKE $2 OR c.name ILIKE $2)',
+    `c.store_id=$1 AND (c.email ILIKE $2 OR c.name ILIKE $2)
+     AND ($3::text IS NULL OR EXISTS (
+       SELECT 1 FROM marketing.membership m WHERE m.store_id=c.store_id AND m.contact_id=c.id AND m.segment_id=$3
+     ))
+     AND ($4::text IS NULL OR c.status=$4)`,
     'lower(c.name),c.email,c.id',
     storeId,
-    query
+    query,
+    [query.segmentId ?? null, query.optIn ?? null]
   )
 export const listSegments = (storeId: string, query: Query) =>
   paginated<Segment>(
@@ -409,6 +417,36 @@ export async function setMembership(storeId: string, segmentId: string, contactI
     return { success: true }
   })
 }
+export async function changeContactSegments(storeId: string, contactId: string, changes: ContactSegmentsInput) {
+  return transaction(async (tx) => {
+    await lockContact(tx, storeId, contactId)
+    const requested = [...changes.add, ...changes.remove]
+    const segments = await rows(
+      'SELECT id FROM marketing.segment WHERE store_id=$1 AND id=ANY($2::text[]) FOR KEY SHARE',
+      [storeId, requested],
+      tx
+    )
+    if (segments.length !== requested.length) {
+      throw notFound()
+    }
+    await tx.query(
+      'DELETE FROM marketing.membership WHERE store_id=$1 AND contact_id=$2 AND segment_id=ANY($3::text[])',
+      [storeId, contactId, changes.remove]
+    )
+    await tx.query(
+      `INSERT INTO marketing.membership(store_id,segment_id,contact_id)
+       SELECT store_id,id,$2 FROM marketing.segment WHERE store_id=$1 AND id=ANY($3::text[])
+       ON CONFLICT (segment_id,contact_id) DO NOTHING`,
+      [storeId, contactId, changes.add]
+    )
+    const memberships = await rows<{ segment_id: string }>(
+      'SELECT segment_id FROM marketing.membership WHERE store_id=$1 AND contact_id=$2 ORDER BY segment_id',
+      [storeId, contactId],
+      tx
+    )
+    return { segmentIds: memberships.map(({ segment_id }) => segment_id) }
+  })
+}
 export async function queueWorkflowStep(tx: PoolClient, enrollmentId: string, step: number) {
   const result = await tx.query(
     `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,enrollment_id,step,copy,due_at,created_at)
@@ -517,7 +555,7 @@ export async function previewBroadcast(storeId: string, input: BroadcastInput): 
   const messages: BroadcastPreview['messages'] = {}
   for (const language of ['en', 'nl'] as const) {
     if (email.copy[language].subject) {
-      messages[language] = renderMarketingEmail(email.copy[language], email.copy.format)
+      messages[language] = previewMarketingEmail(email.copy[language], language, email.copy.format)
     }
   }
   return { count: recipients.length, emailRevision: email.revision, messages }
