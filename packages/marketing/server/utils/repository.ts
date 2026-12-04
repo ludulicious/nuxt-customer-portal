@@ -99,7 +99,7 @@ export const listWorkflows = (storeId: string, query: Query) =>
   )
 export const listPurposes = (storeId: string, query: PurposeListQuery) =>
   paginated<Purpose>(
-    'id,name,label',
+    'id,name,label,invitation_email_id AS "invitationEmailId"',
     'marketing.purpose',
     'store_id=$1 AND name ILIKE $2',
     `${query.sortBy === 'name' ? 'lower(name)' : 'created_at'} ${query.sortDir === 'asc' ? 'ASC' : 'DESC'},id`,

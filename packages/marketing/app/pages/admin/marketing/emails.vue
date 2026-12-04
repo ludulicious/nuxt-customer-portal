@@ -72,8 +72,8 @@ async function save(input: MarketingEmailInput) {
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0">
             <h2 class="break-words font-semibold">{{ email.name }}</h2>
-            <p v-if="email.kind === 'appointment'" class="text-sm text-muted">
-              {{ t('marketing.emailKinds.appointment') }}
+            <p v-if="email.kind !== 'marketing'" class="text-sm text-muted">
+              {{ t(`marketing.emailKinds.${email.kind}`) }}
             </p>
             <p class="text-sm text-muted">
               {{

@@ -14,7 +14,8 @@ import {
   saveWorkflow
 } from '../../../utils/repository'
 import { previewAppointmentWorkflowEmail } from '../../../utils/appointment-workflow-email'
-import { renderMarketingEmail } from '../../../utils/email-content'
+import { renderMarketingEmail, renderTopicInvitationEmail } from '../../../utils/email-content'
+import { topicInvitationEmailExamples } from '../../../../shared/email-placeholders'
 import { senderRow } from '../../../utils/sender'
 import {
   broadcastSchema,
@@ -36,9 +37,16 @@ export default defineEventHandler(async (event) => {
       return saveMarketingEmail(organizationId, parseInput(marketingEmailSchema, body))
     case 'email-preview': {
       const { kind, locale, ...copy } = parseInput(marketingEmailPreviewSchema, body)
-      return kind === 'appointment'
-        ? previewAppointmentWorkflowEmail(copy, locale)
-        : renderMarketingEmail(copy, 'markdown')
+      if (kind === 'appointment') {
+        return previewAppointmentWorkflowEmail(copy, locale)
+      }
+      if (kind === 'topic-invitation') {
+        return renderTopicInvitationEmail(copy, locale, 'https://example.test/confirm-topic', {
+          ...topicInvitationEmailExamples,
+          topic_label: locale === 'nl' ? 'Nieuwsbrief' : topicInvitationEmailExamples.topic_label
+        })
+      }
+      return renderMarketingEmail(copy, 'markdown')
     }
     case 'appointment-schedule-preview':
       return previewAppointmentSchedule(parseInput(appointmentSchedulePreviewSchema, body))

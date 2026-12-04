@@ -6,15 +6,32 @@ import type { Locale, Purpose } from '../../shared/types'
 import type { PurposeInput } from '../../shared/validation'
 
 export async function savePurpose(storeId: string, input: PurposeInput, id?: string) {
+  if (input.invitationEmailId) {
+    const [email] = await rows(
+      "SELECT 1 FROM marketing.email_definition WHERE store_id=$1 AND id=$2 AND kind='topic-invitation'",
+      [storeId, input.invitationEmailId]
+    )
+    if (!email) {
+      throw createError({
+        statusCode: 409,
+        message: 'Choose a topic invitation email text',
+        data: { code: 'INVALID_INVITATION_EMAIL' }
+      })
+    }
+  }
+  const emailId = input.invitationEmailId ?? null
   try {
     const [saved] = id
       ? await rows<Purpose>(
-          'UPDATE marketing.purpose SET name=$3,label=$4 WHERE store_id=$1 AND id=$2 RETURNING id,name,label',
-          [storeId, id, input.name, input.label]
+          `UPDATE marketing.purpose SET name=$3,label=$4,
+             invitation_email_id=CASE WHEN $6 THEN $5 ELSE invitation_email_id END
+           WHERE store_id=$1 AND id=$2 RETURNING id,name,label,invitation_email_id AS "invitationEmailId"`,
+          [storeId, id, input.name, input.label, emailId, input.invitationEmailId !== undefined]
         )
       : await rows<Purpose>(
-          'INSERT INTO marketing.purpose(id,store_id,name,label) VALUES($1,$2,$3,$4) RETURNING id,name,label',
-          [randomUUID(), storeId, input.name, input.label]
+          `INSERT INTO marketing.purpose(id,store_id,name,label,invitation_email_id) VALUES($1,$2,$3,$4,$5)
+           RETURNING id,name,label,invitation_email_id AS "invitationEmailId"`,
+          [randomUUID(), storeId, input.name, input.label, emailId]
         )
     if (!saved) {
       throw createError({ statusCode: 404, message: 'Consent purpose not found' })
@@ -34,7 +51,7 @@ export async function savePurpose(storeId: string, input: PurposeInput, id?: str
 
 export async function requirePurpose(storeId: string, purposeId: string, tx?: PoolClient) {
   const [purpose] = await rows<Purpose>(
-    'SELECT id,name,label FROM marketing.purpose WHERE store_id=$1 AND id=$2',
+    'SELECT id,name,label,invitation_email_id AS "invitationEmailId" FROM marketing.purpose WHERE store_id=$1 AND id=$2',
     [storeId, purposeId],
     tx
   )

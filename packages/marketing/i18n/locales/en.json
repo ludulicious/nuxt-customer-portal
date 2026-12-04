@@ -175,6 +175,7 @@
       "sender_name": "Sender name",
       "sender_email": "Sender email",
       "unsubscribe_url": "Unsubscribe link",
+      "topic_label": "Topic name for subscribers",
       "appointment_title": "Appointment name",
       "appointment_date": "Appointment date and time",
       "appointment_url": "Appointment link",
@@ -189,6 +190,11 @@
     "purposeLabel": "Topic name for subscribers",
     "purposeLabelHelp": "Shown at checkout and in email preferences.",
     "purposeLabelRequired": "Enter a topic name in at least one language.",
+    "invitationEmail": "Invitation email text",
+    "invitationEmailHelp": "Used when you invite someone to confirm this topic from Contacts.",
+    "defaultInvitationEmail": "Default confirmation email",
+    "createInvitationEmail": "Create a topic invitation email text",
+    "invalidInvitationEmail": "Choose an available topic invitation email text.",
     "duplicatePurpose": "A consent purpose with this name already exists.",
     "purposeUnassigned": "Choose a consent purpose to use this workflow.",
     "choosePurpose": "Choose a consent purpose",
@@ -219,6 +225,7 @@
     "beforeStartRequired": "Enter a duration greater than zero.",
     "emailKindLabel": "Email type",
     "appointmentEmailHelp": "Use for appointment instructions and reminders.",
+    "topicInvitationEmailHelp": "Use for topic invitations from Contacts. The portal adds the confirmation and unsubscribe links.",
     "appointmentEmailRequired": "Create an appointment email text before selecting one.",
     "duration": {
       "days": "Days",
@@ -227,7 +234,8 @@
     },
     "emailKinds": {
       "marketing": "Marketing email",
-      "appointment": "Appointment email"
+      "appointment": "Appointment email",
+      "topic-invitation": "Topic invitation"
     },
     "appointmentDeliveryErrors": {
       "appointment_unavailable": "The appointment is no longer confirmed.",

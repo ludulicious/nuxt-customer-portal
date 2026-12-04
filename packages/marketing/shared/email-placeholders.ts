@@ -12,8 +12,10 @@ export type MarketingEmailValues = Record<keyof typeof marketingEmailExamples, s
 export const marketingEmailKeys = Object.keys(marketingEmailExamples) as Array<keyof MarketingEmailValues>
 export const marketingEmailPlaceholders = new Set<string>(marketingEmailKeys)
 
-export function fillMarketingEmail(source: string, values: MarketingEmailValues) {
-  return renderEmailTemplate(source, values, marketingEmailPlaceholders)
+export function fillMarketingEmail(source: string, values: MarketingEmailValues & { topic_label?: string }) {
+  const keys =
+    values.topic_label === undefined ? marketingEmailPlaceholders : emailPlaceholdersByKind['topic-invitation']
+  return renderEmailTemplate(source, values, keys)
 }
 
 export const appointmentEmailExamples = {
@@ -27,3 +29,18 @@ export const appointmentEmailExamples = {
 export type AppointmentEmailValues = Record<keyof typeof appointmentEmailExamples, string>
 export const appointmentEmailKeys = Object.keys(appointmentEmailExamples) as Array<keyof AppointmentEmailValues>
 export const appointmentEmailPlaceholders = new Set<string>(appointmentEmailKeys)
+
+export const topicInvitationEmailExamples = { ...marketingEmailExamples, topic_label: 'Newsletter' }
+export type TopicInvitationEmailValues = MarketingEmailValues & { topic_label: string }
+
+export const emailKeysByKind = {
+  marketing: marketingEmailKeys,
+  appointment: appointmentEmailKeys,
+  'topic-invitation': [...marketingEmailKeys, 'topic_label']
+}
+
+export const emailPlaceholdersByKind = {
+  marketing: marketingEmailPlaceholders,
+  appointment: appointmentEmailPlaceholders,
+  'topic-invitation': new Set<string>(emailKeysByKind['topic-invitation'])
+}

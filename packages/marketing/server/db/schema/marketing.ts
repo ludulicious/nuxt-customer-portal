@@ -57,6 +57,22 @@ export const contact = schema.table(
     check('contact_status_check', sql`${t.status} IN ('none','pending','confirmed','unsubscribed','suppressed')`)
   ]
 )
+export const emailDefinition = schema.table(
+  'email_definition',
+  {
+    id: id(),
+    storeId: storeId(),
+    name: text('name').notNull(),
+    revision: integer('revision').notNull().default(1),
+    kind: text('kind').$type<EmailKind>().notNull().default('marketing'),
+    copy: jsonb('copy').$type<EmailSnapshot>().notNull()
+  },
+  (t) => [
+    unique().on(t.storeId, t.id),
+    uniqueIndex('marketing_email_definition_name').on(t.storeId, sql`lower(${t.name})`),
+    check('email_definition_kind_check', sql`${t.kind} IN ('marketing','appointment','topic-invitation')`)
+  ]
+)
 export const purpose = schema.table(
   'purpose',
   {
@@ -64,9 +80,17 @@ export const purpose = schema.table(
     storeId: storeId(),
     name: text('name').notNull(),
     label: jsonb('label').$type<Purpose['label']>().notNull(),
+    invitationEmailId: text('invitation_email_id'),
     createdAt: createdAt()
   },
-  (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_purpose_name').on(t.storeId, sql`lower(${t.name})`)]
+  (t) => [
+    unique().on(t.storeId, t.id),
+    uniqueIndex('marketing_purpose_name').on(t.storeId, sql`lower(${t.name})`),
+    foreignKey({
+      columns: [t.storeId, t.invitationEmailId],
+      foreignColumns: [emailDefinition.storeId, emailDefinition.id]
+    })
+  ]
 )
 export const topicInvitation = schema.table(
   'topic_invitation',
@@ -131,21 +155,6 @@ export const segment = schema.table(
     name: text('name').notNull()
   },
   (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_segment_name').on(t.storeId, sql`lower(${t.name})`)]
-)
-export const emailDefinition = schema.table(
-  'email_definition',
-  {
-    id: id(),
-    storeId: storeId(),
-    name: text('name').notNull(),
-    revision: integer('revision').notNull().default(1),
-    kind: text('kind').$type<EmailKind>().notNull().default('marketing'),
-    copy: jsonb('copy').$type<EmailSnapshot>().notNull()
-  },
-  (t) => [
-    uniqueIndex('marketing_email_definition_name').on(t.storeId, sql`lower(${t.name})`),
-    check('email_definition_kind_check', sql`${t.kind} IN ('marketing','appointment')`)
-  ]
 )
 export const membership = schema.table(
   'membership',

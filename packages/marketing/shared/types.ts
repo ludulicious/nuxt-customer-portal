@@ -32,6 +32,7 @@ export interface Segment {
 }
 export interface Purpose extends PurposeInput {
   id: string
+  invitationEmailId: string | null
 }
 interface WorkflowRecord {
   id: string

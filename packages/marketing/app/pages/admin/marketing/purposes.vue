@@ -88,10 +88,12 @@ useAutoPagination({
 })
 await reload()
 const { data: settings, error: settingsError } = await useAsyncData('marketing:email-settings', api.emailSettings)
+const { data: emailOptions, error: emailOptionsError } = await useAsyncData('marketing:email-options', api.emailOptions)
+const invitationEmails = computed(() => (emailOptions.value ?? []).filter(({ kind }) => kind === 'topic-invitation'))
 const editing = shallowRef<Purpose | null>()
 const busy = ref(false)
 const failure = ref('')
-const duplicate = ref(false)
+const fieldError = ref<'name' | 'invitationEmailId'>()
 watch(items, (visible) => {
   if (editing.value && !visible.some((purpose) => purpose.id === editing.value?.id)) {
     editing.value = undefined
@@ -101,22 +103,28 @@ watch(items, (visible) => {
 function edit(purpose: Purpose | null) {
   editing.value = purpose && purpose.id === editing.value?.id ? undefined : purpose
   failure.value = ''
-  duplicate.value = false
+  fieldError.value = undefined
 }
 
 async function save(input: PurposeInput) {
   busy.value = true
   failure.value = ''
-  duplicate.value = false
+  fieldError.value = undefined
   try {
     await api.savePurpose(input, editing.value?.id)
     editing.value = undefined
     await Promise.all([reload(), refreshNuxtData('marketing:options')])
   } catch (error) {
     const cause = error as { data?: { data?: { code?: string } } }
-    duplicate.value = cause.data?.data?.code === 'DUPLICATE_PURPOSE'
-    if (!duplicate.value) {
-      failure.value = t('marketing.saveFailed')
+    switch (cause.data?.data?.code) {
+      case 'DUPLICATE_PURPOSE':
+        fieldError.value = 'name'
+        break
+      case 'INVALID_INVITATION_EMAIL':
+        fieldError.value = 'invitationEmailId'
+        break
+      default:
+        failure.value = t('marketing.saveFailed')
     }
   } finally {
     busy.value = false
@@ -136,10 +144,10 @@ async function save(input: PurposeInput) {
     :filtered="!!query.search"
     :empty-title="t('marketing.emptyStates.purposes.title')"
     :empty-description="t('marketing.emptyStates.purposes.description')"
-    :first-create-label="settings ? t('marketing.emptyStates.purposes.action') : undefined"
-    :create-label="settings ? t('marketing.newPurpose') : undefined"
+    :first-create-label="settings && emailOptions ? t('marketing.emptyStates.purposes.action') : undefined"
+    :create-label="settings && emailOptions ? t('marketing.newPurpose') : undefined"
     :editing="editing !== undefined"
-    :load-error="error || settingsError ? t('marketing.loadFailed') : undefined"
+    :load-error="error || settingsError || emailOptionsError ? t('marketing.loadFailed') : undefined"
     :action-error="failure"
     :sort-options="[
       { value: 'name', label: t('marketing.name') },
@@ -154,11 +162,12 @@ async function save(input: PurposeInput) {
   >
     <div v-if="hasPreviousPage" ref="previous" class="h-px" aria-hidden="true" />
     <MarketingPurposeFields
-      v-if="editing === null && settings"
+      v-if="editing === null && settings && emailOptions"
       :purpose="null"
       :settings="settings"
       :busy="busy"
-      :duplicate="duplicate"
+      :field-error="fieldError"
+      :invitation-emails="invitationEmails"
       @save="save"
       @cancel="editing = undefined"
     />
@@ -183,12 +192,13 @@ async function save(input: PurposeInput) {
         </div>
       </UCard>
       <MarketingPurposeFields
-        v-if="editing?.id === purpose.id && settings"
+        v-if="editing?.id === purpose.id && settings && emailOptions"
         :key="purpose.id + '-editor'"
         :purpose="editing"
         :settings="settings"
         :busy="busy"
-        :duplicate="duplicate"
+        :field-error="fieldError"
+        :invitation-emails="invitationEmails"
         @save="save"
         @cancel="editing = undefined"
       />

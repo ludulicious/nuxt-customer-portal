@@ -1,20 +1,32 @@
 <script setup lang="ts">
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
-import type { MarketingEmailSettings, Purpose } from '../../shared/types'
+import type { MarketingEmailOption, MarketingEmailSettings, Purpose } from '../../shared/types'
 import { purposeSchema, type PurposeInput } from '../../shared/validation'
 
 const props = defineProps<{
   purpose: Purpose | null
   settings: MarketingEmailSettings
+  invitationEmails: MarketingEmailOption[]
   busy: boolean
-  duplicate: boolean
+  fieldError?: 'name' | 'invitationEmailId'
 }>()
 const emit = defineEmits<{ save: [input: PurposeInput]; cancel: [] }>()
 const { t } = useI18n()
 const state = reactive<PurposeInput>({
   name: props.purpose?.name ?? '',
-  label: { en: '', nl: '', ...props.purpose?.label }
+  label: { en: '', nl: '', ...props.purpose?.label },
+  invitationEmailId: props.purpose?.invitationEmailId ?? null
 })
+const invitationEmail = computed({
+  get: () => state.invitationEmailId ?? 'default',
+  set: (value: string) => {
+    state.invitationEmailId = value === 'default' ? null : value
+  }
+})
+const invitationEmailItems = computed(() => [
+  { value: 'default', label: t('marketing.defaultInvitationEmail') },
+  ...props.invitationEmails.map(({ id, name }) => ({ value: id, label: name }))
+])
 const selectedLanguage = ref(props.settings.defaultLocale)
 const languages = computed(() =>
   [props.settings.defaultLocale, ...portalLanguages.map((language) => language.value)]
@@ -31,10 +43,15 @@ const root = useTemplateRef<HTMLElement>('root')
 const form = useTemplateRef('form')
 
 watch(
-  () => props.duplicate,
-  (duplicate) => {
-    if (duplicate) {
-      form.value?.setErrors([{ name: 'name', message: t('marketing.duplicatePurpose') }])
+  () => props.fieldError,
+  (field) => {
+    if (field) {
+      form.value?.setErrors([
+        {
+          name: field,
+          message: t(field === 'name' ? 'marketing.duplicatePurpose' : 'marketing.invalidInvitationEmail')
+        }
+      ])
     }
   }
 )
@@ -86,6 +103,18 @@ onMounted(async () => {
           <UFormField :name="`label.${selectedLanguage}`">
             <UInput v-model="state.label[selectedLanguage]" :aria-label="t('marketing.purposeLabel')" class="w-full" />
           </UFormField>
+        </UFormField>
+        <UFormField
+          name="invitationEmailId"
+          :label="t('marketing.invitationEmail')"
+          :description="t('marketing.invitationEmailHelp')"
+        >
+          <USelect v-model="invitationEmail" :items="invitationEmailItems" class="w-full sm:w-96" />
+          <template v-if="!invitationEmails.length" #help>
+            <NuxtLink to="/admin/marketing/emails" class="text-primary underline">
+              {{ t('marketing.createInvitationEmail') }}
+            </NuxtLink>
+          </template>
         </UFormField>
         <div class="flex justify-end gap-2">
           <UButton color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
