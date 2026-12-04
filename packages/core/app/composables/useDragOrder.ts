@@ -7,6 +7,7 @@ export const useDragOrder = (options: {
   container: Ref<HTMLElement | null>
   selector: string
   scrollContainer?: Ref<HTMLElement | null>
+  canOrder?: (ids: string[]) => boolean
 }) => {
   const draggedId = ref(''),
     dragOrder = ref<string[]>([])
@@ -62,22 +63,32 @@ export const useDragOrder = (options: {
       return
     }
     const bounds = container.getBoundingClientRect()
-    let target = -1,
-      distance = Infinity
-    slots.forEach((slot, index) => {
-      const next = (slot.x - (x - bounds.left)) ** 2 + (slot.y - (y - bounds.top)) ** 2
-      if (next < distance) {
-        distance = next
-        target = index
-      }
-    })
-    const ids = [...dragOrder.value],
-      from = ids.indexOf(draggedId.value)
-    if (from < 0 || target < 0 || from === target) {
+    const ids = dragOrder.value
+    const from = ids.indexOf(draggedId.value)
+    if (from < 0) {
       return
     }
-    ids.splice(target, 0, ids.splice(from, 1)[0]!)
-    dragOrder.value = ids
+    const reorder = (index: number) => {
+      const candidate = [...ids]
+      candidate.splice(index, 0, candidate.splice(from, 1)[0]!)
+      return candidate
+    }
+    let target = from
+    let distance = Infinity
+    slots.forEach((slot, index) => {
+      const next = (slot.x - (x - bounds.left)) ** 2 + (slot.y - (y - bounds.top)) ** 2
+      if (next >= distance) {
+        return
+      }
+      if (options.canOrder && !options.canOrder(reorder(index))) {
+        return
+      }
+      distance = next
+      target = index
+    })
+    if (target !== from) {
+      dragOrder.value = reorder(target)
+    }
   }
   function findScrollContainer() {
     if (options.scrollContainer?.value) {

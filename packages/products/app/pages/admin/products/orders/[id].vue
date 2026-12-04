@@ -2,6 +2,7 @@
 import { useClipboard } from '@vueuse/core'
 import { formatMoney } from '../../../../../shared/money'
 import { canFulfillOrderLine } from '../../../../../shared/fulfillment'
+import { checkoutConsents } from '../../../../../shared/checkout-forms'
 
 definePageMeta({ key: (route) => route.path })
 const route = useRoute()
@@ -12,6 +13,7 @@ const { copy } = useClipboard()
 const id = String(route.params.id)
 const { data, pending, error, refresh } = await useAsyncData(`admin-order-${id}`, () => api.order(id))
 const order = computed(() => data.value?.order)
+const consents = computed(() => checkoutConsents(order.value?.snapshot.checkoutForm))
 const busy = ref('')
 const returnTo = computed(() => {
   const value = route.query.ordersReturnTo
@@ -184,6 +186,40 @@ useHead({ title: () => order.value?.booking_reference || t('products.adminOrder.
             >{{ t('products.markFulfilled') }}</UButton
           >
         </div>
+      </UCard>
+      <UCard v-if="order.snapshot.checkoutForm && (order.snapshot.checkoutForm.answers.length || consents.length)">
+        <template #header
+          ><h2 class="font-semibold">{{ order.snapshot.checkoutForm.name }}</h2></template
+        >
+        <dl class="space-y-3">
+          <div v-for="answer in order.snapshot.checkoutForm.answers" :key="answer.questionId">
+            <dt class="text-sm text-muted">
+              <ProductsMarkdown v-if="answer.labelHtml" :html="answer.labelHtml" />
+              <template v-else>{{ answer.label }}</template>
+            </dt>
+            <dd v-if="Array.isArray(answer.value)">
+              <ul class="list-disc pl-5">
+                <li v-for="(value, index) in answer.value" :key="index">{{ value }}</li>
+              </ul>
+            </dd>
+            <dd v-else class="whitespace-pre-wrap break-words">
+              {{ typeof answer.value === 'boolean' ? t(answer.value ? 'products.yes' : 'products.no') : answer.value }}
+            </dd>
+          </div>
+          <div v-for="consent in consents" :key="consent.questionId">
+            <dt class="text-sm text-muted">
+              {{
+                t('products.checkoutForms.optedInAt', {
+                  date: new Date(consent.at).toLocaleString(locale)
+                })
+              }}
+            </dt>
+            <dd class="whitespace-pre-wrap break-words">
+              <p v-if="consent.purposeLabel" class="font-medium">{{ consent.purposeLabel }}</p>
+              {{ consent.wording }}
+            </dd>
+          </div>
+        </dl>
       </UCard>
       <UAlert v-if="order.error" color="error" :title="t('products.processingFailed')" :description="order.error" />
       <UAlert v-if="order.disputed" color="warning" :title="t('products.disputed')" />
