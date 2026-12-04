@@ -6,6 +6,7 @@ import { checkoutConsents } from '@nuxt-customer-portal/products/shared/checkout
 import type { Contact, EmailPreferences, Purpose } from '../../shared/types'
 import { addMembership, enroll } from './repository'
 import { purposeLabel } from './purposes'
+import { recordConsentEvent, stopContact, type OptOutMethod } from './consent-history'
 
 interface ContactRow {
   id: string
@@ -196,11 +197,17 @@ export async function confirmContact(token: string) {
       return { success: false }
     }
     await tx.query(
-      `INSERT INTO marketing.permission(store_id,contact_id,purpose_id,granted_at)
+      `WITH grants AS (
+       INSERT INTO marketing.permission(store_id,contact_id,purpose_id,granted_at)
        SELECT store_id,contact_id,purpose_id,statement_timestamp() FROM marketing.source
        WHERE contact_id=$1 AND NOT processed AND purpose_id IS NOT NULL
        GROUP BY store_id,contact_id,purpose_id
-       ON CONFLICT (contact_id,purpose_id) DO UPDATE SET granted_at=EXCLUDED.granted_at`,
+       ON CONFLICT (contact_id,purpose_id) DO UPDATE SET granted_at=EXCLUDED.granted_at
+       RETURNING store_id,contact_id,purpose_id,granted_at
+       )
+       INSERT INTO marketing.consent_event(store_id,contact_id,kind,method,topic_label,occurred_at)
+       SELECT g.store_id,g.contact_id,'confirmed','checkout',p.name,g.granted_at
+       FROM grants g JOIN marketing.purpose p ON p.store_id=g.store_id AND p.id=g.purpose_id`,
       [contact.id]
     )
     await tx.query(
@@ -212,24 +219,6 @@ export async function confirmContact(token: string) {
   })
 }
 
-export async function stopContact(tx: PoolClient, contactId: string, status: 'unsubscribed' | 'suppressed') {
-  await tx.query(
-    `UPDATE marketing.contact SET status=$2,withdrawn_at=clock_timestamp(),confirmation_token=NULL,confirmation_expires_at=NULL
-     WHERE id=$1 AND status<>'suppressed' AND (status<>'unsubscribed' OR $2='suppressed')`,
-    [contactId, status]
-  )
-  await tx.query(
-    'UPDATE marketing.permission SET withdrawn_at=clock_timestamp() WHERE contact_id=$1 AND granted_at IS NOT NULL AND (withdrawn_at IS NULL OR granted_at>withdrawn_at)',
-    [contactId]
-  )
-  await tx.query("UPDATE marketing.enrollment SET state='stopped' WHERE contact_id=$1 AND state='active'", [contactId])
-  await tx.query('UPDATE marketing.source SET processed=true WHERE contact_id=$1 AND NOT processed', [contactId])
-  await tx.query(
-    'UPDATE marketing.topic_invitation SET revoked_at=now() WHERE contact_id=$1 AND confirmed_at IS NULL AND revoked_at IS NULL',
-    [contactId]
-  )
-}
-
 async function unsubscribeContactRow(tx: PoolClient, token: string) {
   const [contact] = await rows<ContactRow>(
     'SELECT * FROM marketing.contact WHERE unsubscribe_token=$1 FOR UPDATE',
@@ -239,11 +228,11 @@ async function unsubscribeContactRow(tx: PoolClient, token: string) {
   return contact
 }
 
-export async function unsubscribeContact(token: string) {
+export async function unsubscribeContact(token: string, method: OptOutMethod = 'unsubscribe-page') {
   return transaction(async (tx) => {
     const contact = await unsubscribeContactRow(tx, token)
     if (contact) {
-      await stopContact(tx, contact.id, 'unsubscribed')
+      await stopContact(tx, contact.id, 'unsubscribed', method)
     }
     return { success: !!contact }
   })
@@ -255,14 +244,29 @@ export async function unsubscribePurpose(token: string, purposeId: string) {
     if (!contact) {
       return { success: false }
     }
-    const result = await tx.query(
-      `UPDATE marketing.permission SET withdrawn_at=CASE WHEN withdrawn_at IS NULL OR granted_at>withdrawn_at THEN clock_timestamp() ELSE withdrawn_at END
-       WHERE store_id=$1 AND contact_id=$2 AND purpose_id=$3`,
+    const [permission] = await rows<{ withdrawn: boolean; name: string }>(
+      `SELECT p.withdrawn_at IS NOT NULL AND (p.granted_at IS NULL OR p.granted_at<=p.withdrawn_at) AS withdrawn,t.name
+       FROM marketing.permission p JOIN marketing.purpose t ON t.store_id=p.store_id AND t.id=p.purpose_id
+       WHERE p.store_id=$1 AND p.contact_id=$2 AND p.purpose_id=$3`,
+      [contact.store_id, contact.id, purposeId],
+      tx
+    )
+    if (!permission || permission.withdrawn) {
+      return { success: !!permission }
+    }
+    const { rows: updated } = await tx.query<{ withdrawn_at: Date }>(
+      `UPDATE marketing.permission SET withdrawn_at=clock_timestamp()
+       WHERE store_id=$1 AND contact_id=$2 AND purpose_id=$3 RETURNING withdrawn_at`,
       [contact.store_id, contact.id, purposeId]
     )
-    if (!result.rowCount) {
-      return { success: false }
-    }
+    await recordConsentEvent(tx, {
+      storeId: contact.store_id,
+      contactId: contact.id,
+      kind: 'withdrawn',
+      method: 'preferences',
+      topic: permission.name,
+      at: updated[0]?.withdrawn_at
+    })
     await tx.query(
       `UPDATE marketing.enrollment e SET state='stopped' FROM marketing.workflow_version v
        WHERE e.contact_id=$1 AND e.state='active' AND v.workflow_id=e.workflow_id AND v.revision=e.revision AND v.purpose_id=$2`,

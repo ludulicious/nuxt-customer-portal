@@ -132,6 +132,30 @@ export const permission = schema.table(
     foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] })
   ]
 )
+export const consentEvent = schema.table(
+  'consent_event',
+  {
+    id: id().default(sql`gen_random_uuid()::text`),
+    storeId: text('store_id').notNull(),
+    contactId: text('contact_id').notNull(),
+    kind: text('kind').notNull(),
+    method: text('method').notNull(),
+    topicLabel: text('topic_label'),
+    actorId: text('actor_id').references(() => user.id, { onDelete: 'set null' }),
+    occurredAt: timestampColumn('occurred_at')
+      .notNull()
+      .default(sql`statement_timestamp()`)
+  },
+  (t) => [
+    foreignKey({ columns: [t.storeId, t.contactId], foreignColumns: [contact.storeId, contact.id] }),
+    index('marketing_consent_event_contact').on(t.storeId, t.contactId, t.occurredAt.desc()),
+    check('consent_event_kind_check', sql`${t.kind} IN ('confirmed','withdrawn','suppressed')`),
+    check(
+      'consent_event_method_check',
+      sql`${t.method} IN ('checkout','invitation','unsubscribe-page','email-client','preferences','admin','bounce','complaint','provider','legacy')`
+    )
+  ]
+)
 export const clientContact = schema.table(
   'client_contact',
   {
@@ -231,7 +255,8 @@ export const enrollment = schema.table(
     contactId: text('contact_id').notNull(),
     workflowId: text('workflow_id').notNull(),
     revision: integer('revision').notNull(),
-    state: text('state').notNull().default('active')
+    state: text('state').notNull().default('active'),
+    startedAt: timestampColumn('started_at').defaultNow()
   },
   (t) => [
     unique().on(t.workflowId, t.contactId),

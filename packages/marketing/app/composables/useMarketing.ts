@@ -10,6 +10,8 @@ import type {
   Broadcast,
   BroadcastPreview,
   Contact,
+  ConsentHistoryEntry,
+  ContactWorkflowProgress,
   Delivery,
   Locale,
   MarketingEmail,
@@ -24,7 +26,7 @@ import type {
 } from '../../shared/types'
 import type {
   BroadcastInput,
-  ContactSegmentsInput,
+  EditContactInput,
   EmailCopy,
   EmailKind,
   MarketingEmailInput,
@@ -37,7 +39,7 @@ import type {
 import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
 
 type Resource = {
-  contacts: Contact
+  contacts: Contact & { isSelf: boolean }
   segments: Segment
   workflows: Workflow
   broadcasts: Broadcast
@@ -71,8 +73,13 @@ export const useMarketing = () => ({
       method: id ? 'PUT' : 'POST',
       body: { name }
     }),
-  changeContactSegments: (contactId: string, body: ContactSegmentsInput) =>
-    $fetch<{ segmentIds: string[] }, string>(`${path}/contacts/${contactId}/segments`, { method: 'POST', body }),
+  editContact: (contactId: string, body: EditContactInput) =>
+    $fetch<{ segmentIds: string[] }, string>(`${path}/contacts/${contactId}/edit`, { method: 'POST', body }),
+  contactActivity: (contactId: string, signal?: AbortSignal) =>
+    $fetch<{ history: ConsentHistoryEntry[]; workflows: ContactWorkflowProgress[] }, string>(
+      `${path}/contacts/${contactId}/activity`,
+      { signal }
+    ),
   inviteToTopic: (contactId: string, purposeId: string) =>
     $fetch<{ queued: boolean }, string>(`${path}/contacts/${contactId}/invite`, {
       method: 'POST',

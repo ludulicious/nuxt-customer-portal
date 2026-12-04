@@ -121,6 +121,10 @@ export const contactSegmentsSchema = z
     const added = new Set(add)
     return added.size === add.length && new Set(remove).size === remove.length && !remove.some((id) => added.has(id))
   }, 'Select each segment once')
+export const editContactSchema = z.object({
+  segments: contactSegmentsSchema,
+  removeOptIn: z.boolean()
+})
 export const topicInvitationSchema = z.object({ purposeId: idSchema })
 export const enrollmentSchema = z.object({ contactId: idSchema })
 export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, emailId: idSchema, purposeId: idSchema })
@@ -181,5 +185,6 @@ export type WorkflowInput = z.infer<typeof workflowSchema>
 export type WorkflowTrigger = z.infer<typeof checkoutTriggerSchema>
 export type BroadcastInput = z.infer<typeof broadcastSchema>
 export type ContactSegmentsInput = z.infer<typeof contactSegmentsSchema>
+export type EditContactInput = z.infer<typeof editContactSchema>
 export type SendBroadcastInput = z.infer<typeof sendBroadcastSchema>
 export type SenderInput = z.infer<typeof senderSchema>

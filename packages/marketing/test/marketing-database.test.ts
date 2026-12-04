@@ -97,9 +97,11 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(
       await readFile(new URL('../migrations/0006_topic_invitation_email_texts.sql', import.meta.url), 'utf8')
     )
+    await db.query(await readFile(new URL('../migrations/0007_contact_history.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
+    const { getContactActivity } = await import('../server/utils/contact-activity')
     const forms = await import('@nuxt-customer-portal/products/server/utils/checkout-forms')
     const { transaction } = await import('@nuxt-customer-portal/products/server/utils/database')
     const { checkoutPurposeLabels, savePurpose } = await import('../server/utils/purposes')
@@ -494,6 +496,16 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
       processDelivery(workflowJob, sender, '', 'en', send)
     ])
     assert.deepEqual(results.toSorted(), [false, true])
+    const sentRun = (await getContactActivity('store', buyer.id)).workflows.find(
+      ({ name }) => name === 'Guide follow-up'
+    )
+    assert.ok(sentRun?.startedAt)
+    assert.equal(sentRun.revision, workflow.revision)
+    assert.equal(sentRun.state, 'active')
+    assert.deepEqual(
+      sentRun.steps.map(({ status }) => status),
+      ['accepted', 'queued']
+    )
     assert.equal(
       (
         await db.query(
@@ -616,6 +628,17 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     )
     assert.equal((await db.query('SELECT count(*)::int AS count FROM marketing.webhook')).rows[0].count, 1)
     await checkAppointmentWorkflows(db, buyer.email, email.id)
+    const buyerActivity = await getContactActivity('store', buyer.id)
+    assert.ok(buyerActivity.workflows.some(({ kind, steps }) => kind === 'appointment' && steps.length > 0))
+    for (const [kind, method] of [
+      ['requested', 'checkout'],
+      ['confirmed', 'checkout'],
+      ['withdrawn', 'preferences'],
+      ['withdrawn', 'unsubscribe-page'],
+      ['suppressed', 'complaint']
+    ]) {
+      assert.ok(buyerActivity.history.some((entry) => entry.kind === kind && entry.method === method))
+    }
     await checkTopicInvitations(db, email.id)
   } finally {
     await pool?.end()
@@ -913,6 +936,7 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
 
 async function checkTopicInvitations(db: Client, emailId: string) {
   const repository = await import('../server/utils/repository')
+  const { getContactActivity } = await import('../server/utils/contact-activity')
   const { savePurpose } = await import('../server/utils/purposes')
   const { confirmTopicInvitation, inviteContactToTopic, readTopicInvitation } =
     await import('../server/utils/topic-invitations')
@@ -996,10 +1020,28 @@ async function checkTopicInvitations(db: Client, emailId: string) {
   assert.deepEqual(confirmed?.pendingInvitations, [waitlist.id])
   assert.deepEqual(confirmed?.workflows, [])
   assert.equal((await repository.enrollManually('store', workflow.id, reader.id)).enrolled, true)
+  const ownEdit = { segments: { add: [], remove: [] }, removeOptIn: true }
+  await assert.rejects(
+    repository.editContact('store', reader.id, ownEdit, { id: 'actor', email: reader.email.toUpperCase() }),
+    {
+      statusCode: 403,
+      data: { code: 'SELF_CONTACT' }
+    }
+  )
+  await assert.rejects(repository.enrollManually('store', workflow.id, reader.id, reader.email), { statusCode: 403 })
+  await assert.rejects(inviteContactToTopic('store', reader.id, waitlist.id, 'actor', reader.email), {
+    statusCode: 403
+  })
+  await assert.rejects(getContactActivity('other', reader.id), { statusCode: 404 })
+  const active = await getContactActivity('store', reader.id)
+  assert.ok(active.history.some(({ kind, method }) => kind === 'confirmed' && method === 'invitation'))
+  assert.equal(active.workflows[0]?.state, 'active')
+  assert.equal(active.workflows[0]?.steps[0]?.status, 'queued')
   await assert.rejects(invite(newsletter.id), { statusCode: 409, data: { code: 'INVITE_ALREADY_CONFIRMED' } })
   await unsubscribePurpose(reader.unsubscribe, newsletter.id)
   await assert.rejects(invite(newsletter.id), { statusCode: 409, data: { code: 'INVITE_UNAVAILABLE' } })
-  await unsubscribeContact(reader.unsubscribe)
+  await unsubscribeContact(reader.unsubscribe, 'email-client')
+  assert.ok((await getContactActivity('store', reader.id)).history.some(({ method }) => method === 'email-client'))
   assert.equal(await readTopicInvitation(second.token), null)
   assert.deepEqual(await confirmTopicInvitation(second.token), { success: false })
   assert.equal(
@@ -1018,6 +1060,18 @@ async function checkTopicInvitations(db: Client, emailId: string) {
   await db.query('UPDATE marketing.topic_invitation SET expires_at=now() WHERE id=$1', [expired.token])
   assert.deepEqual(await confirmTopicInvitation(expired.token), { success: false })
   assert.deepEqual(await inviteContactToTopic('store', expiredReader.id, newsletter.id, 'actor'), { queued: true })
+  const segment = await repository.saveSegment('store', 'Opt-out audit test')
+  const edit = { segments: { add: [segment.id], remove: [] }, removeOptIn: true }
+  const actor = { id: 'actor', email: 'staff@example.test' }
+  assert.deepEqual(await repository.editContact('store', expiredReader.id, edit, actor), { segmentIds: [segment.id] })
+  await repository.editContact('store', expiredReader.id, edit, actor)
+  const adminEvents = (await getContactActivity('store', expiredReader.id)).history.filter(
+    ({ method }) => method === 'admin'
+  )
+  assert.equal(adminEvents.length, 1)
+  assert.equal(adminEvents[0]?.actor, 'Staff')
+  assert.equal(adminEvents[0]?.kind, 'withdrawn')
+  assert.equal(await readTopicInvitation((await queued(expiredReader.id, newsletter.id)).token), null)
 
   const definition = {
     name: 'Waitlist invitation',

@@ -14,8 +14,10 @@ export default defineEventHandler(async (event) => {
     case 'unsubscribe': {
       const oneClick = body?.['List-Unsubscribe'] === 'One-Click'
       const { token } = parseInput(permissionSchema, oneClick ? getQuery(event) : body)
-      return unsubscribeContact(token)
+      return unsubscribeContact(token, oneClick ? 'email-client' : 'unsubscribe-page')
     }
+    case 'unsubscribe-preferences':
+      return unsubscribeContact(parseInput(permissionSchema, body).token, 'preferences')
     case 'unsubscribe-topic': {
       const { token, purposeId } = parseInput(topicWithdrawalSchema, body)
       return unsubscribePurpose(token, purposeId)

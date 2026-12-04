@@ -20,6 +20,7 @@ import type {
   BroadcastInput,
   ContactListQuery,
   ContactSegmentsInput,
+  EditContactInput,
   MarketingEmailInput,
   PurposeListQuery,
   SendBroadcastInput,
@@ -27,6 +28,8 @@ import type {
   WorkflowTrigger
 } from '../../shared/validation'
 import { previewMarketingEmail } from './email-content'
+import { lockContact } from './contact-access'
+import { stopContact } from './consent-history'
 import { hasPurposePermission, requirePurpose } from './purposes'
 import { requireAppointmentWorkflowProduct } from './appointment-workflows'
 import { durationMinutes } from '../../shared/workflow-timing'
@@ -377,17 +380,6 @@ export async function setWorkflowPaused(storeId: string, id: string, paused: boo
   return workflow
 }
 
-async function lockContact(tx: PoolClient, storeId: string, contactId: string) {
-  const [contact] = await rows<{ status: Contact['status'] }>(
-    'SELECT status FROM marketing.contact WHERE store_id=$1 AND id=$2 FOR UPDATE',
-    [storeId, contactId],
-    tx
-  )
-  if (!contact) {
-    throw notFound()
-  }
-  return contact
-}
 export async function addMembership(tx: PoolClient, storeId: string, contactId: string, segmentId: string) {
   const result = await tx.query(
     `INSERT INTO marketing.membership(store_id,segment_id,contact_id)
@@ -397,15 +389,21 @@ export async function addMembership(tx: PoolClient, storeId: string, contactId: 
   )
   return result.rowCount
 }
-export async function setMembership(storeId: string, segmentId: string, contactId: string, add: boolean) {
+export async function setMembership(
+  storeId: string,
+  segmentId: string,
+  contactId: string,
+  add: boolean,
+  actorEmail?: string
+) {
   return transaction(async (tx) => {
+    await lockContact(tx, storeId, contactId, actorEmail)
     if (
       !(await rows('SELECT id FROM marketing.segment WHERE store_id=$1 AND id=$2', [storeId, segmentId], tx)).length
     ) {
       throw notFound()
     }
     if (add) {
-      await lockContact(tx, storeId, contactId)
       await addMembership(tx, storeId, contactId, segmentId)
     } else {
       await tx.query('DELETE FROM marketing.membership WHERE store_id=$1 AND segment_id=$2 AND contact_id=$3', [
@@ -417,34 +415,59 @@ export async function setMembership(storeId: string, segmentId: string, contactI
     return { success: true }
   })
 }
-export async function changeContactSegments(storeId: string, contactId: string, changes: ContactSegmentsInput) {
-  return transaction(async (tx) => {
-    await lockContact(tx, storeId, contactId)
-    const requested = [...changes.add, ...changes.remove]
-    const segments = await rows(
-      'SELECT id FROM marketing.segment WHERE store_id=$1 AND id=ANY($2::text[]) FOR KEY SHARE',
-      [storeId, requested],
-      tx
-    )
-    if (segments.length !== requested.length) {
-      throw notFound()
-    }
-    await tx.query(
-      'DELETE FROM marketing.membership WHERE store_id=$1 AND contact_id=$2 AND segment_id=ANY($3::text[])',
-      [storeId, contactId, changes.remove]
-    )
-    await tx.query(
-      `INSERT INTO marketing.membership(store_id,segment_id,contact_id)
+async function applyContactSegments(tx: PoolClient, storeId: string, contactId: string, changes: ContactSegmentsInput) {
+  const requested = [...changes.add, ...changes.remove]
+  const segments = await rows(
+    'SELECT id FROM marketing.segment WHERE store_id=$1 AND id=ANY($2::text[]) FOR KEY SHARE',
+    [storeId, requested],
+    tx
+  )
+  if (segments.length !== requested.length) {
+    throw notFound()
+  }
+  await tx.query(
+    'DELETE FROM marketing.membership WHERE store_id=$1 AND contact_id=$2 AND segment_id=ANY($3::text[])',
+    [storeId, contactId, changes.remove]
+  )
+  await tx.query(
+    `INSERT INTO marketing.membership(store_id,segment_id,contact_id)
        SELECT store_id,id,$2 FROM marketing.segment WHERE store_id=$1 AND id=ANY($3::text[])
        ON CONFLICT (segment_id,contact_id) DO NOTHING`,
-      [storeId, contactId, changes.add]
-    )
-    const memberships = await rows<{ segment_id: string }>(
-      'SELECT segment_id FROM marketing.membership WHERE store_id=$1 AND contact_id=$2 ORDER BY segment_id',
-      [storeId, contactId],
-      tx
-    )
-    return { segmentIds: memberships.map(({ segment_id }) => segment_id) }
+    [storeId, contactId, changes.add]
+  )
+  const memberships = await rows<{ segment_id: string }>(
+    'SELECT segment_id FROM marketing.membership WHERE store_id=$1 AND contact_id=$2 ORDER BY segment_id',
+    [storeId, contactId],
+    tx
+  )
+  return { segmentIds: memberships.map(({ segment_id }) => segment_id) }
+}
+
+export async function changeContactSegments(
+  storeId: string,
+  contactId: string,
+  changes: ContactSegmentsInput,
+  actorEmail?: string
+) {
+  return transaction(async (tx) => {
+    await lockContact(tx, storeId, contactId, actorEmail)
+    return applyContactSegments(tx, storeId, contactId, changes)
+  })
+}
+
+export async function editContact(
+  storeId: string,
+  contactId: string,
+  input: EditContactInput,
+  actor: { id: string; email: string }
+) {
+  return transaction(async (tx) => {
+    await lockContact(tx, storeId, contactId, actor.email)
+    const result = await applyContactSegments(tx, storeId, contactId, input.segments)
+    if (input.removeOptIn) {
+      await stopContact(tx, contactId, 'unsubscribed', 'admin', actor.id)
+    }
+    return result
   })
 }
 export async function queueWorkflowStep(tx: PoolClient, enrollmentId: string, step: number) {
@@ -507,9 +530,9 @@ export async function enroll(
   }
   return !!enrollment
 }
-export async function enrollManually(storeId: string, workflowId: string, contactId: string) {
+export async function enrollManually(storeId: string, workflowId: string, contactId: string, actorEmail?: string) {
   return transaction(async (tx) => {
-    const contact = await lockContact(tx, storeId, contactId)
+    const contact = await lockContact(tx, storeId, contactId, actorEmail)
     if (contact.status !== 'confirmed') {
       throw createError({ statusCode: 409, message: 'The contact must confirm this consent purpose' })
     }
