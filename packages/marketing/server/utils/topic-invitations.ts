@@ -7,6 +7,7 @@ import { applyGrantedSources } from './consent'
 import { requireOtherContact } from './contact-access'
 import { recordConsentEvent } from './consent-history'
 import { purposeLabel, requirePurpose } from './purposes'
+import { enroll } from './repository'
 
 interface InvitationContact {
   id: string
@@ -23,6 +24,55 @@ interface TopicInvitation {
   purpose_id: string
   purpose_label: string
   locale: Locale
+  signup_form_id: string | null
+  signup_workflow_ids: string[]
+}
+
+export async function queueTopicConfirmation(
+  tx: PoolClient,
+  input: {
+    storeId: string
+    contactId: string
+    purposeId: string
+    label: string
+    locale: Locale
+    invitedBy?: string
+    invitationEmailId?: string | null
+    signup?: { formId: string; workflowIds: string[]; wording: string }
+  }
+) {
+  const { storeId, contactId, purposeId, signup } = input
+  const invitationId = randomUUID()
+  await tx.query(
+    `INSERT INTO marketing.topic_invitation
+      (id,store_id,contact_id,purpose_id,purpose_label,locale,invited_by,expires_at,signup_form_id,signup_workflow_ids,signup_wording)
+     VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '48 hours',$8,$9,$10)`,
+    [
+      invitationId,
+      storeId,
+      contactId,
+      purposeId,
+      input.label,
+      input.locale,
+      input.invitedBy ?? null,
+      signup?.formId ?? null,
+      signup?.workflowIds ?? [],
+      signup?.wording ?? null
+    ]
+  )
+  await tx.query(
+    `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,topic_invitation_id,copy)
+     VALUES($1,$2,$3,$4,'topic-invitation',$5,
+       (SELECT copy FROM marketing.email_definition WHERE store_id=$2 AND id=$6 AND kind='topic-invitation'))`,
+    [
+      randomUUID(),
+      storeId,
+      contactId,
+      `topic-invitation:${invitationId}`,
+      invitationId,
+      input.invitationEmailId ?? null
+    ]
+  )
 }
 
 function inviteConflict(code: string, message: string): never {
@@ -85,38 +135,33 @@ export async function inviteContactToTopic(
     if (pending) {
       return { queued: false }
     }
-    const invitationId = randomUUID()
-    await tx.query(
-      `INSERT INTO marketing.topic_invitation(id,store_id,contact_id,purpose_id,purpose_label,locale,invited_by,expires_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '48 hours')`,
-      [
-        invitationId,
-        storeId,
-        contactId,
-        purposeId,
-        purposeLabel(purpose.label, contact.locale),
-        contact.locale,
-        actorId
-      ]
-    )
-    await tx.query(
-      `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,topic_invitation_id,copy)
-       VALUES($1,$2,$3,$4,'topic-invitation',$5,
-         (SELECT copy FROM marketing.email_definition WHERE store_id=$2 AND id=$6 AND kind='topic-invitation'))`,
-      [randomUUID(), storeId, contactId, `topic-invitation:${invitationId}`, invitationId, purpose.invitationEmailId]
-    )
+    await queueTopicConfirmation(tx, {
+      storeId,
+      contactId,
+      purposeId,
+      label: purposeLabel(purpose.label, contact.locale),
+      locale: contact.locale,
+      invitedBy: actorId,
+      invitationEmailId: purpose.invitationEmailId
+    })
     return { queued: true }
   })
 }
 
 export async function getOpenTopicInvitation(id: string, tx?: PoolClient, requireLiveStore = false) {
   const [invitation] = await rows<TopicInvitation>(
-    `SELECT i.id,i.store_id,i.contact_id,i.purpose_id,i.purpose_label,i.locale
+    `SELECT i.id,i.store_id,i.contact_id,i.purpose_id,i.purpose_label,i.locale,i.signup_form_id,i.signup_workflow_ids
      FROM marketing.topic_invitation i JOIN marketing.contact c ON c.store_id=i.store_id AND c.id=i.contact_id
      WHERE i.id=$1 AND i.expires_at>now() AND i.confirmed_at IS NULL AND i.revoked_at IS NULL
-       AND c.status NOT IN ('unsubscribed','suppressed') AND (c.status<>'pending' OR c.withdrawn_at IS NULL)
+       AND c.status<>'suppressed'
+       AND (
+         (i.signup_form_id IS NULL AND c.status<>'unsubscribed' AND (c.status<>'pending' OR c.withdrawn_at IS NULL))
+         OR (i.signup_form_id IS NOT NULL AND (c.withdrawn_at IS NULL OR c.withdrawn_at<i.created_at))
+       )
        AND NOT EXISTS (
-         SELECT 1 FROM marketing.permission p WHERE p.store_id=i.store_id AND p.contact_id=i.contact_id AND p.purpose_id=i.purpose_id
+         SELECT 1 FROM marketing.permission p WHERE p.store_id=i.store_id AND p.contact_id=i.contact_id
+           AND p.purpose_id=i.purpose_id
+           AND (i.signup_form_id IS NULL OR p.withdrawn_at>=i.created_at)
        )
        AND (NOT $2::boolean OR EXISTS(SELECT 1 FROM products.store s WHERE s.organization_id=i.store_id AND s.mode='live'))`,
     [id, requireLiveStore],
@@ -127,7 +172,12 @@ export async function getOpenTopicInvitation(id: string, tx?: PoolClient, requir
 
 export async function readTopicInvitation(id: string): Promise<EmailPreferences | null> {
   const invitation = await getOpenTopicInvitation(id)
-  return invitation ? { topics: [{ id: invitation.purpose_id, label: invitation.purpose_label }] } : null
+  return invitation
+    ? {
+        topics: [{ id: invitation.purpose_id, label: invitation.purpose_label }],
+        ...(invitation.signup_form_id ? { fromSignup: true } : {})
+      }
+    : null
 }
 
 export async function confirmTopicInvitation(id: string) {
@@ -138,12 +188,14 @@ export async function confirmTopicInvitation(id: string) {
        JOIN marketing.contact c ON c.id=i.contact_id AND c.store_id=i.store_id WHERE i.id=$1 FOR UPDATE OF c`,
       [id]
     )
-    const invitation = await getOpenTopicInvitation(id, tx)
+    const invitation = await getOpenTopicInvitation(id, tx, true)
     if (!invitation) {
       return { success: false }
     }
-    await tx.query(
-      'INSERT INTO marketing.permission(store_id,contact_id,purpose_id,granted_at) VALUES($1,$2,$3,statement_timestamp())',
+    const grant = await tx.query(
+      `INSERT INTO marketing.permission(store_id,contact_id,purpose_id,granted_at) VALUES($1,$2,$3,statement_timestamp())
+       ON CONFLICT (contact_id,purpose_id) DO UPDATE SET granted_at=EXCLUDED.granted_at
+       WHERE marketing.permission.granted_at IS NULL OR marketing.permission.withdrawn_at>=marketing.permission.granted_at`,
       [invitation.store_id, invitation.contact_id, invitation.purpose_id]
     )
     await tx.query("UPDATE marketing.contact SET status='confirmed',confirmed_at=now() WHERE store_id=$1 AND id=$2", [
@@ -151,14 +203,19 @@ export async function confirmTopicInvitation(id: string) {
       invitation.contact_id
     ])
     await tx.query('UPDATE marketing.topic_invitation SET confirmed_at=now() WHERE id=$1', [invitation.id])
-    await recordConsentEvent(tx, {
-      storeId: invitation.store_id,
-      contactId: invitation.contact_id,
-      kind: 'confirmed',
-      method: 'invitation',
-      topic: invitation.purpose_label
-    })
+    if (grant.rowCount || invitation.signup_form_id) {
+      await recordConsentEvent(tx, {
+        storeId: invitation.store_id,
+        contactId: invitation.contact_id,
+        kind: 'confirmed',
+        method: invitation.signup_form_id ? 'signup-form' : 'invitation',
+        topic: invitation.purpose_label
+      })
+    }
     await applyGrantedSources(tx, { id: invitation.contact_id, store_id: invitation.store_id })
+    for (const workflowId of invitation.signup_workflow_ids) {
+      await enroll(tx, invitation.store_id, invitation.contact_id, workflowId, invitation.purpose_id)
+    }
     return { success: true }
   })
 }

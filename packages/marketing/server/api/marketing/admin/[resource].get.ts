@@ -1,6 +1,7 @@
 import { appointmentWorkflowProducts } from '../../../utils/appointment-workflows'
 import { syncClientContacts } from '../../../utils/client-contacts'
 import { marketingAdmin } from '../../../utils/access'
+import { listSignupFormOptions } from '../../../utils/signup-forms'
 import { contactActor, isOwnContact } from '../../../utils/contact-access'
 import {
   checkoutTriggerForms,
@@ -11,6 +12,7 @@ import {
   listMarketingEmailOptions,
   listPurposes,
   listSegments,
+  listSignupForms,
   listWorkflows,
   marketingOptions
 } from '../../../utils/repository'
@@ -26,6 +28,10 @@ export default defineEventHandler(async (event) => {
       return { products: await appointmentWorkflowProducts(organizationId) }
     case 'checkout-trigger-forms':
       return checkoutTriggerForms(organizationId)
+    case 'signup-form-options':
+      return listSignupFormOptions(organizationId)
+    case 'signup-forms':
+      return listSignupForms(organizationId, q)
     case 'emails':
       return listMarketingEmails(organizationId, q)
     case 'email-options':

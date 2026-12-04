@@ -9,7 +9,7 @@ import { renderDescription } from '@nuxt-customer-portal/products/server/utils/m
 import { getOpenTopicInvitation } from './topic-invitations'
 import { stopContact } from './consent-history'
 import { marketingEmailFooter, renderMarketingEmail, selectEmail, selectEmailLocale } from './email-content'
-import { renderTopicInvitationEmail } from './topic-invitation-email'
+import { renderTopicInvitationEmail, signupConfirmationCopy } from './topic-invitation-email'
 import { queueWorkflowStep } from './repository'
 import { hasPurposePermission } from './purposes'
 import { senderCredentials, senderRow } from './sender'
@@ -109,7 +109,7 @@ async function messagePayload(
       },
       sender.address,
       preferencesLink,
-      snapshot?.[locale]
+      invitation.signup_form_id ? signupConfirmationCopy[locale] : snapshot?.[locale]
     )
     return {
       ...payload,

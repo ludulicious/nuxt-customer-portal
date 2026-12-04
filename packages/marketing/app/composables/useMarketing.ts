@@ -21,6 +21,8 @@ import type {
   MarketingPage,
   Purpose,
   Segment,
+  SignupForm,
+  SignupFormOption,
   Sender,
   Workflow
 } from '../../shared/types'
@@ -34,11 +36,13 @@ import type {
   PurposeListQuery,
   SendBroadcastInput,
   SenderInput,
+  SignupFormInput,
   WorkflowInput
 } from '../../shared/validation'
 import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
 
 type Resource = {
+  'signup-forms': SignupForm
   contacts: Contact & { isSelf: boolean }
   segments: Segment
   workflows: Workflow
@@ -54,6 +58,12 @@ export const useMarketing = () => ({
   emailOptions: () => $fetch<MarketingEmailOption[], string>(`${path}/email-options`),
   appointmentProducts: () => $fetch<{ products: AppointmentProduct[] | null }, string>(`${path}/appointment-products`),
   checkoutTriggerForms: () => $fetch<CheckoutTriggerForm[], string>(`${path}/checkout-trigger-forms`),
+  signupFormOptions: () => $fetch<SignupFormOption[], string>(`${path}/signup-form-options`),
+  saveSignupForm: (body: SignupFormInput, id?: string) =>
+    $fetch<SignupForm, string>(id ? `${path}/signup-forms/${id}` : `${path}/signup-forms`, {
+      method: id ? 'PUT' : 'POST',
+      body
+    }),
   emailSettings: () => $fetch<MarketingEmailSettings, string>(`${path}/email-settings`),
   purposes: (query: PurposeListQuery, signal?: AbortSignal) =>
     $fetch<MarketingPage<Purpose>, string>(`${path}/purposes`, { query, signal }),

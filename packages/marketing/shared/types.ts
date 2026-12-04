@@ -4,12 +4,28 @@ import type {
   EmailCopy,
   EmailKind,
   PurposeInput,
+  SignupFormInput,
   WorkflowInput,
   WorkflowTrigger
 } from './validation'
 import type { AppointmentTiming } from './workflow-timing'
 
 export type Locale = 'en' | 'nl'
+export interface SignupForm extends SignupFormInput {
+  id: string
+  slug: string
+  revision: number
+  topicLabel?: Record<Locale, string>
+}
+export type SignupFormOption = Pick<SignupForm, 'id' | 'name' | 'purposeId'>
+export interface PublicSignupForm {
+  locale: Locale
+  languages: Locale[]
+  title: string
+  description: string
+  topic: string
+  revision: number
+}
 export interface Contact {
   id: string
   email: string
@@ -32,6 +48,7 @@ export interface ConsentHistoryEntry {
   method:
     | 'checkout'
     | 'invitation'
+    | 'signup-form'
     | 'unsubscribe-page'
     | 'email-client'
     | 'preferences'
@@ -151,4 +168,5 @@ export type StoredWorkflowStep = ({ waitMinutes: number } | { timing: Appointmen
 
 export interface EmailPreferences {
   topics: { id: string; label: string }[]
+  fromSignup?: boolean
 }

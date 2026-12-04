@@ -4,6 +4,7 @@ import type {
   AppointmentProduct,
   CheckoutTriggerForm,
   MarketingEmailOption,
+  SignupFormOption,
   Workflow,
   WorkflowStep
 } from '../../shared/types'
@@ -25,6 +26,7 @@ const props = defineProps<{
   emails: MarketingEmailOption[]
   purposes: { id: string; name: string }[]
   checkoutForms: CheckoutTriggerForm[]
+  signupForms: SignupFormOption[]
   appointmentProducts: AppointmentProduct[] | null
   busy: boolean
 }>()
@@ -60,6 +62,7 @@ const state = reactive({
   name: props.workflow?.name ?? '',
   purposeId: props.workflow?.kind === 'checkout' ? (props.workflow.purposeId ?? '') : '',
   triggers: props.workflow?.kind === 'checkout' ? props.workflow.triggers.map((trigger) => ({ ...trigger })) : [],
+  signupFormIds: props.workflow?.kind === 'checkout' ? [...(props.workflow.signupFormIds ?? [])] : [],
   appointmentTrigger:
     props.workflow?.kind === 'appointment'
       ? { ...props.workflow.appointmentTrigger }
@@ -163,7 +166,7 @@ function move(index: number, delta: number) {
           v-model="state.kind"
           :disabled="!!workflow"
           :items="[
-            { value: 'checkout', label: t('marketing.checkoutWorkflow') },
+            { value: 'checkout', label: t('marketing.consentWorkflow') },
             { value: 'appointment', label: t('marketing.appointmentWorkflow'), disabled: appointmentProducts === null }
           ]"
           class="w-full sm:w-72"
@@ -240,7 +243,9 @@ function move(index: number, delta: number) {
             <MarketingWorkflowTriggers
               v-else
               v-model="state.triggers"
+              v-model:signup-form-ids="state.signupFormIds"
               :forms="compatibleForms"
+              :signup-forms="signupForms"
               :purpose-id="state.purposeId"
               :busy="busy"
             />

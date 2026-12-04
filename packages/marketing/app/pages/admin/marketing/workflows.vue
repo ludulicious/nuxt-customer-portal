@@ -11,6 +11,10 @@ const { data: checkoutForms, error: triggerError } = await useAsyncData(
   api.checkoutTriggerForms
 )
 const { data: options, error: optionsError } = await useAsyncData('marketing:options', api.options)
+const { data: signupForms, error: signupFormError } = await useAsyncData(
+  'marketing:signup-form-options',
+  api.signupFormOptions
+)
 const { data: appointmentProducts, error: appointmentError } = await useAsyncData(
   'marketing:appointment-products',
   api.appointmentProducts
@@ -58,9 +62,11 @@ async function change(input: WorkflowInput | Workflow) {
     failure.value = t(
       cause.data?.data?.code === 'INVALID_CHECKOUT_TRIGGER'
         ? 'marketing.invalidCheckoutTrigger'
-        : cause.data?.data?.code === 'INVALID_APPOINTMENT_PRODUCT'
-          ? 'marketing.chooseAppointmentProduct'
-          : 'marketing.saveFailed'
+        : cause.data?.data?.code === 'INVALID_SIGNUP_TRIGGER'
+          ? 'marketing.signup.invalidTrigger'
+          : cause.data?.data?.code === 'INVALID_APPOINTMENT_PRODUCT'
+            ? 'marketing.chooseAppointmentProduct'
+            : 'marketing.saveFailed'
     )
   } finally {
     busy.value = false
@@ -83,7 +89,9 @@ async function change(input: WorkflowInput | Workflow) {
     :create-label="t('marketing.newWorkflow')"
     :editing="editing !== undefined"
     :load-error="
-      error || emailError || triggerError || optionsError || appointmentError ? t('marketing.loadFailed') : undefined
+      error || emailError || triggerError || optionsError || signupFormError || appointmentError
+        ? t('marketing.loadFailed')
+        : undefined
     "
     :action-error="failure"
     @page="setPage"
@@ -94,6 +102,7 @@ async function change(input: WorkflowInput | Workflow) {
       :emails="emails ?? []"
       :purposes="options?.purposes ?? []"
       :checkout-forms="checkoutForms ?? []"
+      :signup-forms="signupForms ?? []"
       :appointment-products="appointmentProducts?.products ?? null"
       :busy="busy"
       @publish="change"
@@ -150,6 +159,7 @@ async function change(input: WorkflowInput | Workflow) {
         :emails="emails ?? []"
         :purposes="options?.purposes ?? []"
         :checkout-forms="checkoutForms ?? []"
+        :signup-forms="signupForms ?? []"
         :appointment-products="appointmentProducts?.products ?? null"
         :busy="busy"
         @publish="change"

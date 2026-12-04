@@ -31,6 +31,16 @@ De link is 48 uur geldig. Ontvang je liever geen updates? Dan kun je deze e-mail
 Bedankt voor je interesse!`
   }
 }
+export const signupConfirmationCopy = {
+  en: {
+    subject: 'Confirm your signup for {{topic_label}}',
+    body: 'Thanks for signing up for **{{topic_label}}**. Confirm your email address to complete your signup.\n\n<a class="button" href="{{confirmation_url}}">Confirm my email</a>\n\nThe link is valid for 48 hours.'
+  },
+  nl: {
+    subject: 'Bevestig je aanmelding voor {{topic_label}}',
+    body: 'Bedankt voor je aanmelding voor **{{topic_label}}**. Bevestig je e-mailadres om je aanmelding af te ronden.\n\n<a class="button" href="{{confirmation_url}}">Bevestig mijn e-mailadres</a>\n\nDe link is 48 uur geldig.'
+  }
+}
 
 const shellText = { subject: '{{subject_line}}', body: '{{invitation_message}}', footer: '' }
 const definition: PortalEmailDefinition = {
