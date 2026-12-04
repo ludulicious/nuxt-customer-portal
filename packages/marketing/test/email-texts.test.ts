@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { marketingEmailExamples } from '../shared/email-placeholders'
-import { broadcastSchema, marketingEmailSchema, workflowSchema } from '../shared/validation'
+import { broadcastSchema, marketingEmailSchema, workflowCreateSchema, workflowSchema } from '../shared/validation'
 import { renderMarketingEmail, selectEmail } from '../server/utils/email-content'
 
 const emailId = '049c8178-cf54-4596-9665-3e89f86c951e'
@@ -39,6 +39,20 @@ test('workflow and one-off inputs reference a saved email instead of embedded co
   assert.equal(broadcastSchema.safeParse({ ...broadcast, emailId: undefined, copy }).success, false)
   assert.equal(broadcastSchema.safeParse({ ...broadcast, purposeId: undefined }).success, false)
   assert.equal(workflowSchema.safeParse({ name: 'Welcome', steps: [step] }).success, false)
+})
+
+test('only workflow creation accepts a publish choice', () => {
+  const workflow = {
+    name: 'Welcome',
+    purposeId,
+    steps: [{ waitMinutes: 0, action: { type: 'email', emailId } }]
+  }
+  assert.equal(workflowCreateSchema.parse(workflow).publish, undefined)
+  for (const publish of [false, true]) {
+    assert.equal(workflowCreateSchema.parse({ ...workflow, publish }).publish, publish)
+    assert.deepEqual(workflowSchema.parse({ ...workflow, publish }), workflow)
+  }
+  assert.equal(workflowCreateSchema.safeParse({ ...workflow, publish: 'true' }).success, false)
 })
 
 test('a checkout workflow can have standalone waits separated by actions', () => {

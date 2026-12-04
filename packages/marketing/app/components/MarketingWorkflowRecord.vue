@@ -74,12 +74,12 @@ function stepTiming(step: WorkflowStep) {
   return step.waitMinutes || step.action?.type === 'wait' ? durationText(workflowDuration(step.waitMinutes)) : undefined
 }
 
-async function change(input?: WorkflowInput) {
+async function change(input?: WorkflowInput, publish?: boolean) {
   busy.value = true
   failure.value = ''
   try {
     if (input) {
-      const result = await api.saveWorkflow(input, props.workflow?.id)
+      const result = await api.saveWorkflow(input, props.workflow?.id, publish)
       emit('saved', result.id)
     } else if (props.workflow) {
       await api.pauseWorkflow(props.workflow.id, !props.workflow.paused)
@@ -107,7 +107,7 @@ async function change(input?: WorkflowInput) {
       :signup-forms="signupForms ?? []"
       :appointment-products="appointmentProducts?.products ?? null"
       :busy="busy"
-      @publish="change"
+      @save="change"
       @cancel="emit('cancel')"
     />
     <UCard v-else-if="workflow">
@@ -123,7 +123,7 @@ async function change(input?: WorkflowInput) {
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <UBadge color="neutral" variant="subtle">{{
-            t(workflow.paused ? 'marketing.paused' : 'marketing.contactActivity.state.active')
+            t(workflow.paused ? 'marketing.paused' : 'marketing.workflowPublished')
           }}</UBadge>
           <UButton
             v-if="appointment"

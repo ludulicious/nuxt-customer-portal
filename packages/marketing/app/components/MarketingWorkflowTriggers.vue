@@ -7,8 +7,10 @@ const props = defineProps<{
   forms: CheckoutTriggerForm[]
   signupForms: SignupFormOption[]
   purposeId: string
+  hasPurposes: boolean
   busy: boolean
 }>()
+const emit = defineEmits<{ choosePurpose: [] }>()
 const triggers = defineModel<WorkflowTrigger[]>({ required: true })
 const signupTriggers = defineModel<SignupTrigger[]>('signupTriggers', { required: true })
 const signupFormIds = computed({
@@ -101,8 +103,11 @@ function selectForm(trigger: WorkflowTrigger, formId: string) {
         <p class="text-sm text-muted">{{ t('marketing.startTriggersHelp') }}</p>
       </div>
     </div>
+    <p v-if="!purposeId && hasPurposes" class="text-sm text-muted">
+      {{ t('marketing.choosePurposeForTriggers') }}
+    </p>
     <UFormField name="triggers">
-      <p v-if="!triggers.length && !signupFormIds.length" class="text-sm text-muted">
+      <p v-if="purposeId && !triggers.length && !signupFormIds.length" class="text-sm text-muted">
         {{ t('marketing.manualTriggerHelp') }}
       </p>
       <div
@@ -147,37 +152,56 @@ function selectForm(trigger: WorkflowTrigger, formId: string) {
       </div>
     </UFormField>
     <UButton
+      v-if="!purposeId && hasPurposes"
+      type="button"
+      variant="outline"
+      color="neutral"
+      :disabled="busy"
+      @click="emit('choosePurpose')"
+    >
+      {{ t('marketing.choosePurpose') }}
+    </UButton>
+    <UButton
+      v-if="canAdd"
       type="button"
       variant="outline"
       color="neutral"
       icon="i-lucide-plus"
-      :disabled="!canAdd || busy || triggers.length >= 40"
+      :disabled="busy || triggers.length >= 40"
       @click="triggers.push({ type: 'checkout-opt-in', formId: '', questionId: '' })"
     >
-      {{ t('marketing.addStartTrigger') }}
+      {{ t('marketing.addCheckoutTrigger') }}
     </UButton>
-    <p v-if="!canAdd && !signupFormIds.length" class="text-sm text-muted">
+    <p v-if="purposeId && !canAdd" class="text-sm text-muted">
       {{ t('marketing.noTriggerForms') }}
       <NuxtLink to="/admin/products/checkout-forms" class="font-medium text-primary underline">
         {{ t('marketing.openCheckoutForms') }}
       </NuxtLink>
     </p>
     <UFormField
+      v-if="purposeId || signupFormIds.length"
       name="signupTriggers"
       :label="t('marketing.signup.forms')"
       :description="t('marketing.signup.triggerHelp')"
     >
       <USelectMenu
+        v-if="signupOptions.length"
         v-model="signupFormIds"
         :items="signupOptions"
         value-key="id"
         label-key="name"
         :aria-label="t('marketing.signup.forms')"
-        :disabled="busy || !signupOptions.length"
+        :disabled="busy"
         :placeholder="t('marketing.signup.chooseForms')"
         multiple
         class="w-full"
       />
+      <p v-else class="text-sm text-muted">
+        {{ t('marketing.signup.noTriggerForms') }}
+        <NuxtLink to="/admin/marketing/signup-forms" class="font-medium text-primary underline">
+          {{ t('marketing.signup.openForms') }}
+        </NuxtLink>
+      </p>
     </UFormField>
     <div
       v-for="(trigger, index) in signupTriggers"

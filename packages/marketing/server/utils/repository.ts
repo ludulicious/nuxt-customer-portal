@@ -324,7 +324,7 @@ export async function saveSegment(storeId: string, name: string, id?: string) {
   }
 }
 
-export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: string) {
+export async function saveWorkflow(storeId: string, input: WorkflowInput & { publish?: boolean }, id?: string) {
   try {
     return await transaction(async (tx) => {
       if (input.kind === 'appointment') {
@@ -333,6 +333,7 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
         await requirePurpose(storeId, input.purposeId, tx)
       }
       const kind = input.kind ?? 'checkout'
+      const publish = input.publish ?? kind === 'checkout'
       const emailKind = kind === 'appointment' ? 'appointment' : 'marketing'
       const orderedSteps =
         input.kind === 'appointment'
@@ -380,7 +381,7 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
           )
         : await rows<{ id: string; revision: number }>(
             'INSERT INTO marketing.workflow(id,store_id,name,revision,kind,paused) VALUES($1,$2,$3,1,$4,$5) RETURNING id,revision',
-            [randomUUID(), storeId, input.name, kind, kind === 'appointment'],
+            [randomUUID(), storeId, input.name, kind, !publish],
             tx
           )
       if (!workflow) {
@@ -417,6 +418,9 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput, id?: s
           input.kind === 'appointment' ? input.appointmentTrigger : null
         ]
       )
+      if (!id && kind === 'appointment' && publish) {
+        await setWorkflowPaused(storeId, workflow.id, false, tx)
+      }
       return workflow
     })
   } catch (error) {
@@ -520,13 +524,14 @@ async function replaceCheckoutTriggers(
     )
   }
 }
-export async function setWorkflowPaused(storeId: string, id: string, paused: boolean) {
+export async function setWorkflowPaused(storeId: string, id: string, paused: boolean, tx?: PoolClient) {
   const [workflow] = await rows<{ paused: boolean }>(
     `UPDATE marketing.workflow
      SET paused=$3,activated_at=CASE WHEN kind='appointment' AND NOT $3
        THEN COALESCE(activated_at,statement_timestamp()) ELSE activated_at END
      WHERE store_id=$1 AND id=$2 RETURNING paused`,
-    [storeId, id, paused]
+    [storeId, id, paused],
+    tx
   )
   if (!workflow) {
     throw notFound()

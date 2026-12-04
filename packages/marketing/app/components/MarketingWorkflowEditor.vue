@@ -37,9 +37,12 @@ const props = defineProps<{
   appointmentProducts: AppointmentProduct[] | null
   busy: boolean
 }>()
-const emit = defineEmits<{ publish: [workflow: WorkflowInput]; cancel: [] }>()
+const emit = defineEmits<{ save: [workflow: WorkflowInput, publish: boolean]; cancel: [] }>()
 const { t } = useI18n()
 const previewOpen = ref(false)
+const purposeOpen = ref(false)
+const purposePicker = useTemplateRef('purposePicker')
+const publishing = ref(false)
 const checkoutEditorSchema = checkoutWorkflowSchema
   .omit({ steps: true })
   .extend({
@@ -264,6 +267,14 @@ function removeStep(index: number) {
   state.steps.splice(index, 1)
   workflowForm.value?.clear(/^steps\./)
 }
+function chooseConsentPurpose() {
+  purposePicker.value?.triggerRef?.focus()
+  purposeOpen.value = true
+}
+function submit(workflow: WorkflowInput, submitter: HTMLElement | null) {
+  publishing.value = !props.workflow && submitter?.getAttribute('value') === 'publish'
+  emit('save', workflow, publishing.value)
+}
 </script>
 
 <template>
@@ -300,7 +311,7 @@ function removeStep(index: number) {
       :validate-on="['input']"
       novalidate
       class="space-y-5"
-      @submit="emit('publish', $event.data)"
+      @submit="submit($event.data, $event.submitter)"
     >
       <UFormField name="name" :label="t('marketing.name')" required>
         <UInput v-model="state.name" class="w-full" />
@@ -324,6 +335,8 @@ function removeStep(index: number) {
         required
       >
         <USelectMenu
+          ref="purposePicker"
+          v-model:open="purposeOpen"
           v-model="state.purposeId"
           :items="purposes.map((purpose) => ({ value: purpose.id, label: purpose.name }))"
           value-key="value"
@@ -398,7 +411,9 @@ function removeStep(index: number) {
                 :forms="compatibleForms"
                 :signup-forms="signupForms"
                 :purpose-id="state.purposeId"
+                :has-purposes="!!purposes.length"
                 :busy="busy"
+                @choose-purpose="chooseConsentPurpose"
               />
             </li>
             <li
@@ -578,13 +593,29 @@ function removeStep(index: number) {
           </UButton>
         </div>
       </UFormField>
-      <div class="flex justify-end gap-2">
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <p v-if="!workflow" class="mr-auto text-sm text-muted">{{ t('marketing.newWorkflowSaveHelp') }}</p>
         <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="emit('cancel')">{{
           t('marketing.cancel')
         }}</UButton>
-        <UButton type="submit" :disabled="needsEmail && !options.length" :loading="busy">{{
-          t(appointment && !workflow ? 'marketing.savePausedWorkflow' : 'marketing.publish')
-        }}</UButton>
+        <UButton
+          type="submit"
+          :variant="workflow ? 'solid' : 'outline'"
+          :color="workflow ? 'primary' : 'neutral'"
+          :disabled="busy || (needsEmail && !options.length)"
+          :loading="busy && !publishing"
+        >
+          {{ t('marketing.save') }}
+        </UButton>
+        <UButton
+          v-if="!workflow"
+          type="submit"
+          value="publish"
+          :disabled="busy || (needsEmail && !options.length)"
+          :loading="busy && publishing"
+        >
+          {{ t('marketing.saveAndPublish') }}
+        </UButton>
       </div>
     </UForm>
   </UCard>

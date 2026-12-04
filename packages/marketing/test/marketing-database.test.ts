@@ -937,6 +937,20 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
     ),
     true
   )
+  const publishedOnCreate = await repository.saveWorkflow('store', {
+    ...input,
+    name: 'Publish an appointment workflow on creation',
+    publish: true
+  })
+  const [publication] = (
+    await db.query(
+      `SELECT w.paused, w.activated_at >= v.published_at AS activated
+       FROM marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
+       WHERE w.id=$1`,
+      [publishedOnCreate.id]
+    )
+  ).rows
+  assert.deepEqual(publication, { paused: false, activated: true })
 }
 
 async function checkTopicInvitations(db: Client, emailId: string) {
@@ -1379,9 +1393,16 @@ async function checkStandaloneWaits(db: Client, contactId: string, purposeId: st
     purposeId,
     steps: [{ waitMinutes: 15, action: { type: 'wait' } }, email, { waitMinutes: 5, action: { type: 'wait' } }]
   })
-  const workflow = await saveWorkflow('store', input)
-  const saved = await getMarketingRecord('store', 'workflows', workflow.id)
+  const pausedWorkflow = await saveWorkflow('store', { ...input, name: 'Saved paused', publish: false })
+  assert.equal((await getMarketingRecord('store', 'workflows', pausedWorkflow.id)).paused, true)
+  const createdWorkflow = await saveWorkflow('store', { ...input, publish: true })
+  const saved = await getMarketingRecord('store', 'workflows', createdWorkflow.id)
+  assert.equal(saved.paused, false)
   assert.deepEqual(saved.steps, input.steps)
+  const workflow = await saveWorkflow('store', { ...input, publish: false }, createdWorkflow.id)
+  assert.equal((await getMarketingRecord('store', 'workflows', workflow.id)).paused, false)
+  await saveWorkflow('store', { ...input, name: 'Still paused', publish: true }, pausedWorkflow.id)
+  assert.equal((await getMarketingRecord('store', 'workflows', pausedWorkflow.id)).paused, true)
   assert.equal((await getMarketingRecord('store', 'contacts', contactId)).email, 'signup-reader@example.test')
   await assert.rejects(getMarketingRecord('other', 'workflows', workflow.id), { statusCode: 404 })
   await assert.rejects(getMarketingRecord('other', 'contacts', contactId), { statusCode: 404 })
