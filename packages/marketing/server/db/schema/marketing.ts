@@ -238,6 +238,7 @@ export const workflow = schema.table(
     revision: integer('revision').notNull(),
     paused: boolean('paused').notNull().default(false),
     kind: text('kind').$type<'checkout' | 'appointment'>().notNull().default('checkout'),
+    inDownloadSection: boolean('in_download_section').notNull().default(false),
     activatedAt: timestampColumn('activated_at'),
     archivedAt: timestampColumn('archived_at'),
     draft: jsonb('draft').$type<WorkflowDraftInput>()
@@ -246,6 +247,7 @@ export const workflow = schema.table(
     unique().on(t.storeId, t.id),
     uniqueIndex('marketing_workflow_name').on(t.storeId, sql`lower(${t.name})`),
     check('workflow_kind_check', sql`${t.kind} IN ('checkout','appointment')`),
+    check('workflow_download_section_check', sql`NOT ${t.inDownloadSection} OR ${t.kind}='checkout'`),
     check('workflow_archive_check', sql`${t.archivedAt} IS NULL OR ${t.paused}`),
     check(
       'workflow_draft_check',

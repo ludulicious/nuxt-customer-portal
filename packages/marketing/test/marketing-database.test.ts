@@ -105,6 +105,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(await readFile(new URL('../migrations/0010_workflow_drafts.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0011_workflow_archive.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0012_marketing_workspace.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0013_workflow_download_section.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -950,6 +951,8 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
   })
   assert.equal((await repository.getMarketingRecord('store', 'workflows', appointmentDraft.id)).draft, true)
   const appointmentList = await repository.listSequences('store', { search: 'Appointment workflow draft', page: 1 })
+  const { setWorkflowDownloadSection } = await import('../server/utils/workflow-lifecycle')
+  await assert.rejects(setWorkflowDownloadSection('store', appointmentDraft.id, true), { statusCode: 404 })
   assert.deepEqual(
     appointmentList.items.map(({ id, kind, status }) => ({ id, kind, status })),
     [{ id: appointmentDraft.id, kind: 'appointment', status: 'draft' }]
@@ -1684,6 +1687,20 @@ async function checkWorkflowLifecycle(db: Client, contactId: string, purposeId: 
   await deleteWorkflow('store', emptyPublished.id, 'Empty legacy workflow')
 
   const { id } = await repository.saveWorkflow('store', input)
+  const { setWorkflowDownloadSection } = await import('../server/utils/workflow-lifecycle')
+  const section = async () =>
+    (await repository.listSequences('store', { search: input.name, page: 1 })).items.find((row) => row.id === id)
+  const initial = await section()
+  assert.equal(initial?.section, 'checkout')
+  await assert.rejects(setWorkflowDownloadSection('other', id, true), { statusCode: 404 })
+  await setWorkflowDownloadSection('store', id, true)
+  assert.deepEqual(await section(), { ...initial, section: 'guide' })
+  const moved = await repository.getMarketingRecord('store', 'workflows', id)
+  assert.equal(moved.inDownloadSection, true)
+  assert.equal(moved.steps.length, input.steps.length)
+  await setWorkflowDownloadSection('store', id, false)
+  assert.deepEqual(await section(), initial)
+  await setWorkflowDownloadSection('store', id, true)
   assert.equal((await workflowDeletion('store', id)).canDelete, false)
   await assert.rejects(deleteWorkflow('store', id, input.name), { statusCode: 409 })
   await assert.rejects(archiveWorkflow('other', id), { statusCode: 404 })
@@ -1695,6 +1712,7 @@ async function checkWorkflowLifecycle(db: Client, contactId: string, purposeId: 
   assert.equal((await repository.listWorkflows('store', { search: input.name, page: 1 })).total, 0)
   assert.equal((await repository.listWorkflows('store', { search: input.name, page: 1, status: 'archived' })).total, 1)
   const archived = await repository.listSequences('store', { search: input.name, page: 1, status: 'archived' })
+  assert.equal(archived.items.find((row) => row.id === id)?.section, 'guide')
   assert.deepEqual(
     archived.items.map(({ id, kind, status }) => [id, kind, status]),
     [[id, 'checkout', 'archived']]

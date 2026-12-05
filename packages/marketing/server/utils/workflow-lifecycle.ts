@@ -2,6 +2,18 @@ import { createError } from 'h3'
 import type { PoolClient } from 'pg'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
 
+export async function setWorkflowDownloadSection(storeId: string, id: string, inDownloadSection: boolean) {
+  const [workflow] = await rows<{ id: string }>(
+    `UPDATE marketing.workflow SET in_download_section=$3
+     WHERE store_id=$1 AND id=$2 AND kind='checkout' AND archived_at IS NULL RETURNING id`,
+    [storeId, id, inDownloadSection]
+  )
+  if (!workflow) {
+    throw createError({ statusCode: 404 })
+  }
+  return workflow
+}
+
 export async function workflowDeletion(storeId: string, id: string, tx?: PoolClient) {
   const [workflow] = await rows<{ name: string; canDelete: boolean }>(
     `SELECT w.name, w.archived_at IS NULL AND NOT EXISTS (

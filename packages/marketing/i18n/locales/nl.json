@@ -510,6 +510,8 @@
       "send": "Verstuur naar {n} ontvangers",
       "excluded": "{n} contacten uit deze selectie hebben geen actieve inschrijving voor dit onderwerp.",
       "downloadSequences": "Downloadreeksen",
+      "moveToDownloads": "Verplaats naar Downloadreeksen",
+      "moveToSubscriptions": "Verplaats naar Inschrijving opvolgen",
       "subscriptionSeries": "Inschrijving opvolgen",
       "createDownload": "Nieuwe downloadreeks",
       "createAppointment": "Nieuwe afspraakreeks",

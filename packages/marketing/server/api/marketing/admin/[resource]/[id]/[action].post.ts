@@ -3,7 +3,8 @@ import { inviteContactToTopic } from '../../../../../utils/topic-invitations'
 import { senderRow } from '../../../../../utils/sender'
 import { liveMarketingEnabled, marketingAdmin } from '../../../../../utils/access'
 import { contactActor } from '../../../../../utils/contact-access'
-import { archiveWorkflow } from '../../../../../utils/workflow-lifecycle'
+import { z } from 'zod'
+import { archiveWorkflow, setWorkflowDownloadSection } from '../../../../../utils/workflow-lifecycle'
 import {
   changeContactSegments,
   editContact,
@@ -52,6 +53,12 @@ export default defineEventHandler(async (event) => {
       return setWorkflowPaused(organizationId, id, parseInput(workflowPauseSchema, body).paused)
     case 'workflows/archive':
       return archiveWorkflow(organizationId, id)
+    case 'workflows/section':
+      return setWorkflowDownloadSection(
+        organizationId,
+        id,
+        parseInput(z.object({ inDownloadSection: z.boolean() }), body).inDownloadSection
+      )
     default:
       throw createError({ statusCode: 404 })
   }

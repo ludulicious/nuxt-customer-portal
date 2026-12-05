@@ -7,8 +7,8 @@
 - Resume mailing drafts from the overview, choose a subscription topic and optional group, then review the eligible audience before sending.
 - Create download sequences with a signup page and one branded email containing one or more files. Marketing also supports choosing and uploading files directly inside an email using the portal’s S3-compatible or Bunny storage.
 - Prepare appointment follow-ups with editable emails, timing previews and booking progress. Marketing management brings together groups, subscription topics, sender settings and searchable delivery results.
-- Find existing appointment reminders under **Prepare for an appointment** in Automated sequences. Download and subscription sequences have their own sections.
-- Apply Products migration `0030_standalone_downloads.sql` and Marketing migration `0012_marketing_workspace.sql` before using the workspace.
+- Find existing appointment reminders under **Prepare for an appointment** in Automated sequences. Existing subscription workflows that deliver files can be moved to **Download sequences** from their detail page.
+- Apply Products migration `0030_standalone_downloads.sql` and Marketing migrations `0012_marketing_workspace.sql` and `0013_workflow_download_section.sql` before using the workspace.
 
 ### Scheduled offer purchase limits
 

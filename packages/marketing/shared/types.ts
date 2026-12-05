@@ -97,6 +97,7 @@ export interface Purpose extends PurposeInput {
   invitationEmailId: string | null
 }
 interface WorkflowRecord {
+  inDownloadSection: boolean
   id: string
   revision: number
   paused: boolean
@@ -108,6 +109,7 @@ export interface SequenceSummary {
   id: string
   name: string
   kind: 'guide' | 'appointment' | 'checkout'
+  section: SequenceSummary['kind']
   revision: number
   status: 'draft' | 'paused' | 'published' | 'archived'
   count: number

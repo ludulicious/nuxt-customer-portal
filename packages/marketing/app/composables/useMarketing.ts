@@ -118,6 +118,8 @@ export const useMarketing = () => ({
     $fetch<{ success: boolean }, string>(`${path}/workflows/${id}`, { method: 'DELETE', body: { name } }),
   archiveWorkflow: (id: string) =>
     $fetch<{ id: string }, string>(`${path}/workflows/${id}/archive`, { method: 'POST' }),
+  setWorkflowDownloadSection: (id: string, inDownloadSection: boolean) =>
+    $fetch<{ id: string }, string>(`${path}/workflows/${id}/section`, { method: 'POST', body: { inDownloadSection } }),
   previewAppointmentSchedule: (body: AppointmentSchedulePreviewInput) =>
     $fetch<AppointmentSchedulePreview, string>(`${path}/appointment-schedule-preview`, { method: 'POST', body }),
   previewScheduledEmail: (body: ScheduleEmailPreviewInput) =>

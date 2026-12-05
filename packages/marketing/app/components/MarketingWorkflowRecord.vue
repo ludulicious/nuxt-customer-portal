@@ -100,6 +100,23 @@ async function change(input?: WorkflowDraftInput, intent: 'draft' | 'publish' | 
     busy.value = false
   }
 }
+async function moveSection() {
+  const workflow = props.workflow
+  if (!workflow || busy.value) {
+    return
+  }
+  busy.value = true
+  failure.value = ''
+  try {
+    await api.setWorkflowDownloadSection(workflow.id, !workflow.inDownloadSection)
+    clearNuxtData('marketing:sequences')
+    await props.refresh()
+  } catch {
+    failure.value = t('marketing.saveFailed')
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <template>
@@ -141,6 +158,20 @@ async function change(input?: WorkflowDraftInput, intent: 'draft' | 'publish' | 
                     : 'marketing.workflowPublished'
             )
           }}</UBadge>
+          <UButton
+            v-if="workflow.kind === 'checkout' && !workflow.archived"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-folder-input"
+            :disabled="busy"
+            @click="moveSection"
+          >
+            {{
+              t(
+                workflow.inDownloadSection ? 'marketing.studio.moveToSubscriptions' : 'marketing.studio.moveToDownloads'
+              )
+            }}
+          </UButton>
           <UButton
             v-if="appointment"
             color="neutral"

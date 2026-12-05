@@ -41,7 +41,7 @@ const sections = computed(() => {
     { kind: 'checkout', title: 'subscriptionSeries', action: 'createSubscription', icon: 'i-lucide-mail', to: newFlow }
   ] as const
   return groups
-    .map((group) => ({ ...group, items: (data.value?.items ?? []).filter((item) => item.kind === group.kind) }))
+    .map((group) => ({ ...group, items: (data.value?.items ?? []).filter((item) => item.section === group.kind) }))
     .filter(
       (group) => group.items.length || (!query.value.search && !archived.value && data.value && query.value.page === 1)
     )

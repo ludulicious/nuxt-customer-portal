@@ -510,6 +510,8 @@
       "send": "Send to {n} recipients",
       "excluded": "{n} contacts in this selection have no active subscription to this topic.",
       "downloadSequences": "Download sequences",
+      "moveToDownloads": "Move to Download sequences",
+      "moveToSubscriptions": "Move to Follow up on a subscription",
       "subscriptionSeries": "Follow up on a subscription",
       "createDownload": "New download sequence",
       "createAppointment": "New appointment sequence",
