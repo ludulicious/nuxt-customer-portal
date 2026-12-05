@@ -949,6 +949,11 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
     steps: []
   })
   assert.equal((await repository.getMarketingRecord('store', 'workflows', appointmentDraft.id)).draft, true)
+  const appointmentList = await repository.listSequences('store', { search: 'Appointment workflow draft', page: 1 })
+  assert.deepEqual(
+    appointmentList.items.map(({ id, kind, status }) => ({ id, kind, status })),
+    [{ id: appointmentDraft.id, kind: 'appointment', status: 'draft' }]
+  )
   const publishedDraft = await repository.saveWorkflow(
     'store',
     {
@@ -1689,6 +1694,11 @@ async function checkWorkflowLifecycle(db: Client, contactId: string, purposeId: 
   assert.equal(record.enrolled, 1)
   assert.equal((await repository.listWorkflows('store', { search: input.name, page: 1 })).total, 0)
   assert.equal((await repository.listWorkflows('store', { search: input.name, page: 1, status: 'archived' })).total, 1)
+  const archived = await repository.listSequences('store', { search: input.name, page: 1, status: 'archived' })
+  assert.deepEqual(
+    archived.items.map(({ id, kind, status }) => [id, kind, status]),
+    [[id, 'checkout', 'archived']]
+  )
   assert.ok(!(await repository.marketingOptions('store')).workflows.some((workflow) => workflow.id === id))
   await assert.rejects(repository.setWorkflowPaused('store', id, false), { statusCode: 404 })
   await assert.rejects(repository.enrollManually('store', id, contactId), { statusCode: 404 })
@@ -1861,6 +1871,14 @@ async function checkMarketingWorkspace(db: Client) {
     newsletterId: topic.id
   })
   const form = (await listGuides('store')).find((f) => f.id === guide.id)!
+  const { listSequences } = await import('../server/utils/repository')
+  const query = { search: 'Resource pack', page: 1 }
+  assert.deepEqual(
+    (await listSequences('store', query)).items.map(({ id, kind }) => [id, kind]),
+    [[guide.id, 'guide']]
+  )
+  assert.equal((await listSequences('other', query)).total, 0)
+  assert.equal((await listSequences('store', { ...query, status: 'archived' })).total, 0)
   assert.ok(!(await listGuides('other')).some((f) => f.id === guide.id))
   await db.query("UPDATE products.store SET enabled=true,mode='live' WHERE id=true")
   assert.equal(await sharedAsset(links[0]!.url.split('/').at(-1)!), ids[0])

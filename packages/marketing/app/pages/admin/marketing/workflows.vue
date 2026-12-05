@@ -1,12 +1,11 @@
 <script setup lang="ts">
+import type { SequenceSummary } from '../../../../shared/types'
+
 const { t } = useI18n()
-const { data: guides, error: guideError } = await useAsyncData('marketing:guides', () =>
-  $fetch<import('../../../../shared/workspace').Guide[], string>('/api/marketing/admin/guides')
-)
 const route = useRoute()
 const router = useRouter()
 const archived = computed(() => route.query.status === 'archived')
-const { data, search, pending, error, query, setPage } = useMarketingCollection('workflows', () => ({
+const { data, search, pending, error, query, setPage } = useMarketingCollection('sequences', () => ({
   status: archived.value ? 'archived' : undefined
 }))
 const statusFilter = computed(() => [
@@ -20,7 +19,39 @@ const statusFilter = computed(() => [
   }
 ])
 const detailTo = useMarketingRecordLink('workflows')
-const { data: options } = await useAsyncData('marketing:options', useMarketing().options)
+const sections = computed(() => {
+  const newFlow = detailTo('new')
+  const groups = [
+    {
+      kind: 'guide',
+      title: 'downloadSequences',
+      description: 'guideStart',
+      action: 'createDownload',
+      icon: 'i-lucide-book-open',
+      to: '/admin/marketing/downloads/new'
+    },
+    {
+      kind: 'appointment',
+      title: 'appointmentSeries',
+      description: 'appointmentStart',
+      action: 'createAppointment',
+      icon: 'i-lucide-calendar-heart',
+      to: { ...newFlow, query: { ...newFlow.query, start: 'appointment' } }
+    },
+    { kind: 'checkout', title: 'subscriptionSeries', action: 'createSubscription', icon: 'i-lucide-mail', to: newFlow }
+  ] as const
+  return groups
+    .map((group) => ({ ...group, items: (data.value?.items ?? []).filter((item) => item.kind === group.kind) }))
+    .filter(
+      (group) => group.items.length || (!query.value.search && !archived.value && data.value && query.value.page === 1)
+    )
+})
+const statusLabels = {
+  draft: 'marketing.workflowDraft',
+  published: 'marketing.workflowPublished',
+  paused: 'marketing.paused',
+  archived: 'marketing.workflowLifecycle.archived'
+} satisfies Record<SequenceSummary['status'], string>
 
 function setStatus(_key: string, value: string | undefined) {
   return router.replace({
@@ -38,7 +69,7 @@ function clearFilters() {
     :title="t('marketing.workflows')"
     icon="i-lucide-workflow"
     :total="data?.total ?? 0"
-    :has-extra-items="!archived && !!guides?.some((g) => g.name.toLowerCase().includes(query.search.toLowerCase()))"
+    :has-extra-items="sections.length > 0"
     :page="query.page"
     :pending="pending"
     :filtered="!!query.search || archived"
@@ -46,66 +77,60 @@ function clearFilters() {
     :filter-values="{ status: archived ? 'archived' : 'current' }"
     :empty-title="t('marketing.emptyStates.workflows.title')"
     :empty-description="t('marketing.emptyStates.workflows.description')"
-    :first-create-label="t('marketing.emptyStates.workflows.action')"
-    :create-label="t('marketing.newWorkflow')"
-    :create-to="archived ? undefined : detailTo('new')"
     :load-error="error ? t('marketing.loadFailed') : undefined"
     @page="setPage"
     @filter="setStatus"
     @clear-filters="clearFilters"
   >
-    <template #intro
-      ><div class="mb-4 grid gap-3 md:grid-cols-2">
-        <NuxtLink class="rounded-xl border border-primary/25 bg-primary/5 p-4" to="/admin/marketing/downloads/new"
-          ><UIcon name="i-lucide-book-open" class="mr-2 text-primary" /><b>{{ t('marketing.studio.newGuide') }}</b>
-          <p class="mt-1 text-sm text-muted">{{ t('marketing.studio.guideStart') }}</p></NuxtLink
-        ><NuxtLink class="rounded-xl border border-default p-4" to="/admin/marketing/workflows/new?start=appointment"
-          ><UIcon name="i-lucide-calendar-heart" class="mr-2 text-primary" /><b>{{
-            t('marketing.studio.appointmentSeries')
-          }}</b>
-          <p class="mt-1 text-sm text-muted">{{ t('marketing.studio.appointmentStart') }}</p></NuxtLink
-        >
-      </div></template
+    <section
+      v-for="group in sections"
+      :key="group.kind"
+      :aria-labelledby="'sequences-' + group.kind"
+      class="mb-7 space-y-3"
     >
-    <MarketingAlert v-if="guideError" color="error" :title="t('marketing.loadFailed')" />
-    <MarketingRecordCard
-      v-for="g in (archived ? [] : guides)?.filter((g) => g.name.toLowerCase().includes(query.search.toLowerCase()))"
-      :key="g.id"
-      :to="'/admin/marketing/downloads/' + g.id"
-      :title="g.name"
-      ><p class="text-sm text-muted">{{ t('marketing.studio.requests', { n: g.requests }) }}</p>
-      <template #status
-        ><UBadge :color="g.published ? 'success' : 'neutral'">{{
-          t(g.published ? 'marketing.studio.active' : 'marketing.workflowDraft')
-        }}</UBadge></template
-      ></MarketingRecordCard
-    >
-    <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">
-      <p v-if="!item.draft" class="text-sm text-muted">
-        {{ t('marketing.workflowDetails', { revision: item.revision, enrolled: item.enrolled }) }}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 :id="'sequences-' + group.kind" class="flex items-center gap-2 text-lg font-semibold">
+          <UIcon :name="group.icon" class="size-5 text-primary" aria-hidden="true" />
+          {{ t('marketing.studio.' + group.title) }}
+        </h2>
+        <UButton v-if="!archived" icon="i-lucide-plus" variant="outline" color="neutral" size="sm" :to="group.to">
+          {{ t('marketing.studio.' + group.action) }}
+        </UButton>
+      </div>
+      <p v-if="'description' in group && !group.items.length" class="text-sm text-muted">
+        {{ t('marketing.studio.' + group.description) }}
       </p>
-      <p class="text-sm text-muted">
-        {{
-          item.kind === 'appointment'
-            ? t('marketing.appointmentWorkflow')
-            : (options?.purposes.find(({ id }) => id === item.purposeId)?.name ?? t('marketing.purposeUnassigned'))
-        }}
-      </p>
-      <template #status>
-        <UBadge color="neutral" variant="subtle">
-          {{
-            t(
-              item.archived
-                ? 'marketing.workflowLifecycle.archived'
-                : item.draft
-                  ? 'marketing.workflowDraft'
-                  : item.paused
-                    ? 'marketing.paused'
-                    : 'marketing.workflowPublished'
-            )
-          }}
-        </UBadge>
-      </template>
-    </MarketingRecordCard>
+      <MarketingRecordCard
+        v-for="item in group.items"
+        :key="item.id"
+        heading-tag="h3"
+        :to="item.kind === 'guide' ? '/admin/marketing/downloads/' + item.id : detailTo(item.id)"
+        :title="item.name"
+      >
+        <p v-if="item.kind === 'guide'" class="text-sm text-muted">
+          {{ t('marketing.studio.requests', { n: item.count }) }}
+        </p>
+        <p v-else-if="item.status !== 'draft'" class="text-sm text-muted">
+          {{ t('marketing.workflowDetails', { revision: item.revision, enrolled: item.count }) }}
+        </p>
+        <p v-if="item.kind === 'checkout'" class="text-sm text-muted">
+          {{ item.purpose ?? t('marketing.purposeUnassigned') }}
+        </p>
+        <template #status>
+          <UBadge
+            :color="item.kind === 'guide' && item.status === 'published' ? 'success' : 'neutral'"
+            variant="subtle"
+          >
+            {{
+              t(
+                item.kind === 'guide' && item.status === 'published'
+                  ? 'marketing.studio.active'
+                  : statusLabels[item.status]
+              )
+            }}
+          </UBadge>
+        </template>
+      </MarketingRecordCard>
+    </section>
   </MarketingList>
 </template>

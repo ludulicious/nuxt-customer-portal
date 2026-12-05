@@ -13,6 +13,7 @@ import {
   listMarketingEmailOptions,
   listPurposes,
   listSegments,
+  listSequences,
   listSignupForms,
   listWorkflows,
   marketingOptions
@@ -55,6 +56,8 @@ export default defineEventHandler(async (event) => {
       return listSegments(organizationId, q)
     case 'workflows':
       return listWorkflows(organizationId, parseInput(workflowListSchema, getQuery(event)))
+    case 'sequences':
+      return listSequences(organizationId, parseInput(workflowListSchema, getQuery(event)))
     case 'broadcasts':
       return listBroadcasts(organizationId, q)
     case 'deliveries':

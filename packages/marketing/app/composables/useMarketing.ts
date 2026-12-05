@@ -20,6 +20,7 @@ import type {
   MarketingEmailSettings,
   MarketingPage,
   Purpose,
+  SequenceSummary,
   Segment,
   SignupForm,
   SignupFormOption,
@@ -47,6 +48,7 @@ type Resource = {
   contacts: Contact & { isSelf: boolean }
   segments: Segment
   workflows: Workflow
+  sequences: SequenceSummary
   broadcasts: Broadcast
   emails: MarketingEmail
   deliveries: Delivery

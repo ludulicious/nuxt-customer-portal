@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
 
-defineProps<{ to: RouteLocationRaw; title: string }>()
+defineProps<{ to: RouteLocationRaw; title: string; headingTag?: 'h2' | 'h3' }>()
 </script>
 
 <template>
@@ -11,7 +11,7 @@ defineProps<{ to: RouteLocationRaw; title: string }>()
   >
     <div class="flex items-center justify-between gap-3">
       <div class="min-w-0">
-        <h2 class="break-words font-semibold">{{ title }}</h2>
+        <component :is="headingTag ?? 'h2'" class="break-words font-semibold">{{ title }}</component>
         <slot />
       </div>
       <div class="flex shrink-0 items-center gap-2">
