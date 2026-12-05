@@ -585,6 +585,27 @@
       "personalize": "Persoonlijk maken",
       "buttonText": "Tekst op de aanvraagknop"
     },
+    "layouts": {
+      "saved": "Template opgeslagen",
+      "live": "Live voorbeeld",
+      "html": "HTML-bron",
+      "unsaved": "Niet opgeslagen",
+      "standard": "Standaardtemplate",
+      "custom": "Eigen portaaltemplate",
+      "save": "Template opslaan",
+      "restore": "Standaard-HTML terugzetten",
+      "reload": "Opgeslagen versie laden",
+      "conflict": "Iemand heeft deze template intussen gewijzigd. Kopieer je eigen wijzigingen en laad de opgeslagen versie voordat je verdergaat.",
+      "placeholders": "Dynamische velden",
+      "required": "Gebruik {body} voor de berichttekst. Met {actions} en {footer} bepaal je zelf waar de knoppen en voettekst verschijnen. Zonder eigen plek komen ze onder de berichttekst.",
+      "repeat": "Je kunt de knoppen zelf vormgeven tussen {open} en {close}. Gebruik daar {url} voor de link en {label} voor de knoptekst.",
+      "previewPrevious": "Je ziet het laatste geldige voorbeeld. Controleer de HTML-bron.",
+      "missing": "Voeg het verplichte veld {token} toe.",
+      "missingActionUrl": "Gebruik {token} in de herhaalde knop.",
+      "unknown": "Het veld {token} is onbekend.",
+      "invalid": "Controleer de dynamische velden en de afsluiting van de blokken.",
+      "tooLong": "Gebruik maximaal 100.000 tekens."
+    },
     "letters": {
       "templates": "E-mailtemplates",
       "portalStyle": "Huisstijl voor marketingmails",
