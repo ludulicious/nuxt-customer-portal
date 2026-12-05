@@ -120,7 +120,7 @@ async function save() {
   if (invalidLocale.value) {
     language.value = invalidLocale.value
     draft.showHtml = false
-    draft.problem = t('marketing.missingEmailCopy')
+    draft.problem = t('marketing.studio.previewEmpty')
     return
   }
   const originalHtml = draft.html

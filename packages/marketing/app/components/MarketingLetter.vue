@@ -84,6 +84,8 @@ watch(
       message.value = undefined
     }
     if (!value.subject.trim() || !value.body.trim()) {
+      message.value = undefined
+      pending.value = false
       return
     }
     timeout = setTimeout(async () => {
@@ -179,7 +181,7 @@ onScopeDispose(() => {
         t(
           failure
             ? 'marketing.loadFailed'
-            : !copy.subject || !copy.body
+            : !copy.subject.trim() || !copy.body.trim()
               ? 'marketing.studio.previewEmpty'
               : 'marketing.studio.loading'
         )
