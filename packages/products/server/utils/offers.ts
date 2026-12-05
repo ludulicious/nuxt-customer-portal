@@ -3,12 +3,22 @@ import { createError } from 'h3'
 import type { PoolClient } from 'pg'
 import type { Price, Product, ProductOffer } from '../../shared/types'
 import { offerSchema, offerArchiveSchema, canArchiveOffer, offerPricesValid, periodsOverlap } from '../../shared/offers'
+import { requireActiveCheckoutForm } from './checkout-forms'
 import { rows, transaction } from './database'
 import { parseInput } from './validation'
 
 export async function productOffers(productId: string, tx?: PoolClient): Promise<ProductOffer[]> {
-  const offers = await rows<ProductOffer>(
-    'SELECT id,starts_at AS "startsAt",ends_at AS "endsAt",enabled,archived,is_free AS "isFree" FROM products.offer WHERE product_id=$1 ORDER BY starts_at,id',
+  const offers = await rows<
+    Omit<ProductOffer, 'checkoutForm'> & { formMode: 'inherit' | 'none' | 'replace'; formId: string | null }
+  >(
+    `SELECT o.id,o.starts_at AS "startsAt",o.ends_at AS "endsAt",o.enabled,o.archived,o.is_free AS "isFree",
+      o.checkout_form_mode AS "formMode",o.checkout_form_id AS "formId",
+      o.max_purchases AS "maxPurchases",o.purchase_limit_started_at AS "purchaseLimitStartedAt",
+      s.mode AS "usageMode",count(u.order_id) FILTER (WHERE u.state='consumed')::int AS "purchaseCount",
+      count(u.order_id) FILTER (WHERE u.state='reserved')::int AS "reservedCount"
+     FROM products.offer o CROSS JOIN products.store s
+     LEFT JOIN products.offer_purchase u ON u.offer_id=o.id AND u.mode=s.mode
+     WHERE o.product_id=$1 GROUP BY o.id,s.mode ORDER BY o.starts_at,o.id`,
     [productId],
     tx
   )
@@ -17,8 +27,14 @@ export async function productOffers(productId: string, tx?: PoolClient): Promise
     [productId],
     tx
   )
-  return offers.map((offer) => ({
+  return offers.map(({ formMode, formId, ...offer }) => ({
     ...offer,
+    purchaseLimitStartedAt: offer.purchaseLimitStartedAt ? new Date(offer.purchaseLimitStartedAt).toISOString() : null,
+    remainingPurchases:
+      offer.maxPurchases == null
+        ? null
+        : Math.max(0, offer.maxPurchases - (offer.purchaseCount || 0) - (offer.reservedCount || 0)),
+    checkoutForm: formMode === 'replace' ? { mode: 'replace', formId: formId! } : { mode: formMode },
     startsAt: new Date(offer.startsAt).toISOString(),
     endsAt: new Date(offer.endsAt).toISOString(),
     prices: prices.filter((p) => p.offerId === offer.id).map(({ offerId: _offerId, ...p }) => p)
@@ -91,9 +107,41 @@ export async function saveOffer(storeId: string, productId: string, input: unkno
         data: { field: 'prices' }
       })
     }
+    if (data.maxPurchases != null) {
+      const usage = await rows<{ count: number }>(
+        "SELECT count(*)::int AS count FROM products.offer_purchase WHERE offer_id=$1 AND state<>'released' GROUP BY mode",
+        [id],
+        tx
+      )
+      if (usage.some((mode) => mode.count > data.maxPurchases!)) {
+        throw createError({
+          statusCode: 409,
+          message: 'Maximum purchases cannot be below used and reserved places in either store mode',
+          data: { field: 'maxPurchases' }
+        })
+      }
+    }
+    const checkoutForm = data.checkoutForm ?? existing?.checkoutForm
+    const formId = checkoutForm?.mode === 'replace' ? checkoutForm.formId : null
+    if (formId) {
+      await requireActiveCheckoutForm(storeId, formId, tx)
+    }
     await tx.query(
-      'INSERT INTO products.offer(id,product_id,starts_at,ends_at,is_free) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET starts_at=$3,ends_at=$4,is_free=$5',
-      [id, productId, data.startsAt, data.endsAt, data.isFree]
+      `INSERT INTO products.offer(id,product_id,starts_at,ends_at,is_free,max_purchases,purchase_limit_started_at,checkout_form_mode,checkout_form_id)
+       VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::integer IS NOT NULL THEN now() END,$7,$8)
+       ON CONFLICT(id) DO UPDATE SET starts_at=$3,ends_at=$4,is_free=$5,max_purchases=$6,
+       purchase_limit_started_at=COALESCE(products.offer.purchase_limit_started_at,EXCLUDED.purchase_limit_started_at),
+       checkout_form_mode=$7,checkout_form_id=$8`,
+      [
+        id,
+        productId,
+        data.startsAt,
+        data.endsAt,
+        data.isFree,
+        data.maxPurchases,
+        checkoutForm?.mode ?? 'inherit',
+        formId
+      ]
     )
     // New IDs invalidate quotes when an offer is edited; old order references remain intact.
     await tx.query('UPDATE products.price SET active=false WHERE offer_id=$1 AND active', [id])

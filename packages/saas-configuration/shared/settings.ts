@@ -10,6 +10,7 @@ export const portalModuleIds = [
   'invoice-timesheets',
   'products',
   'planning',
+  'marketing',
   'invoice-products'
 ] as const
 export type PortalModuleId = (typeof portalModuleIds)[number]
@@ -119,6 +120,9 @@ export const portalSettingsSchema = z
     content: z.object({ en: localizedContentSchema, nl: localizedContentSchema })
   })
   .superRefine((value, context) => {
+    if (value.enabledModules.includes('marketing') && !value.enabledModules.includes('products')) {
+      context.addIssue({ code: 'custom', path: ['enabledModules'], message: 'Marketing requires Products' })
+    }
     if (value.enabledModules.includes('planning') && !value.enabledModules.includes('products')) {
       context.addIssue({ code: 'custom', path: ['enabledModules'], message: 'Planning requires Products' })
     }

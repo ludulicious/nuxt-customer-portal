@@ -472,10 +472,17 @@ export async function bind(tx: PoolClient, order: Order, hash: string) {
       line.unit_amount
     ])
   }
-  await tx.query('UPDATE planning.reservation SET order_id=$2 WHERE id=$1', [hold.id, order.id])
+  if (hold.replaces_id) {
+    delete order.snapshot.offerCheckoutExpiresAt
+  }
+  const deadline =
+    !hold.replaces_id && order.snapshot.offerCheckoutExpiresAt
+      ? new Date(Math.min(current!.expires_at.getTime(), Date.parse(order.snapshot.offerCheckoutExpiresAt)))
+      : current!.expires_at
+  await tx.query('UPDATE planning.reservation SET order_id=$2,expires_at=$3 WHERE id=$1', [hold.id, order.id, deadline])
   order.snapshot.planningChangeAppointmentId = hold.replaces_id || undefined
   order.snapshot.planningReservationId = hold.id
-  order.snapshot.planningExpiresAt = hold.expires_at.toISOString()
+  order.snapshot.planningExpiresAt = deadline.toISOString()
   await tx.query('UPDATE products.orders SET snapshot=$2 WHERE id=$1', [order.id, order.snapshot])
 }
 export async function bindPrepared(event: H3Event, tx: PoolClient, order: Order, token: string) {

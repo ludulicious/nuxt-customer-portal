@@ -402,11 +402,33 @@ export const sendPortalEmail = async (input: {
   if (isPortalDemo()) {
     rejectDemoAction()
   }
-  const [rendered, provider] = await Promise.all([
-    renderPortalEmail({ ...input, inlineBrandAssets: true }),
-    providerConfiguration()
-  ])
+  const rendered = await renderPortalEmail({ ...input, inlineBrandAssets: true })
   const subject = `${input.subjectPrefix ?? ''}${rendered.subject}`
+  const data = await sendRenderedPortalEmail({
+    ...input,
+    subject,
+    html: rendered.html,
+    text: rendered.text,
+    attachments: [...rendered.inlineAttachments, ...(input.attachments ?? [])]
+  })
+  return { ...data, rendered: { ...rendered, subject } }
+}
+
+export const sendRenderedPortalEmail = async (input: {
+  to: string
+  cc?: string[]
+  subject: string
+  text: string
+  html: string
+  fromEmail?: string
+  fromName?: string
+  attachments?: PortalEmailAttachment[]
+  idempotencyKey?: string
+}) => {
+  if (isPortalDemo()) {
+    rejectDemoAction()
+  }
+  const provider = await providerConfiguration()
   const fromEmail = input.fromEmail || provider.fromEmail
   const fromName = input.fromName || provider.fromName
   const from = fromName ? `${fromName.replace(/[<>\r\n]/g, '')} <${fromEmail}>` : fromEmail
@@ -415,17 +437,17 @@ export const sendPortalEmail = async (input: {
       from,
       to: [input.to],
       cc: input.cc?.length ? input.cc : undefined,
-      subject,
-      html: rendered.html,
-      text: rendered.text,
-      attachments: [...rendered.inlineAttachments, ...(input.attachments ?? [])]
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+      attachments: input.attachments
     },
     input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined
   )
   if (error) {
     throw new Error(error.message)
   }
-  return { ...data, rendered: { ...rendered, subject } }
+  return data
 }
 
 export const retrievePortalEmail = async (providerMessageId: string) => {
