@@ -585,6 +585,27 @@
       "personalize": "Personalise",
       "buttonText": "Signup button text"
     },
+    "layouts": {
+      "saved": "Template saved",
+      "live": "Live preview",
+      "html": "HTML source",
+      "unsaved": "Unsaved changes",
+      "standard": "Default template",
+      "custom": "Custom portal template",
+      "save": "Save template",
+      "restore": "Restore default HTML",
+      "reload": "Load saved version",
+      "conflict": "Someone has updated this template. Copy your changes and load the saved version to continue.",
+      "placeholders": "Dynamic fields",
+      "required": "Use {body} for the message. Place {actions} and {footer} where you want the buttons and footer to appear. By default they follow the message.",
+      "repeat": "To style each button, place its markup between {open} and {close}. Use {url} for the link and {label} for its text.",
+      "previewPrevious": "Showing the last valid preview. Check the HTML source.",
+      "missing": "Add the required field {token}.",
+      "missingActionUrl": "Include {token} in the repeated button.",
+      "unknown": "Unknown field {token}.",
+      "invalid": "Check the dynamic fields and their closing tags.",
+      "tooLong": "Use up to 100,000 characters."
+    },
     "letters": {
       "templates": "Email templates",
       "portalStyle": "Marketing email style",

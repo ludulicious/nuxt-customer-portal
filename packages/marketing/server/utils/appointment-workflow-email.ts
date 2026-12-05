@@ -33,7 +33,10 @@ export function formatAppointmentWorkflowDate(at: Date, timezone: string, locale
   }).format(at)
 }
 
-export async function renderAppointmentWorkflowMessage(message: AppointmentWorkflowMessage & { storeId: string }) {
+export async function renderAppointmentWorkflowMessage(
+  message: AppointmentWorkflowMessage & { storeId: string },
+  previewHtml?: string
+) {
   const subject = renderEmailTemplate(message.copy.subject, message.values, appointmentEmailPlaceholders).replace(
     /[\r\n]+/g,
     ' '
@@ -46,21 +49,24 @@ export async function renderAppointmentWorkflowMessage(message: AppointmentWorkf
     message.locale === 'nl'
       ? 'Je ontvangt dit bericht over een afspraak die je hebt geboekt.'
       : 'You received this message about an appointment you booked.'
-  const letter = await renderMarketingLetter({
-    storeId: message.storeId,
-    locale: message.locale,
-    copy: message.copy,
-    subject,
-    bodyHtml,
-    bodyText,
-    fallback: 'appointment',
-    footer: { text: reason, html: renderDescription(reason) },
-    context: {
-      title: message.values.appointment_title,
-      date: message.values.appointment_date,
-      url: message.values.appointment_url
-    }
-  })
+  const letter = await renderMarketingLetter(
+    {
+      storeId: message.storeId,
+      locale: message.locale,
+      copy: message.copy,
+      subject,
+      bodyHtml,
+      bodyText,
+      fallback: 'appointment',
+      footer: { text: reason, html: renderDescription(reason) },
+      context: {
+        title: message.values.appointment_title,
+        date: message.values.appointment_date,
+        url: message.values.appointment_url
+      }
+    },
+    previewHtml
+  )
   return { ...letter, locale: message.locale }
 }
 export async function sendAppointmentWorkflowEmail(

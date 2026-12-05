@@ -536,3 +536,17 @@ export const templateStyle = schema.table('template_style', {
   storeId: storeId().primaryKey(),
   style: jsonb('style').$type<import('../../../shared/letter-design').TemplateStyle>().notNull()
 })
+
+export const emailLayout = schema.table(
+  'email_layout',
+  {
+    storeId: storeId(),
+    kind: text('kind').notNull(),
+    html: text('html'),
+    revision: integer('revision').notNull()
+  },
+  (t) => [
+    primaryKey({ columns: [t.storeId, t.kind] }),
+    check('email_layout_kind_check', sql`${t.kind} IN ('download','newsletter','appointment')`)
+  ]
+)

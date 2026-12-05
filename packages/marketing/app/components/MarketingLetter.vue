@@ -8,17 +8,21 @@ const props = defineProps<{
   language: Locale
   fileIds?: string[]
   newsletter?: string
+  invalidLayout?: boolean
+  templateHtml?: string
   appointment?: boolean
 }>()
 const { t } = useI18n()
 const mobile = ref(false)
 const message = shallowRef<MarketingEmailPreview>()
 const failure = ref(false)
+const pending = ref(false)
 const source = computed(() => ({
   ...props.copy,
   locale: props.language,
   kind: props.appointment ? 'appointment' : 'marketing',
   downloadFileIds: props.fileIds,
+  templateHtml: props.templateHtml,
   newsletter: props.newsletter
 }))
 const proofOpen = ref(false),
@@ -65,12 +69,20 @@ async function sendProof() {
 let generation = 0
 let timeout: ReturnType<typeof setTimeout> | undefined
 watch(
-  source,
-  (value) => {
+  [source, () => props.invalidLayout] as const,
+  ([value, invalid]) => {
     const current = ++generation
     clearTimeout(timeout)
     failure.value = false
-    message.value = undefined
+    if (invalid) {
+      failure.value = true
+      pending.value = false
+      return
+    }
+    pending.value = true
+    if (props.templateHtml === undefined) {
+      message.value = undefined
+    }
     if (!value.subject.trim() || !value.body.trim()) {
       return
     }
@@ -82,10 +94,12 @@ watch(
         })
         if (current === generation) {
           message.value = result
+          pending.value = false
         }
       } catch {
         if (current === generation) {
           failure.value = true
+          pending.value = false
         }
       }
     }, 240)
@@ -101,7 +115,7 @@ onScopeDispose(() => {
 <template>
   <section class="mk-box bg-elevated/40">
     <div class="mk-bar">
-      <strong>{{ t('marketing.previewEmail') }}</strong>
+      <strong>{{ t(templateHtml !== undefined ? 'marketing.layouts.live' : 'marketing.previewEmail') }}</strong>
       <div class="flex gap-1">
         <UButton
           v-for="size in [false, true]"
@@ -115,11 +129,20 @@ onScopeDispose(() => {
         />
       </div>
     </div>
+    <p v-if="failure && message" role="status" class="mb-3 text-sm text-muted">
+      {{ t('marketing.layouts.previewPrevious') }}
+    </p>
     <div v-if="message" class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <span class="text-sm font-medium">{{ message.subject }}</span
-      ><UButton type="button" color="neutral" variant="outline" icon="i-lucide-send" @click="openProof">{{
-        t('marketing.letters.testSend')
-      }}</UButton>
+      ><UButton
+        type="button"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-send"
+        :disabled="pending || failure"
+        @click="openProof"
+        >{{ t('marketing.letters.testSend') }}</UButton
+      >
     </div>
     <p v-if="sentTo" role="status" class="mb-3 text-sm text-success">
       {{ t('marketing.letters.sent', { address: sentTo }) }}

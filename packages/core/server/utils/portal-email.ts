@@ -127,7 +127,7 @@ const escapeHtml = (value: string) =>
     (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!
   )
 
-const renderBrandAsset = (value: string, brandName: string, sourceOverride?: string) => {
+export const renderBrandAsset = (value: string, brandName: string, sourceOverride?: string) => {
   if (!value || !/^(data:image\/(png|jpeg|webp);base64,|https?:\/\/)/i.test(value)) {
     return ''
   }
