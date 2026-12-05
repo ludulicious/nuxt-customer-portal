@@ -1,4 +1,9 @@
-import { appointmentStarters } from '../../shared/appointment-samples'
+import { emailTemplateContent } from './email-layouts'
+import {
+  appointmentStarters,
+  portalAppointmentStarterId,
+  portalAppointmentStarter
+} from '../../shared/appointment-samples'
 import { createError } from 'h3'
 import { checkoutFormLanguages } from '@nuxt-customer-portal/products/server/utils/checkout-forms'
 import type { ProductData } from '@nuxt-customer-portal/products/shared/types'
@@ -91,7 +96,10 @@ interface PreviewEmailSource {
 
 async function scheduleEmailSource(storeId: string, source: ScheduleEmailPreviewInput['source']) {
   if (source.kind !== 'published') {
-    const starter = appointmentStarters.find((s) => s.id === source.emailId)
+    const starter =
+      source.emailId === portalAppointmentStarterId
+        ? portalAppointmentStarter(await emailTemplateContent(storeId, 'appointment'))
+        : appointmentStarters.find((s) => s.id === source.emailId)
     if (starter) {
       const [product] = source.productId
         ? await rows<{ content: ProductData['content'] }>(

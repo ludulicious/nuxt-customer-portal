@@ -60,3 +60,8 @@ export function newLetterCopy(template: LetterTemplate, locale: 'nl' | 'en'): Le
   }
   return { subject, body: greeting + '\n\n' + intro, design }
 }
+
+export type TemplateContent = Partial<Record<'en' | 'nl', LetterCopy>>
+export function templateCopies(kind: LetterTemplate, content: TemplateContent = {}) {
+  return { en: content.en ?? newLetterCopy(kind, 'en'), nl: content.nl ?? newLetterCopy(kind, 'nl') }
+}

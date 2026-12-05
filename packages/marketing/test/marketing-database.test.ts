@@ -108,6 +108,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(await readFile(new URL('../migrations/0013_workflow_download_section.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0014_marketing_templates.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0015_email_layouts.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0016_template_content.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -1000,6 +1001,28 @@ async function checkAppointmentWorkflows(db: Client, buyerEmail: string, marketi
     (await db.query('SELECT status,error FROM marketing.appointment_delivery WHERE id=$1', [pending.id])).rows[0],
     { status: 'skipped', error: 'workflow_archived' }
   )
+  const { portalAppointmentStarterId } = await import('../shared/appointment-samples')
+  const { saveEmailLayout } = await import('../server/utils/email-layouts')
+  const content = { en: { subject: 'Portal appointment', body: 'Hi {{first_name}}' } }
+  const layout = await saveEmailLayout('store', 'appointment', null, 0, content)
+  const portalWorkflow = await repository.saveWorkflow('store', {
+    ...input,
+    name: 'Portal template',
+    steps: [{ ...step(15), action: { type: 'email', emailId: portalAppointmentStarterId } }]
+  })
+  await saveEmailLayout('store', 'appointment', null, layout.revision, {
+    en: { ...content.en, subject: 'Updated portal appointment' }
+  })
+  const draftStarter = await previewScheduledEmail('store', {
+    ...sample,
+    source: { ...draft, emailId: portalAppointmentStarterId }
+  })
+  assert.equal(draftStarter.en.subject, 'Updated portal appointment')
+  const publishedStarter = await previewScheduledEmail('store', {
+    ...sample,
+    source: { ...published, workflowId: portalWorkflow.id, revision: portalWorkflow.revision }
+  })
+  assert.equal(publishedStarter.en.subject, content.en.subject)
 }
 
 async function checkTopicInvitations(db: Client, emailId: string) {
@@ -1911,14 +1934,15 @@ async function checkMarketingWorkspace(db: Client) {
   const newsletter = await proofLetter('store', { ...example, design: { template: 'newsletter' } })
   assert.ok(newsletter.html.includes('background="' + image + '"'))
   await assert.rejects(proofLetter('other', example), { statusCode: 404 })
-  const { emailLayouts, emailLayout, saveEmailLayout } = await import('../server/utils/email-layouts')
+  const { emailLayouts, emailLayout, emailTemplateContent, saveEmailLayout } =
+    await import('../server/utils/email-layouts')
   const { defaultLayout, layoutHtmlSchema } = await import('../shared/template-html')
   const custom =
     '<main data-layout="library">{{body}}{{#each actions}}<a href="{{action_url}}">{{action_label}}</a>{{/each}}{{footer}}</main>'
   const before = await proofLetter('store', { ...example, templateHtml: custom })
   assert.match(before.html, /data-layout="library"/)
   assert.ok(!proof.html.includes('data-layout="library"'))
-  assert.deepEqual(await emailLayouts('store'), {})
+  assert.equal((await emailLayouts('store')).download, undefined)
   const plainLayout = await proofLetter('store', {
     ...example,
     templateHtml: '<header>{{brand_logo}}{{brand_name}}</header><main>{{body}}</main>'
@@ -1927,7 +1951,25 @@ async function checkMarketingWorkspace(db: Client) {
     assert.ok(plainLayout.html.includes(file.url))
   }
   assert.match(plainLayout.html, /Manage preferences/)
-  const firstSave = await saveEmailLayout('store', 'download', custom, 0)
+  const savedCopy = {
+    en: { subject: example.subject, body: '**Hello** {{first_name}}', design: { ...example.design, imageId: art.id } }
+  }
+  await assert.rejects(saveEmailLayout('other', 'download', custom, 0, savedCopy), { statusCode: 404 })
+  await assert.rejects(
+    saveEmailLayout('other', 'download', custom, 0, {
+      en: { ...savedCopy.en, design: { template: 'download', imageId: art.id } }
+    }),
+    { statusCode: 404 }
+  )
+  const firstSave = await saveEmailLayout('store', 'download', custom, 0, savedCopy)
+  assert.deepEqual(await emailTemplateContent('store', 'download'), JSON.parse(JSON.stringify(savedCopy)))
+  assert.deepEqual(await emailTemplateContent('other', 'download'), {})
+  assert.deepEqual(await emailTemplateContent('store', 'newsletter'), {})
+  const savedProof = await proofLetter('store', { ...example, ...firstSave.content.en! })
+  assert.match(savedProof.html, /<strong>Hello<\/strong>/)
+  for (const file of links) {
+    assert.ok(savedProof.html.includes(file.url))
+  }
   assert.equal(firstSave.revision, 1)
   assert.equal((await proofLetter('store', example)).html, before.html)
   assert.equal(await emailLayout('other', 'download'), defaultLayout('download'))
@@ -2047,6 +2089,9 @@ async function checkMarketingWorkspace(db: Client) {
   }
   const reset = await saveEmailLayout('store', 'download', null, firstSave.revision)
   assert.equal(reset.html, null)
+  assert.deepEqual(reset.content, firstSave.content)
+  const cleared = await saveEmailLayout('store', 'download', null, reset.revision, {})
+  assert.deepEqual(cleared.content, {})
   assert.equal(await emailLayout('store', 'download'), defaultLayout('download'))
   await assert.rejects(saveEmailLayout('store', 'download', custom, firstSave.revision), { statusCode: 409 })
   const id = randomUUID(),

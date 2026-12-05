@@ -585,6 +585,14 @@
       "personalize": "Persoonlijk maken",
       "buttonText": "Tekst op de aanvraagknop"
     },
+    "visual": {
+      "editContent": "Terug naar visueel bewerken",
+      "editHtml": "HTML-bron bewerken",
+      "resetContent": "Standaardinhoud herstellen",
+      "chooseCover": "Omslag kiezen",
+      "chooseBanner": "Nieuwsbrieffoto kiezen",
+      "portalImage": "Portaalafbeelding gebruiken"
+    },
     "layouts": {
       "saved": "Template opgeslagen",
       "live": "Live voorbeeld",

@@ -9,7 +9,7 @@ const id = String(route.params.id),
   isNew = id === 'new'
 const { data, error, refresh } = await useAsyncData('marketing:guide:' + id, async () =>
   isNew
-    ? { guide: null }
+    ? { guide: null, defaults: await api.templateContent('download') }
     : { guide: (await $fetch<Guide[], string>('/api/marketing/admin/guides')).find((g) => g.id === id) ?? null }
 )
 const { data: files } = await useAsyncData('marketing:guide-files', () =>
@@ -23,22 +23,23 @@ const lang = ref<Locale>(locale.value === 'nl' ? 'nl' : 'en'),
   busy = ref(false),
   failure = ref(''),
   copied = ref(false)
+const defaults = data.value && 'defaults' in data.value ? data.value.defaults : undefined
 const state = reactive<GuideInput>(
   structuredClone(
     toRaw(
       initial ?? {
         name: '',
         copy: { nl: { title: '', description: '' }, en: { title: '', description: '' } },
-        fileIds: [],
+        fileIds: defaults?.[lang.value]?.design?.files?.map((f) => f.id) ?? [],
         newsletterId: null,
         askPhone: false,
         published: false,
         message: {
-          nl: {
+          nl: toRaw(defaults?.nl) ?? {
             subject: 'Je download',
             body: '{{#if first_name}}Hoi {{first_name}},{{else}}Hoi,{{/if}}\n\nHier vind je de bestanden die je hebt aangevraagd.'
           },
-          en: {
+          en: toRaw(defaults?.en) ?? {
             subject: 'Your download',
             body: '{{#if first_name}}Hi {{first_name}},{{else}}Hi,{{/if}}\n\nHere are the files you requested.'
           }

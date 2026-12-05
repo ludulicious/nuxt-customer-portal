@@ -1,4 +1,9 @@
-import { appointmentStarters } from '../../shared/appointment-samples'
+import { emailTemplateContent } from './email-layouts'
+import {
+  appointmentStarters,
+  portalAppointmentStarterId,
+  portalAppointmentStarter
+} from '../../shared/appointment-samples'
 import { mailingDraft } from './mailing-drafts'
 import { marketingEmailSchema } from '../../shared/validation'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
@@ -421,6 +426,14 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput & { pub
       )
       const copies = new Map(definitions.map((email) => [email.id, email.copy]))
       if (kind === 'appointment') {
+        if (
+          orderedSteps.some(({ action }) => action.type === 'email' && action.emailId === portalAppointmentStarterId)
+        ) {
+          copies.set(
+            portalAppointmentStarterId,
+            portalAppointmentStarter(await emailTemplateContent(storeId, 'appointment', tx)).copy
+          )
+        }
         for (const starter of appointmentStarters) {
           copies.set(starter.id, starter.copy)
         }

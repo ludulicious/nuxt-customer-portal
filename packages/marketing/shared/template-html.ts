@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { renderEmailTemplate, validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
-import type { LetterTemplate } from './letter-design'
+import type { LetterTemplate, TemplateContent } from './letter-design'
 
 export const layoutFields = [
   'locale',
@@ -39,6 +39,7 @@ const actionFields = new Set([...fields, 'action_url', 'action_label'])
 export type LayoutValues = Record<(typeof layoutFields)[number], string>
 export type LayoutAction = { action_url: string; action_label: string }
 export interface StoredLayout {
+  content: TemplateContent
   html: string | null
   revision: number
 }

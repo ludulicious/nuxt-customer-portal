@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { emailKeysByKind } from '../../shared/email-placeholders'
 import type { Locale } from '../../shared/types'
 
 const props = defineProps<{ language: Locale; rows?: number; appointment?: boolean }>()
@@ -17,12 +18,10 @@ const displayed = computed({
 })
 const placeholders = computed(() => [
   { label: t('marketing.studio.greeting'), value: '{{personal_greeting}}' },
-  ...[
-    'first_name',
-    ...(props.appointment
-      ? ['appointment_title', 'appointment_date', 'appointment_url', 'meeting_url']
-      : ['sender_name'])
-  ].map((key) => ({ label: t(`marketing.placeholders.${key}`), value: '{{' + key + '}}' }))
+  ...emailKeysByKind[props.appointment ? 'appointment' : 'marketing'].map((key) => ({
+    label: t(`marketing.placeholders.${key}`),
+    value: '{{' + key + '}}'
+  }))
 ])
 </script>
 
@@ -30,7 +29,6 @@ const placeholders = computed(() => [
   <PortalMarkdownEditor
     :key="language"
     v-model="displayed"
-    simple
     :placeholders="placeholders"
     :picker-label="t('marketing.studio.personalize')"
     :rows="rows"

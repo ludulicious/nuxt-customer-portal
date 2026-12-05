@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { appointmentSamples, appointmentStarters } from '../../shared/appointment-samples'
+import {
+  appointmentSamples,
+  appointmentStarters,
+  portalAppointmentStarter,
+  portalAppointmentStarterId
+} from '../../shared/appointment-samples'
 import { marketingEmailSchema, type MarketingEmailInput } from '../../shared/validation'
 import type { Locale, MarketingEmail } from '../../shared/types'
 
@@ -12,22 +17,33 @@ const language = ref<Locale>(locale.value === 'nl' ? 'nl' : 'en'),
   busy = ref(false),
   failure = ref('')
 const starter = appointmentStarters.find((s) => s.id === props.emailId)
-const { data, error } = await useAsyncData('marketing:appointment-letter:' + props.emailId, async () =>
-  props.emailId && !starter ? api.record('emails', props.emailId) : { resource: 'empty' as const }
+const { activeOrganizationId } = usePortalSession()
+const { data: existing, error } = await useAsyncData(
+  'marketing:appointment-letter:' + activeOrganizationId.value + ':' + props.emailId,
+  async () => {
+    if (starter) {
+      return { ...starter, name: starter.copy[language.value].subject }
+    }
+    if (!props.emailId || props.emailId === portalAppointmentStarterId) {
+      const content = await api.templateContent('appointment')
+      if (props.emailId || Object.keys(content).length) {
+        const record = portalAppointmentStarter(content)
+        return { ...record, name: record.copy[language.value].subject }
+      }
+      return null
+    }
+    const record = await api.record('emails', props.emailId)
+    return record.resource === 'emails' ? record.record : null
+  }
 )
-const existing = starter
-  ? { ...starter, name: starter.copy[language.value].subject }
-  : data.value?.resource === 'emails'
-    ? data.value.record
-    : null
 const sample = (lang: Locale, field: 'subject' | 'body') =>
   appointmentSamples[lang][Math.min(props.position, 2)]![field]
 const state = reactive<MarketingEmailInput>({
-  name: existing?.name ?? sample(language.value, 'subject'),
+  name: existing.value?.name ?? sample(language.value, 'subject'),
   kind: 'appointment' as const,
   copy: structuredClone(
     toRaw(
-      existing?.copy ?? {
+      existing.value?.copy ?? {
         nl: { subject: sample('nl', 'subject'), body: sample('nl', 'body') },
         en: { subject: sample('en', 'subject'), body: sample('en', 'body') }
       }
@@ -38,10 +54,10 @@ async function useLetter() {
   busy.value = true
   try {
     const unchanged =
-      existing &&
-      existing.name === state.name &&
-      (['nl', 'en'] as const).every((l) => JSON.stringify(existing.copy[l]) === JSON.stringify(state.copy[l]))
-    const email = unchanged ? existing : await api.saveEmail(state)
+      existing.value &&
+      existing.value.name === state.name &&
+      (['nl', 'en'] as const).every((l) => JSON.stringify(existing.value!.copy[l]) === JSON.stringify(state.copy[l]))
+    const email = unchanged ? existing.value! : await api.saveEmail(state)
     emit('use', email)
     open.value = false
   } catch {
