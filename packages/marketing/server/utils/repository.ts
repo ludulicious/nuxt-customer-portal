@@ -17,6 +17,7 @@ import type {
   MarketingEmailOption,
   MarketingPage,
   Purpose,
+  SequenceSummary,
   Segment,
   SignupForm,
   SignupFormOption,
@@ -186,6 +187,30 @@ export const listWorkflows = (storeId: string, query: WorkflowListQuery) =>
     storeId,
     query
   )
+export function listSequences(storeId: string, query: WorkflowListQuery) {
+  return paginated<SequenceSummary>(
+    'id,name,kind,revision,status,count,purpose',
+    `(
+      SELECT f.store_id,f.id,f.name,'guide' AS kind,f.revision,
+        CASE WHEN f.published THEN 'published' ELSE 'draft' END AS status,NULL::text AS purpose,
+        (SELECT count(*)::int FROM marketing.delivery d WHERE d.guide_form_id=f.id) AS count
+      FROM marketing.signup_form f WHERE f.guide IS NOT NULL
+      UNION ALL
+      SELECT w.store_id,w.id,w.name,w.kind,w.revision,
+        CASE WHEN w.archived_at IS NOT NULL THEN 'archived' WHEN w.draft IS NOT NULL THEN 'draft'
+             WHEN w.paused THEN 'paused' ELSE 'published' END,p.name,
+        CASE WHEN w.kind='appointment' THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
+             ELSE (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) END
+      FROM marketing.workflow w
+      LEFT JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
+      LEFT JOIN marketing.purpose p ON p.store_id=w.store_id AND p.id=COALESCE(v.purpose_id,NULLIF(w.draft->>'purposeId',''))
+    ) sequences`,
+    `store_id=$1 AND name ILIKE $2 AND status ${query.status === 'archived' ? '=' : '<>'} 'archived'`,
+    "CASE kind WHEN 'guide' THEN 1 WHEN 'appointment' THEN 2 ELSE 3 END,lower(name),id",
+    storeId,
+    query
+  )
+}
 export const listPurposes = (storeId: string, query: PurposeListQuery) =>
   paginated<Purpose>(
     purposeRecord.select,

@@ -104,6 +104,15 @@ interface WorkflowRecord {
   archived: boolean
   enrolled: number
 }
+export interface SequenceSummary {
+  id: string
+  name: string
+  kind: 'guide' | 'appointment' | 'checkout'
+  revision: number
+  status: 'draft' | 'paused' | 'published' | 'archived'
+  count: number
+  purpose: string | null
+}
 export type Workflow = WorkflowRecord &
   (
     | (Omit<CheckoutWorkflowInput, 'purposeId' | 'kind'> & {
