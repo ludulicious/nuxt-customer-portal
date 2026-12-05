@@ -104,6 +104,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     )
     await db.query(await readFile(new URL('../migrations/0010_workflow_drafts.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0011_workflow_archive.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0012_marketing_workspace.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -647,6 +648,8 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     }
     await checkTopicInvitations(db, email.id)
     await checkSignupForms(db)
+    await checkMarketingWorkspace(db)
+    await checkStandaloneStorage()
   } finally {
     await pool?.end()
     await db.end()
@@ -1812,4 +1815,236 @@ async function checkStandaloneWaits(db: Client, contactId: string, purposeId: st
   await db.query('UPDATE marketing.delivery SET due_at=now() WHERE id=$1', [finalWait.id])
   assert.equal(await processDelivery(finalWait.id, undefined, '', 'en', noSend), true)
   assert.equal((await progress())?.state, 'completed')
+}
+
+async function checkMarketingWorkspace(db: Client) {
+  const { saveGuide, listGuides } = await import('../server/utils/guides')
+  const { availableFiles, fileLinks, sharedAsset } = await import('../server/utils/files')
+  const { saveMailingDraft, mailingDrafts } = await import('../server/utils/mailing-drafts')
+  const { previewBroadcast, queueBroadcast } = await import('../server/utils/repository')
+  const { savePurpose } = await import('../server/utils/purposes')
+  const { liveSignupForm, publicSignupCopy } = await import('../server/utils/signup-forms')
+  const { submitSignupForm } = await import('../server/utils/signup-submission')
+  const { processDelivery } = await import('../server/utils/delivery')
+  const { confirmTopicInvitation } = await import('../server/utils/topic-invitations')
+  const ids = [randomUUID(), randomUUID()],
+    foreign = randomUUID()
+  for (const [id, store, name] of [
+    [ids[0], 'store', 'Workbook.pdf'],
+    [ids[1], 'store', 'Audio.mp3'],
+    [foreign, 'other', 'Private.pdf']
+  ]) {
+    await db.query(
+      "INSERT INTO products.asset(id,store_id,name,size,content_type,visibility,object_key,status,ready) VALUES($1,$2,$3,123,'application/octet-stream','private',$1,'ready',true)",
+      [id, store, name]
+    )
+  }
+  assert.ok((await availableFiles('store')).every((f) => f.id !== foreign))
+  await assert.rejects(fileLinks('other', ids), { statusCode: 404 })
+  const links = await fileLinks('store', ids)
+  assert.equal(links.length, 2)
+  const topic = await savePurpose('store', { name: 'Book notes', label: { en: 'Book notes', nl: 'Boekentips' } })
+  const localized = {
+    en: { subject: 'Your files', body: '{{#if first_name}}Hi {{first_name}}{{else}}Hi there{{/if}}' },
+    nl: { subject: 'Je bestanden', body: 'Bedankt!' }
+  }
+  const guide = await saveGuide('store', {
+    name: 'Resource pack',
+    copy: {
+      en: { title: 'Study pack', description: 'PDF and audio' },
+      nl: { title: 'Studiepakket', description: 'PDF en audio' }
+    },
+    published: true,
+    askPhone: true,
+    message: localized,
+    fileIds: ids,
+    newsletterId: topic.id
+  })
+  const form = (await listGuides('store')).find((f) => f.id === guide.id)!
+  assert.ok(!(await listGuides('other')).some((f) => f.id === guide.id))
+  await db.query("UPDATE products.store SET enabled=true,mode='live' WHERE id=true")
+  assert.equal(await sharedAsset(links[0]!.url.split('/').at(-1)!), ids[0])
+  await assert.rejects(sharedAsset(ids[0]!), { statusCode: 404 })
+  const pub = publicSignupCopy(await liveSignupForm(form.slug), 'en')
+  assert.equal(pub.guide?.newsletter, 'Book notes')
+  assert.ok(!JSON.stringify(pub).includes(links[0]!.url))
+  for (const newsletter of [false, true]) {
+    const email = 'workspace' + Number(newsletter) + '@example.test'
+    const request = {
+      requestId: randomUUID(),
+      firstName: 'Sam',
+      lastName: 'van Dijk',
+      email,
+      phone: '0612345678',
+      locale: pub.locale,
+      revision: pub.revision,
+      topic: pub.topic,
+      newsletter,
+      consentLabels: { [topic.id]: pub.topic }
+    }
+    await Promise.all([submitSignupForm(form.slug, request), submitSignupForm(form.slug, request)])
+    const jobs = (
+      await db.query(
+        'SELECT d.*,c.first_name,c.last_name,c.phone FROM marketing.delivery d JOIN marketing.contact c ON c.id=d.contact_id WHERE c.email=$1',
+        [email]
+      )
+    ).rows
+    assert.equal(jobs.length, 1)
+    const job = jobs[0]
+    assert.equal(job.kind, 'guide')
+    assert.equal(job.first_name, 'Sam')
+    assert.equal(job.last_name, 'van Dijk')
+    assert.equal(job.phone, '0612345678')
+    assert.equal(!!job.topic_invitation_id, newsletter)
+    let delivered = false
+    await processDelivery(
+      job.id,
+      {
+        api_key: '',
+        webhook_secret: '',
+        sender_email: 'library@example.test',
+        sender_name: 'City Library',
+        address: 'Library Lane'
+      },
+      '',
+      'en',
+      async (_key, _id, payload) => {
+        delivered = true
+        assert.match(payload.text, /Hi Sam/)
+        for (const file of links) {
+          assert.ok(payload.html?.includes(file.url))
+          assert.ok(payload.text.includes(file.name))
+        }
+        assert.equal(payload.text.includes('/confirm-topic'), newsletter)
+        return { id: 'workspace-' + job.id, status: 200 }
+      }
+    )
+    assert.ok(delivered)
+    if (newsletter) {
+      await confirmTopicInvitation(job.topic_invitation_id)
+    }
+  }
+  const id = randomUUID(),
+    content = { name: 'Readers', purposeId: topic.id, segmentId: null, copy: localized }
+  const saved = await saveMailingDraft('store', id, content, 0)
+  assert.equal((await mailingDrafts('other')).length, 0)
+  await assert.rejects(saveMailingDraft('store', id, content, 0), { statusCode: 409 })
+  const selection = { name: content.name, draftId: id, segmentId: null, purposeId: topic.id }
+  const preview = await previewBroadcast('store', selection)
+  assert.equal(preview.count, 1)
+  assert.ok(preview.excluded! > 0)
+  await assert.rejects(previewBroadcast('other', selection), { statusCode: 404 })
+  const send = {
+    ...selection,
+    requestId: id,
+    expectedCount: preview.count,
+    expectedEmailRevision: preview.emailRevision
+  }
+  await saveMailingDraft('store', id, content, saved.revision)
+  await assert.rejects(queueBroadcast('store', send), { statusCode: 409 })
+  const reviewed = await previewBroadcast('store', selection)
+  const result = await queueBroadcast('store', { ...send, expectedEmailRevision: reviewed.emailRevision })
+  assert.equal(result.recipients, 1)
+  assert.equal(
+    (await mailingDrafts('store')).some((d) => d.id === id),
+    false
+  )
+  assert.deepEqual(await queueBroadcast('store', { ...send, expectedEmailRevision: reviewed.emailRevision }), result)
+}
+
+async function checkStandaloneStorage() {
+  const { createServer } = await import('node:http')
+  const { once } = await import('node:events')
+  const { createApp, eventHandler, toNodeListener } = await import('h3')
+  const { startUpload, finishUpload, sendAsset, uploadBunnyObject } =
+    await import('@nuxt-customer-portal/products/server/utils/storage')
+  const { fileLinks, sharedAsset } = await import('../server/utils/files')
+  const bytes = Buffer.from('Download fixture')
+  const objects = new Map<string, Buffer>()
+  const provider = createServer(async (req, res) => {
+    const key = req.url!
+    if (req.headers.accesskey !== 'fixture-storage') {
+      res.writeHead(403).end()
+      return
+    }
+    if (req.method === 'PUT') {
+      const parts: Buffer[] = []
+      for await (const part of req) {
+        parts.push(Buffer.from(part))
+      }
+      objects.set(key, Buffer.concat(parts))
+      res.writeHead(201).end()
+      return
+    }
+    const body = objects.get(key)
+    if (!body) {
+      res.writeHead(404).end()
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Length': body.length })
+    res.end(body)
+  })
+  const start = async (server: typeof provider) => {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    return 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  }
+  const endpoint = await start(provider)
+  const env = {
+    PRODUCTS_STORAGE_PROVIDER: 'bunny',
+    PRODUCTS_BUNNY_STORAGE_ZONE: 'fixture',
+    PRODUCTS_BUNNY_STORAGE_ENDPOINT: endpoint,
+    PRODUCTS_BUNNY_STORAGE_PASSWORD: 'fixture-storage',
+    PRODUCTS_S3_BUCKET: 'fixture',
+    PRODUCTS_S3_ENDPOINT: endpoint,
+    AWS_ACCESS_KEY_ID: 'fixture-access',
+    AWS_SECRET_ACCESS_KEY: 'fixture-secret'
+  }
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]))
+  const app = createApp()
+  const portal = createServer(toNodeListener(app))
+  try {
+    Object.assign(process.env, env)
+    const file = { name: 'notes.txt', contentType: 'text/plain', size: bytes.length, visibility: 'private' }
+    const signed = await startUpload('store', null, file)
+    assert.equal(signed.method, 'PUT')
+    await assert.rejects(finishUpload('other', null, signed.id), { statusCode: 404 })
+    app.use(
+      '/upload',
+      eventHandler((event) => uploadBunnyObject(event, 'store', null, signed.id))
+    )
+    app.use(
+      '/download',
+      eventHandler((event) => sendAsset(event, signed.id, true))
+    )
+    const origin = await start(portal)
+    const response = await fetch(origin + '/upload', { method: 'PUT', body: bytes })
+    assert.ok(response.ok)
+    assert.equal((await finishUpload('store', null, signed.id)).status, 'ready')
+    assert.equal((await finishUpload('store', null, signed.id)).status, 'ready')
+    const [link] = await fileLinks('store', [signed.id])
+    assert.equal(await sharedAsset(link!.url.split('/').at(-1)!), signed.id)
+    const download = await fetch(origin + '/download')
+    assert.equal(await download.text(), bytes.toString())
+    assert.match(download.headers.get('content-disposition') ?? '', /attachment.*notes.txt/)
+    process.env.PRODUCTS_STORAGE_PROVIDER = 's3'
+    const s3 = await startUpload('store', null, file)
+    assert.equal(s3.method, 'POST')
+    assert.equal(s3.fields['Content-Type'], 'text/plain')
+    assert.match(s3.fields.key!, /^products\/staging\/store\/files\//)
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        Reflect.deleteProperty(process.env, key)
+      } else {
+        process.env[key] = value
+      }
+    }
+    portal.closeAllConnections()
+    if (portal.listening) {
+      await new Promise<void>((resolve) => portal.close(() => resolve()))
+    }
+    provider.closeAllConnections()
+    await new Promise<void>((resolve) => provider.close(() => resolve()))
+  }
 }

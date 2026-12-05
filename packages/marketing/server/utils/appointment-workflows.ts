@@ -189,6 +189,7 @@ function appointmentMessage(job: ScheduledJob, fallback: Locale): AppointmentWor
     locale,
     copy,
     values: {
+      first_name: job.first_name || '',
       contact_name: emailRecipientName({ firstName: job.first_name, displayName: job.name, email: job.email }),
       contact_email: job.email,
       appointment_title: job.title,

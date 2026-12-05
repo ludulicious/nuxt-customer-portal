@@ -22,6 +22,7 @@ await loadLocaleMessages(form.value.locale)
 const copy = (key: string) => t(`marketing.signup.${key}`, {}, { locale: form.value?.locale })
 useHead(() => ({ title: form.value?.title, htmlAttrs: { lang: form.value?.locale } }))
 const sent = ref<string>()
+const requestId = ref('')
 const busy = ref(false)
 const failure = ref('')
 async function submit(input: SignupSubmission) {
@@ -39,11 +40,22 @@ async function submit(input: SignupSubmission) {
           : []
       )
     )
+    if (current.guide?.newsletterId && current.guide.newsletter && input.newsletter) {
+      consentLabels[current.guide.newsletterId] = current.guide.newsletter
+    }
+    requestId.value ||= crypto.randomUUID()
     await $fetch<unknown, string>(path, {
       method: 'POST',
-      body: { ...input, revision: current.revision, locale: current.locale, topic: current.topic, consentLabels }
+      body: {
+        ...input,
+        requestId: requestId.value,
+        revision: current.revision,
+        locale: current.locale,
+        topic: current.topic,
+        consentLabels
+      }
     })
-    sent.value = Object.keys(consentLabels).length ? 'sentMultiple' : 'sent'
+    sent.value = current.guide ? 'guideSent' : Object.keys(consentLabels).length ? 'sentMultiple' : 'sent'
   } catch (error) {
     const response = error as { statusCode?: number; data?: { data?: { code?: string } } }
     if (response.data?.data?.code === 'SIGNUP_FORM_CHANGED') {
@@ -70,9 +82,11 @@ async function submit(input: SignupSubmission) {
         >{{ language === 'nl' ? 'Nederlands' : 'English' }}</NuxtLink
       >
     </nav>
+    <MarketingBrand v-if="form.guide" class="mb-6" />
     <UCard>
-      <template #header>
-        <h1 class="text-xl font-semibold">{{ form.title }}</h1>
+      <template #header
+        ><UIcon v-if="form.guide" name="i-lucide-files" class="mb-3 size-8 text-primary" />
+        <h1 class="font-serif text-3xl font-semibold">{{ form.title }}</h1>
       </template>
       <MarketingAlert v-if="sent" :title="copy(sent)" color="success" />
       <template v-else>

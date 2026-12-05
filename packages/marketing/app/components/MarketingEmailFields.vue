@@ -203,6 +203,7 @@ async function focusError(event: { errors: Array<{ name?: string }> }) {
               <p class="break-words">{{ t('marketing.confirmationButtonHelp', { button: confirmButtonExample }) }}</p>
             </template>
           </UFormField>
+          <MarketingFiles @insert="fields.body = [fields.body, $event].filter(Boolean).join('\n\n')" />
           <p class="text-sm text-muted">{{ t('marketing.conditionalHelp', conditionalExample) }}</p>
           <UButton
             type="button"

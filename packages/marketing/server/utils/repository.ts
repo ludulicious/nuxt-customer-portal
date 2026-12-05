@@ -1,3 +1,7 @@
+import { appointmentStarters } from '../../shared/appointment-samples'
+import { mailingDraft } from './mailing-drafts'
+import { marketingEmailSchema } from '../../shared/validation'
+import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import type { PoolClient, QueryResultRow } from 'pg'
@@ -65,7 +69,7 @@ export async function paginated<T extends QueryResultRow>(
 }
 
 const contactRecord = {
-  select: `c.id,c.email,c.name,c.locale,c.status,
+  select: `c.id,c.email,c.name,c.first_name AS "firstName",c.last_name AS "lastName",c.phone,c.locale,c.status,
    EXISTS(SELECT 1 FROM marketing.client_contact WHERE store_id=c.store_id AND contact_id=c.id) AS client,
    ARRAY(SELECT purpose_id FROM marketing.permission WHERE contact_id=c.id AND granted_at IS NOT NULL AND (withdrawn_at IS NULL OR granted_at>withdrawn_at)) AS purposes,
    (c.status IN ('unsubscribed','suppressed') OR (c.status='pending' AND c.withdrawn_at IS NOT NULL)) AS "invitationBlocked",
@@ -106,7 +110,10 @@ const workflowRecord = {
   prefix: 'w.'
 }
 const purposeRecord = {
-  select: 'id,name,label,invitation_email_id AS "invitationEmailId"',
+  select: `id,name,label,invitation_email_id AS "invitationEmailId",
+ (SELECT count(*)::int FROM marketing.permission x JOIN marketing.contact c ON c.id=x.contact_id WHERE x.purpose_id=purpose.id AND c.status='confirmed' AND x.granted_at IS NOT NULL AND (x.withdrawn_at IS NULL OR x.granted_at>x.withdrawn_at)) AS confirmed,
+ (SELECT count(DISTINCT contact_id)::int FROM marketing.topic_invitation i WHERE i.purpose_id=purpose.id AND i.confirmed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>now() AND NOT EXISTS (SELECT 1 FROM marketing.permission x WHERE x.contact_id=i.contact_id AND x.purpose_id=i.purpose_id AND x.granted_at IS NOT NULL AND (x.withdrawn_at IS NULL OR x.granted_at>x.withdrawn_at))) AS pending,
+ ARRAY(SELECT f.name FROM marketing.signup_form f WHERE f.store_id=purpose.store_id AND (f.purpose_id=purpose.id OR f.guide->>'newsletterId'=purpose.id OR EXISTS(SELECT 1 FROM jsonb_array_elements(f.questions) q WHERE q->>'purposeId'=purpose.id)) UNION SELECT w.name FROM marketing.workflow w LEFT JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision WHERE w.store_id=purpose.store_id AND w.archived_at IS NULL AND (w.draft->>'purposeId'=purpose.id OR v.purpose_id=purpose.id)) AS uses`,
   from: 'marketing.purpose',
   prefix: ''
 }
@@ -117,8 +124,9 @@ const signupFormRecord = {
 }
 const emailRecord = { select: 'id,name,kind,revision,copy', from: 'marketing.email_definition', prefix: '' }
 const broadcastRecord = {
-  select: 'b.id,b.name,s.name AS segment,p.name AS purpose,b.recipient_count AS recipients,b.created_at AS "createdAt"',
-  from: 'marketing.broadcast b JOIN marketing.segment s ON s.id=b.segment_id LEFT JOIN marketing.purpose p ON p.id=b.purpose_id',
+  select: `(SELECT count(*)::int FROM marketing.delivery d WHERE d.broadcast_id=b.id AND d.status='delivered') AS delivered,
+ (SELECT count(*)::int FROM marketing.delivery d WHERE d.broadcast_id=b.id AND d.status IN ('failed','bounced','complained')) AS failed,b.id,b.name,s.name AS segment,p.name AS purpose,b.recipient_count AS recipients,b.created_at AS "createdAt"`,
+  from: 'marketing.broadcast b LEFT JOIN marketing.segment s ON s.id=b.segment_id LEFT JOIN marketing.purpose p ON p.id=b.purpose_id',
   prefix: 'b.'
 }
 const detailQueries = {
@@ -137,7 +145,7 @@ export async function getMarketingRecord<Resource extends MarketingResource>(
 ) {
   const { select, from, prefix } = detailQueries[resource]
   const [record] = await rows<MarketingRecords[Resource]>(
-    `SELECT ${select} FROM ${from} WHERE ${prefix}store_id=$1 AND ${prefix}id=$2`,
+    `SELECT ${select} FROM ${from} WHERE ${prefix}store_id=$1 AND ${prefix}id=$2 ${resource === 'signup-forms' ? 'AND guide IS NULL' : ''}`,
     [storeId, id]
   )
   if (!record) {
@@ -191,7 +199,7 @@ export const listSignupForms = (storeId: string, query: Query) =>
   paginated<SignupForm>(
     signupFormRecord.select,
     signupFormRecord.from,
-    'store_id=$1 AND name ILIKE $2',
+    'guide IS NULL AND store_id=$1 AND name ILIKE $2',
     'lower(name),id',
     storeId,
     query
@@ -220,29 +228,34 @@ export const listBroadcasts = (storeId: string, query: Query) =>
     storeId,
     query
   )
-export const listDeliveries = (storeId: string, query: Query) =>
+export const listDeliveries = (
+  storeId: string,
+  query: Query & { status?: string; broadcast?: string; internal?: boolean }
+) =>
   paginated<Delivery>(
-    'd.id,d.email,d.kind,d.status,d.error,d.created_at AS "createdAt"',
-    `(SELECT d.id,d.store_id,c.email,CASE
+    'd.id,d.title,d.email,d.kind,d.status,d.error,d.created_at AS "createdAt"',
+    `(SELECT d.id,d.store_id,c.email,COALESCE(b.name,w.name,f.name) AS title,d.broadcast_id,CASE
        WHEN d.segment_id IS NOT NULL THEN 'segment'
        WHEN v.steps->d.step->'action'->>'type'='wait' THEN 'wait'
        ELSE d.kind END AS kind,
        CASE WHEN d.status='queued' AND w.archived_at IS NOT NULL THEN 'skipped' ELSE d.status END AS status,
        d.error,d.created_at
        FROM marketing.delivery d JOIN marketing.contact c ON c.id=d.contact_id
+       LEFT JOIN marketing.broadcast b ON b.id=d.broadcast_id LEFT JOIN marketing.signup_form f ON f.id=d.guide_form_id
        LEFT JOIN marketing.enrollment e ON e.id=d.enrollment_id
        LEFT JOIN marketing.workflow w ON w.id=e.workflow_id AND w.store_id=e.store_id
        LEFT JOIN marketing.workflow_version v ON v.workflow_id=e.workflow_id AND v.revision=e.revision
        UNION ALL
-       SELECT a.id,r.store_id,r.email,'appointment',
+       SELECT a.id,r.store_id,r.email,w.name,NULL,'appointment',
          CASE WHEN a.status='queued' AND w.archived_at IS NOT NULL THEN 'skipped' ELSE a.status END,
          a.error,a.created_at
        FROM marketing.appointment_delivery a JOIN marketing.appointment_run r ON r.id=a.run_id
        JOIN marketing.workflow w ON w.id=r.workflow_id AND w.store_id=r.store_id) d`,
-    'd.store_id=$1 AND d.email ILIKE $2',
+    `d.store_id=$1 AND (d.email ILIKE $2 OR d.title ILIKE $2) AND ($3::text IS NULL OR d.status=$3 OR ($3='failed' AND d.status IN ('bounced','complained'))) AND ($4::text IS NULL OR d.broadcast_id=$4) AND ($5::text='all' OR d.kind NOT IN ('wait','segment'))`,
     'd.created_at DESC,d.id',
     storeId,
-    query
+    query,
+    [query.status ?? null, query.broadcast ?? null, query.internal === false ? 'messages' : 'all']
   )
 export async function marketingOptions(storeId: string) {
   const [segments, workflows, purposes] = await Promise.all([
@@ -382,6 +395,11 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput & { pub
         tx
       )
       const copies = new Map(definitions.map((email) => [email.id, email.copy]))
+      if (kind === 'appointment') {
+        for (const starter of appointmentStarters) {
+          copies.set(starter.id, starter.copy)
+        }
+      }
       const targets = await rows<Choice>(
         'SELECT id,name FROM marketing.segment WHERE store_id=$1 AND id=ANY($2::text[]) FOR SHARE',
         [storeId, orderedSteps.flatMap(({ action }) => (action.type === 'add-to-segment' ? [action.segmentId] : []))],
@@ -489,7 +507,7 @@ async function replaceSignupTriggers(
         }))
       : existing)
   const forms = await rows<Pick<SignupFormOption, 'id' | 'purposeId' | 'questions'>>(
-    'SELECT id,purpose_id AS "purposeId",questions FROM marketing.signup_form WHERE store_id=$1 AND id=ANY($2::text[]) ORDER BY id FOR SHARE',
+    `SELECT id,COALESCE(purpose_id,guide->>'newsletterId') AS "purposeId",questions FROM marketing.signup_form WHERE store_id=$1 AND id=ANY($2::text[]) ORDER BY id FOR SHARE`,
     [storeId, selected.map(({ formId }) => formId)],
     tx
   )
@@ -737,24 +755,46 @@ export async function enrollManually(storeId: string, workflowId: string, contac
   })
 }
 
-export async function marketingRecipients(storeId: string, segmentId: string, purposeId: string, tx?: PoolClient) {
-  const [segment] = await rows<{ id: string; recipients: string[] }>(
-    `SELECT s.id,ARRAY(
-       SELECT c.id FROM marketing.membership m JOIN marketing.contact c ON c.id=m.contact_id
-       JOIN marketing.permission p ON p.store_id=c.store_id AND p.contact_id=c.id
-       WHERE m.segment_id=s.id AND c.status='confirmed' AND p.purpose_id=$3
-         AND p.granted_at IS NOT NULL AND (p.withdrawn_at IS NULL OR p.granted_at>p.withdrawn_at) ORDER BY c.id
-     ) AS recipients FROM marketing.segment s WHERE s.store_id=$1 AND s.id=$2`,
+async function audience(storeId: string, segmentId: string | null, purposeId: string, tx?: PoolClient) {
+  if (segmentId) {
+    const [segment] = await rows(
+      'SELECT id FROM marketing.segment WHERE store_id=$1 AND id=$2',
+      [storeId, segmentId],
+      tx
+    )
+    if (!segment) {
+      throw notFound()
+    }
+  }
+  const [result] = await rows<{ recipients: string[]; total: number }>(
+    `SELECT count(*)::int AS total,
+ COALESCE(array_agg(c.id ORDER BY c.id) FILTER (WHERE c.status='confirmed' AND p.granted_at IS NOT NULL AND (p.withdrawn_at IS NULL OR p.granted_at>p.withdrawn_at)),ARRAY[]::text[]) AS recipients
+ FROM marketing.contact c LEFT JOIN marketing.permission p ON p.store_id=c.store_id AND p.contact_id=c.id AND p.purpose_id=$3
+ WHERE c.store_id=$1 AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM marketing.membership m WHERE m.segment_id=$2 AND m.contact_id=c.id))`,
     [storeId, segmentId, purposeId],
     tx
   )
-  if (!segment) {
-    throw notFound()
-  }
-  return segment.recipients
+  return result!
+}
+export async function marketingRecipients(
+  storeId: string,
+  segmentId: string | null,
+  purposeId: string,
+  tx?: PoolClient
+) {
+  return (await audience(storeId, segmentId, purposeId, tx)).recipients
 }
 
-async function getBroadcastEmail(storeId: string, emailId: string, tx?: PoolClient) {
+async function getBroadcastEmail(storeId: string, input: BroadcastInput, tx?: PoolClient) {
+  if (input.draftId) {
+    const { content, revision } = await mailingDraft(storeId, input.draftId, tx)
+    if (content.segmentId !== input.segmentId || content.purposeId !== input.purposeId || content.name !== input.name) {
+      throw createError({ statusCode: 409 })
+    }
+    const email = parseInput(marketingEmailSchema, { kind: 'marketing', name: content.name, copy: content.copy })
+    return { revision, copy: { ...email.copy, format: 'markdown' as const } }
+  }
+  const emailId = input.emailId
   const [email] = await rows<MarketingEmail>(
     `SELECT id,name,kind,revision,copy FROM marketing.email_definition WHERE store_id=$1 AND id=$2 AND kind='marketing'`,
     [storeId, emailId],
@@ -767,9 +807,9 @@ async function getBroadcastEmail(storeId: string, emailId: string, tx?: PoolClie
 }
 
 export async function previewBroadcast(storeId: string, input: BroadcastInput): Promise<BroadcastPreview> {
-  const [email, recipients] = await Promise.all([
-    getBroadcastEmail(storeId, input.emailId),
-    marketingRecipients(storeId, input.segmentId, input.purposeId),
+  const [email, selection] = await Promise.all([
+    getBroadcastEmail(storeId, input),
+    audience(storeId, input.segmentId, input.purposeId),
     requirePurpose(storeId, input.purposeId)
   ])
   const messages: BroadcastPreview['messages'] = {}
@@ -778,7 +818,12 @@ export async function previewBroadcast(storeId: string, input: BroadcastInput): 
       messages[language] = previewMarketingEmail(email.copy[language], language, email.copy.format)
     }
   }
-  return { count: recipients.length, emailRevision: email.revision, messages }
+  return {
+    count: selection.recipients.length,
+    excluded: selection.total - selection.recipients.length,
+    emailRevision: email.revision,
+    messages
+  }
 }
 
 export async function queueBroadcast(storeId: string, input: SendBroadcastInput) {
@@ -792,7 +837,10 @@ export async function queueBroadcast(storeId: string, input: SendBroadcastInput)
     if (previous) {
       return previous
     }
-    const email = await getBroadcastEmail(storeId, input.emailId, tx)
+    if (input.draftId && input.requestId !== input.draftId) {
+      throw createError({ statusCode: 400 })
+    }
+    const email = await getBroadcastEmail(storeId, input, tx)
     if (email.revision !== input.expectedEmailRevision) {
       throw createError({ statusCode: 409, message: 'The email changed. Preview the send again.' })
     }
@@ -811,6 +859,9 @@ export async function queueBroadcast(storeId: string, input: SendBroadcastInput)
        FROM unnest($4::text[], $5::text[]) AS ids(id,contact)`,
       [storeId, input.requestId, email.copy, recipients.map(() => randomUUID()), recipients]
     )
+    if (input.draftId) {
+      await tx.query('DELETE FROM marketing.mailing_draft WHERE store_id=$1 AND id=$2', [storeId, input.draftId])
+    }
     return { id: input.requestId, recipients: recipients.length }
   })
 }

@@ -16,7 +16,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import { organization, user } from '@nuxt-customer-portal/core/schema'
 import type { FormAnswerSnapshot } from '@nuxt-customer-portal/core/shared/forms'
-import { checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
+import { asset, checkoutForm, orders } from '@nuxt-customer-portal/products/schema'
 import type { AppointmentWorkflowInput, EmailKind, SignupTrigger, WorkflowDraftInput } from '../../../shared/validation'
 import type { EmailSnapshot, Purpose, SignupForm, StoredWorkflowStep } from '../../../shared/types'
 
@@ -44,6 +44,9 @@ export const contact = schema.table(
     storeId: storeId(),
     email: text('email').notNull(),
     name: text('name').notNull(),
+    firstName: text('first_name'),
+    lastName: text('last_name'),
+    phone: text('phone'),
     locale: text('locale').notNull(),
     status: text('status').notNull().default('none'),
     confirmationToken: text('confirmation_token').unique(),
@@ -100,7 +103,8 @@ export const signupForm = schema.table(
     storeId: storeId(),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
-    purposeId: text('purpose_id').notNull(),
+    purposeId: text('purpose_id'),
+    guide: jsonb('guide'),
     copy: jsonb('copy').$type<SignupForm['copy']>().notNull(),
     questions: jsonb('questions').$type<SignupForm['questions']>().notNull().default([]),
     revision: integer('revision').notNull().default(1),
@@ -109,6 +113,7 @@ export const signupForm = schema.table(
   (t) => [
     unique().on(t.storeId, t.id),
     unique().on(t.storeId, t.slug),
+    check('signup_form_purpose_or_guide', sql`${t.purposeId} IS NOT NULL OR ${t.guide} IS NOT NULL`),
     foreignKey({ columns: [t.storeId, t.purposeId], foreignColumns: [purpose.storeId, purpose.id] })
   ]
 )
@@ -355,12 +360,23 @@ export const source = schema.table(
       .where(sql`NOT ${t.processed}`)
   ]
 )
+export const mailingDraft = schema.table(
+  'mailing_draft',
+  {
+    id: id(),
+    storeId: storeId(),
+    content: jsonb('content').notNull(),
+    revision: integer('revision').notNull().default(1),
+    updatedAt: timestampColumn('updated_at').notNull().defaultNow()
+  },
+  (t) => [index('marketing_draft_updated').on(t.storeId, t.updatedAt.desc())]
+)
 export const broadcast = schema.table(
   'broadcast',
   {
     id: id(),
     storeId: text('store_id').notNull(),
-    segmentId: text('segment_id').notNull(),
+    segmentId: text('segment_id'),
     name: text('name').notNull(),
     copy: jsonb('copy').$type<EmailSnapshot>().notNull(),
     purposeId: text('purpose_id'),
@@ -378,6 +394,8 @@ export const delivery = schema.table(
     id: id(),
     storeId: text('store_id').notNull(),
     contactId: text('contact_id').notNull(),
+    guideFormId: text('guide_form_id'),
+    guideMessage: jsonb('guide_message'),
     dedupeKey: text('dedupe_key').notNull().unique(),
     kind: text('kind').notNull(),
     enrollmentId: text('enrollment_id').references(() => enrollment.id),
@@ -402,8 +420,19 @@ export const delivery = schema.table(
       columns: [t.storeId, t.contactId, t.topicInvitationId],
       foreignColumns: [topicInvitation.storeId, topicInvitation.contactId, topicInvitation.id]
     }),
-    check('delivery_kind_check', sql`${t.kind} IN ('confirmation','topic-invitation','workflow','broadcast')`),
-    check('delivery_topic_invitation_check', sql`(${t.kind}='topic-invitation')=(${t.topicInvitationId} IS NOT NULL)`),
+    foreignKey({ columns: [t.storeId, t.guideFormId], foreignColumns: [signupForm.storeId, signupForm.id] }),
+    check(
+      'delivery_guide_check',
+      sql`(${t.kind}='guide')=(${t.guideFormId} IS NOT NULL AND ${t.guideMessage} IS NOT NULL)`
+    ),
+    index('marketing_guide_requests')
+      .on(t.storeId, t.guideFormId, t.contactId, t.createdAt.desc())
+      .where(sql`${t.guideFormId} IS NOT NULL`),
+    check('delivery_kind_check', sql`${t.kind} IN ('guide','confirmation','topic-invitation','workflow','broadcast')`),
+    check(
+      'delivery_topic_invitation_check',
+      sql`${t.kind}='guide' OR (${t.kind}='topic-invitation')=(${t.topicInvitationId} IS NOT NULL)`
+    ),
     foreignKey({ columns: [t.storeId, t.segmentId], foreignColumns: [segment.storeId, segment.id] }),
     check(
       'delivery_segment_check',
@@ -477,4 +506,16 @@ export const webhook = schema.table(
     createdAt: createdAt()
   },
   (t) => [primaryKey({ columns: [t.storeId, t.id] })]
+)
+
+export const sharedDownload = schema.table(
+  'shared_download',
+  {
+    token: text('token').primaryKey(),
+    storeId: storeId(),
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => asset.id, { onDelete: 'cascade' })
+  },
+  (t) => [unique().on(t.storeId, t.assetId)]
 )

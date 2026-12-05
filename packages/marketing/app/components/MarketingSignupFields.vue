@@ -12,7 +12,14 @@ const props = defineProps<{
 const emit = defineEmits<{ submit: [input: SignupSubmission] }>()
 const { t } = useI18n()
 const copy = (key: string) => t(`marketing.signup.${key}`, {}, { locale: props.form.locale })
-const state = reactive({ name: '', email: '', answers: {} as Record<string, FormAnswer | undefined> })
+const state = reactive({
+  firstName: '',
+  lastName: '',
+  phone: '',
+  newsletter: false,
+  email: '',
+  answers: {} as Record<string, FormAnswer | undefined>
+})
 const previewComplete = ref(false)
 const schema = useProductFormSchema(
   computed(() =>
@@ -30,7 +37,10 @@ const schema = useProductFormSchema(
 function submit(input: SignupSubmission) {
   if (props.preview) {
     previewComplete.value = true
-    state.name = ''
+    state.firstName = ''
+    state.lastName = ''
+    state.phone = ''
+    state.newsletter = false
     state.email = ''
     state.answers = {}
   } else {
@@ -48,9 +58,17 @@ function submit(input: SignupSubmission) {
     </template>
   </MarketingAlert>
   <UForm v-else :schema="schema" :state="state" novalidate class="space-y-4" @submit="submit($event.data)">
-    <UFormField name="name" :label="copy('name')" required>
-      <UInput v-model="state.name" autocomplete="name" class="w-full" :disabled="busy" />
-    </UFormField>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <UFormField name="firstName" :label="copy('firstName')"
+        ><UInput v-model="state.firstName" autocomplete="given-name" class="w-full" :disabled="busy"
+      /></UFormField>
+      <UFormField name="lastName" :label="copy('lastName')"
+        ><UInput v-model="state.lastName" autocomplete="family-name" class="w-full" :disabled="busy"
+      /></UFormField>
+    </div>
+    <UFormField v-if="form.guide?.askPhone" name="phone" :label="copy('phone')"
+      ><UInput v-model="state.phone" type="tel" autocomplete="tel" class="w-full" :disabled="busy"
+    /></UFormField>
     <UFormField name="email" :label="copy('email')" required>
       <UInput v-model="state.email" type="email" autocomplete="email" class="w-full" :disabled="busy" />
     </UFormField>
@@ -61,9 +79,16 @@ function submit(input: SignupSubmission) {
       :locale="form.locale"
       :question="question"
     />
-    <p class="text-sm text-muted">
+    <UCheckbox
+      v-if="form.guide?.newsletter"
+      v-model="state.newsletter"
+      :label="t('marketing.signup.subscribe', { topic: form.guide.newsletter }, { locale: form.locale })"
+    />
+    <p v-if="!form.guide" class="text-sm text-muted">
       {{ signupConsentText(form.locale, form.topic) }}
     </p>
-    <UButton type="submit" :loading="busy" class="justify-center" block>{{ copy('submit') }}</UButton>
+    <UButton type="submit" :loading="busy" class="justify-center" block>{{
+      form.guide && form.button ? form.button : copy(form.guide ? 'guideButton' : 'submit')
+    }}</UButton>
   </UForm>
 </template>

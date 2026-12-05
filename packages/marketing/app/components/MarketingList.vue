@@ -2,6 +2,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 
 defineProps<{
+  hasExtraItems?: boolean
   title: string
   description?: string
   icon: string
@@ -30,16 +31,32 @@ const emit = defineEmits<{
   clearFilters: []
 }>()
 const { t } = useI18n()
+const route = useRoute()
+const management = computed(() =>
+  ['segments', 'purposes', 'deliveries', 'emails', 'signup-forms'].includes(route.path.split('/').at(-1) ?? '')
+)
 </script>
 
 <template>
-  <ProductsShell :title="title" :subtitle="description" :icon="icon" constrained>
+  <ProductsShell class="marketing-collection" :title="title" :subtitle="description" :icon="icon" constrained>
+    <template v-if="management" #back
+      ><UButton
+        variant="link"
+        color="neutral"
+        size="sm"
+        class="self-start"
+        icon="i-lucide-arrow-left"
+        to="/admin/marketing/management"
+        >{{ t('marketing.studio.management') }}</UButton
+      ></template
+    >
     <template v-if="createTo && createLabel && (total || filtered)" #actions>
       <UButton icon="i-lucide-plus" color="neutral" variant="outline" size="sm" :to="createTo">
         {{ createLabel }}
       </UButton>
     </template>
     <template #controls>
+      <slot name="intro" />
       <PortalListToolbar
         v-model:search="search"
         :search-placeholder="t('marketing.search')"
@@ -58,7 +75,7 @@ const { t } = useI18n()
       <slot />
       <USkeleton v-if="pending" class="h-16" />
       <UEmpty
-        v-else-if="!total && !loadError"
+        v-else-if="!total && !loadError && !hasExtraItems"
         :icon="filtered ? 'i-lucide-search' : icon"
         :title="filtered ? t('marketing.empty') : emptyTitle"
         :description="
@@ -94,3 +111,12 @@ const { t } = useI18n()
     </template>
   </ProductsShell>
 </template>
+
+<style scoped>
+.marketing-collection :deep(header h1) {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.8rem, 3vw, 2.7rem);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+</style>

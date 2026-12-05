@@ -33,6 +33,7 @@ const emailDefinition: PortalEmailDefinition = {
 
 function markdownValues(values: AppointmentEmailValues) {
   return {
+    first_name: escapeMarkdown(values.first_name ?? ''),
     contact_name: escapeMarkdown(values.contact_name),
     contact_email: escapeMarkdown(values.contact_email),
     appointment_title: escapeMarkdown(values.appointment_title),

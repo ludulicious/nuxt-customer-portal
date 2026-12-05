@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appointmentStarters } from '../../shared/appointment-samples'
 import type { Workflow, WorkflowStep } from '../../shared/types'
 import type { WorkflowDraftInput } from '../../shared/validation'
 import { workflowDuration } from '../../shared/workflow-timing'
@@ -14,7 +15,14 @@ const [emailData, triggerData, optionsData, signupData, productData] = await Pro
   useAsyncData('marketing:signup-form-options', api.signupFormOptions),
   useAsyncData('marketing:appointment-products', api.appointmentProducts)
 ])
-const emails = emailData.data
+const emails = computed(() => [
+  ...(emailData.data.value ?? []),
+  ...appointmentStarters.map(({ id, kind, copy }) => ({
+    id,
+    kind,
+    name: copy[locale.value === 'nl' ? 'nl' : 'en'].subject
+  }))
+])
 const checkoutForms = triggerData.data
 const options = optionsData.data
 const signupForms = signupData.data
@@ -153,14 +161,15 @@ async function change(input?: WorkflowDraftInput, intent: 'draft' | 'publish' | 
           </UButton>
         </div>
       </div>
-      <h2 class="mt-6 font-semibold">{{ t('marketing.workflowSequence') }}</h2>
-      <ol class="mt-3 list-decimal space-y-3 pl-5">
-        <li v-for="(step, index) in workflow.steps" :key="index">
+      <h2 class="mt-6 font-serif text-2xl font-semibold">{{ t('marketing.workflowSequence') }}</h2>
+      <ol class="mt-3 list-decimal space-y-3 border-l border-primary/30 pl-7">
+        <li v-for="(step, index) in workflow.steps" :key="index" class="rounded-lg border border-default p-3">
           <p>{{ stepName(step) }}</p>
           <p v-if="stepTiming(step)" class="text-sm text-muted">{{ stepTiming(step) }}</p>
         </li>
       </ol>
     </UCard>
+    <MarketingBookingProgress v-if="!editing && appointment" :workflow-id="appointment.id" />
   </div>
   <MarketingAppointmentSchedulePreview
     v-if="previewOpen && appointment"

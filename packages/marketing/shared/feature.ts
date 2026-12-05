@@ -7,10 +7,31 @@ export const marketingFeature: PortalFeatureDefinition<'manage'> = {
       id: 'marketing',
       labelKey: 'marketing.title',
       icon: 'i-lucide-mail',
-      to: '/admin/marketing/contacts',
+      to: '/admin/marketing',
       routePrefixes: ['/admin/marketing'],
       audiences: ['providerAdmin'],
       menuItems: [
+        {
+          id: 'overview',
+          icon: 'i-lucide-layout-dashboard',
+          labelKey: 'marketing.studio.overview',
+          to: '/admin/marketing',
+          audiences: ['providerAdmin']
+        },
+        {
+          id: 'broadcasts',
+          icon: 'i-lucide-mail',
+          labelKey: 'marketing.broadcasts',
+          to: '/admin/marketing/broadcasts',
+          audiences: ['providerAdmin']
+        },
+        {
+          id: 'workflows',
+          icon: 'i-lucide-list-tree',
+          labelKey: 'marketing.workflows',
+          to: '/admin/marketing/workflows',
+          audiences: ['providerAdmin']
+        },
         {
           id: 'contacts',
           icon: 'i-lucide-users',
@@ -19,59 +40,10 @@ export const marketingFeature: PortalFeatureDefinition<'manage'> = {
           audiences: ['providerAdmin']
         },
         {
-          id: 'segments',
-          icon: 'i-lucide-tags',
-          labelKey: 'marketing.segments',
-          to: '/admin/marketing/segments',
-          audiences: ['providerAdmin']
-        },
-        {
-          id: 'signup-forms',
-          icon: 'i-lucide-list-checks',
-          labelKey: 'marketing.signup.forms',
-          to: '/admin/marketing/signup-forms',
-          audiences: ['providerAdmin']
-        },
-        {
-          id: 'purposes',
-          icon: 'i-lucide-shield-check',
-          labelKey: 'marketing.purposes',
-          to: '/admin/marketing/purposes',
-          audiences: ['providerAdmin']
-        },
-        {
-          id: 'emails',
-          icon: 'i-lucide-file-text',
-          labelKey: 'marketing.emails',
-          to: '/admin/marketing/emails',
-          audiences: ['providerAdmin']
-        },
-        {
-          id: 'workflows',
-          icon: 'i-lucide-workflow',
-          labelKey: 'marketing.workflows',
-          to: '/admin/marketing/workflows',
-          audiences: ['providerAdmin']
-        },
-        {
-          id: 'broadcasts',
-          icon: 'i-lucide-send',
-          labelKey: 'marketing.broadcasts',
-          to: '/admin/marketing/broadcasts',
-          audiences: ['providerAdmin']
-        },
-        {
-          id: 'deliveries',
-          icon: 'i-lucide-inbox',
-          labelKey: 'marketing.deliveries',
-          to: '/admin/marketing/deliveries',
-          audiences: ['providerAdmin']
-        },
-        {
-          id: 'settings',
+          id: 'management',
           icon: 'i-lucide-settings-2',
-          labelKey: 'marketing.workspaceSettings',
-          to: '/admin/marketing/settings',
+          labelKey: 'marketing.studio.management',
+          to: '/admin/marketing/management',
           audiences: ['providerAdmin']
         }
       ]

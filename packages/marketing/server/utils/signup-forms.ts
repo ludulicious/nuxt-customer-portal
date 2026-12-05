@@ -12,7 +12,7 @@ import { checkoutPurposeLabels, purposeLabel, requirePurpose } from './purposes'
 const formColumns = 'id,name,slug,purpose_id AS "purposeId",copy,published,revision,questions'
 export const listSignupFormOptions = (storeId: string) =>
   rows<SignupFormOption>(
-    'SELECT id,name,purpose_id AS "purposeId",questions FROM marketing.signup_form WHERE store_id=$1 ORDER BY lower(name),id',
+    `SELECT id,name,COALESCE(purpose_id,guide->>'newsletterId') AS "purposeId",questions FROM marketing.signup_form WHERE store_id=$1 AND (purpose_id IS NOT NULL OR guide->>'newsletterId' IS NOT NULL) ORDER BY lower(name),id`,
     [storeId]
   )
 
@@ -29,7 +29,7 @@ export async function saveSignupForm(storeId: string, input: SignupFormInput, id
     await requirePurpose(storeId, input.purposeId, tx)
     if (id) {
       const [current] = await rows<SignupForm>(
-        `SELECT ${formColumns} FROM marketing.signup_form WHERE store_id=$1 AND id=$2 FOR UPDATE`,
+        `SELECT ${formColumns} FROM marketing.signup_form WHERE store_id=$1 AND id=$2 AND guide IS NULL FOR UPDATE`,
         [storeId, id],
         tx
       )
@@ -99,6 +99,7 @@ interface LiveSignupForm {
   id: string
   store_id: string
   purpose_id: string
+  guide: Pick<import('../../shared/workspace').Guide, 'newsletterId' | 'fileIds' | 'askPhone' | 'message'> | null
   revision: number
   copy: SignupForm['copy']
   questions: SignupForm['questions']
@@ -110,7 +111,7 @@ interface LiveSignupForm {
 
 export async function liveSignupForm(slug: string, tx?: PoolClient) {
   const [form] = await rows<LiveSignupForm>(
-    `SELECT f.id,f.store_id,f.purpose_id,f.revision,f.copy,f.questions,s.default_locale,s.languages,p.label,
+    `SELECT f.id,f.store_id,f.purpose_id,f.guide,f.revision,f.copy,f.questions,s.default_locale,s.languages,p.label,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',q.id,'label',q.label))
          FROM marketing.purpose q WHERE q.store_id=f.store_id AND q.id IN (
            SELECT question->>'purposeId' FROM jsonb_array_elements(f.questions) AS question
@@ -118,7 +119,7 @@ export async function liveSignupForm(slug: string, tx?: PoolClient) {
          )),'[]') AS "questionPurposes"
      FROM marketing.signup_form f
      JOIN products.store s ON s.id=true AND s.organization_id=f.store_id
-     JOIN marketing.purpose p ON p.store_id=f.store_id AND p.id=f.purpose_id
+     LEFT JOIN marketing.purpose p ON p.store_id=f.store_id AND p.id=COALESCE(f.purpose_id,f.guide->>'newsletterId')
      WHERE f.slug=$1 AND f.published AND s.enabled AND s.mode='live'
      ${tx ? 'FOR SHARE OF f,s' : ''}`,
     [slug],
@@ -141,7 +142,16 @@ export function publicSignupCopy(form: LiveSignupForm, requested?: Locale): Publ
     ...form.copy[locale],
     locale,
     languages: languages.length ? languages : [locale],
-    topic: purposeLabel(form.label, locale),
+    topic: form.label ? purposeLabel(form.label, locale) : '',
+    ...(form.guide
+      ? {
+          guide: {
+            askPhone: form.guide.askPhone,
+            newsletter: form.label ? purposeLabel(form.label, locale) : null,
+            newsletterId: form.guide.newsletterId
+          }
+        }
+      : {}),
     questions: renderFormQuestions(
       form.questions.filter(
         (question) =>

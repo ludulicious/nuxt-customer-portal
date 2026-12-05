@@ -51,7 +51,12 @@ export const MarkdownPlaceholder = Node.create({
   inline: true,
   atom: true,
   addAttributes: () => ({ raw: { default: '' } }),
-  parseHTML: () => [{ tag: 'span[data-markdown-placeholder]', getAttrs: (element) => ({ raw: element.textContent }) }],
+  parseHTML: () => [
+    {
+      tag: 'span[data-markdown-placeholder]',
+      getAttrs: (element) => ({ raw: element.getAttribute('data-token') || element.textContent })
+    }
+  ],
   renderHTML: ({ node }) => [
     'span',
     { 'data-markdown-placeholder': '', class: 'rounded bg-elevated px-1 font-mono text-sm' },

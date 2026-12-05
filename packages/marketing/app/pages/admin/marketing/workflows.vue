@@ -1,5 +1,8 @@
 <script setup lang="ts">
 const { t } = useI18n()
+const { data: guides, error: guideError } = await useAsyncData('marketing:guides', () =>
+  $fetch<import('../../../../shared/workspace').Guide[], string>('/api/marketing/admin/guides')
+)
 const route = useRoute()
 const router = useRouter()
 const archived = computed(() => route.query.status === 'archived')
@@ -35,6 +38,7 @@ function clearFilters() {
     :title="t('marketing.workflows')"
     icon="i-lucide-workflow"
     :total="data?.total ?? 0"
+    :has-extra-items="!archived && !!guides?.some((g) => g.name.toLowerCase().includes(query.search.toLowerCase()))"
     :page="query.page"
     :pending="pending"
     :filtered="!!query.search || archived"
@@ -50,6 +54,32 @@ function clearFilters() {
     @filter="setStatus"
     @clear-filters="clearFilters"
   >
+    <template #intro
+      ><div class="mb-4 grid gap-3 md:grid-cols-2">
+        <NuxtLink class="rounded-xl border border-primary/25 bg-primary/5 p-4" to="/admin/marketing/downloads/new"
+          ><UIcon name="i-lucide-book-open" class="mr-2 text-primary" /><b>{{ t('marketing.studio.newGuide') }}</b>
+          <p class="mt-1 text-sm text-muted">{{ t('marketing.studio.guideStart') }}</p></NuxtLink
+        ><NuxtLink class="rounded-xl border border-default p-4" to="/admin/marketing/workflows/new?start=appointment"
+          ><UIcon name="i-lucide-calendar-heart" class="mr-2 text-primary" /><b>{{
+            t('marketing.studio.appointmentSeries')
+          }}</b>
+          <p class="mt-1 text-sm text-muted">{{ t('marketing.studio.appointmentStart') }}</p></NuxtLink
+        >
+      </div></template
+    >
+    <MarketingAlert v-if="guideError" color="error" :title="t('marketing.loadFailed')" />
+    <MarketingRecordCard
+      v-for="g in (archived ? [] : guides)?.filter((g) => g.name.toLowerCase().includes(query.search.toLowerCase()))"
+      :key="g.id"
+      :to="'/admin/marketing/downloads/' + g.id"
+      :title="g.name"
+      ><p class="text-sm text-muted">{{ t('marketing.studio.requests', { n: g.requests }) }}</p>
+      <template #status
+        ><UBadge :color="g.published ? 'success' : 'neutral'">{{
+          t(g.published ? 'marketing.studio.active' : 'marketing.workflowDraft')
+        }}</UBadge></template
+      ></MarketingRecordCard
+    >
     <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">
       <p v-if="!item.draft" class="text-sm text-muted">
         {{ t('marketing.workflowDetails', { revision: item.revision, enrolled: item.enrolled }) }}
