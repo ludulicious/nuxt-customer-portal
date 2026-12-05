@@ -1,13 +1,16 @@
 <script setup lang="ts">
 type Option = { label: string; value: string | undefined; badgeText?: string; badgeColor?: string }
-const props = defineProps<{
-  searchPlaceholder?: string
-  filters: Array<{ key: string; placeholder: string; items: Option[] }>
-  filterValues: Record<string, string | undefined>
-  sortOptions: Array<{ label: string; value: string }>
-  sortBy: string
-  sortDir: 'asc' | 'desc'
-}>()
+const props = withDefaults(
+  defineProps<{
+    searchPlaceholder?: string
+    filters?: Array<{ key: string; placeholder: string; items: Option[] }>
+    filterValues?: Record<string, string | undefined>
+    sortOptions?: Array<{ label: string; value: string }>
+    sortBy?: string
+    sortDir?: 'asc' | 'desc'
+  }>(),
+  { filters: () => [], filterValues: () => ({}), sortOptions: () => [] }
+)
 const emit = defineEmits<{
   filter: [key: string, value: string | undefined]
   sort: [value: string]
@@ -28,6 +31,7 @@ const isMobile = computed(() => width.value < Math.max(660, 160 + props.filters.
       <UInput
         v-model="search"
         :placeholder="searchPlaceholder || t('common.searchPlaceholder')"
+        :aria-label="searchPlaceholder || t('common.searchPlaceholder')"
         icon="i-lucide-search"
         :class="isMobile ? 'min-w-0 flex-1' : 'min-w-40 flex-1 md:max-w-xs'"
       />
@@ -47,7 +51,7 @@ const isMobile = computed(() => width.value < Math.max(660, 160 + props.filters.
           }"
           @update:model-value="emit('filter', filter.key, $event)"
         />
-        <div class="ml-auto flex shrink-0 items-center gap-2">
+        <div v-if="sortOptions.length" class="ml-auto flex shrink-0 items-center gap-2">
           <USelect
             :model-value="sortBy"
             :items="sortOptions"
@@ -76,6 +80,7 @@ const isMobile = computed(() => width.value < Math.max(660, 160 + props.filters.
           @click="showFilters = true"
         />
         <UButton
+          v-if="sortOptions.length"
           color="neutral"
           variant="outline"
           icon="i-lucide-arrow-down-up"

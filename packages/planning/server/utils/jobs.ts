@@ -9,6 +9,7 @@ import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/d
 import {
   getOrder,
   reconcileCheckout,
+  closeOfferCheckout,
   processOrder,
   notifyOrder
 } from '@nuxt-customer-portal/products/server/utils/orders'
@@ -671,7 +672,14 @@ export async function expireReservations() {
   for (const hold of overdue) {
     if (hold.order_id) {
       const order = await getOrder(hold.order_id)
-      if (order?.checkout_id && !order.checkout_id.startsWith('sandbox:')) {
+      if (order?.snapshot.offerCheckoutExpiresAt && order.status === 'pending') {
+        // Recover interrupted provider creation before freeing an offer-backed booking.
+        await closeOfferCheckout(order.id)
+        const current = await getOrder(order.id)
+        if (current?.status === 'pending') {
+          continue
+        } // Payment is still processing; retain capacity.
+      } else if (order?.checkout_id && !order.checkout_id.startsWith('sandbox:')) {
         // Close first, then reconcile again: payment may complete while closing checkout.
         await stripeProvider.expireCheckout(order.checkout_id)
         await reconcileCheckout(order.checkout_id)

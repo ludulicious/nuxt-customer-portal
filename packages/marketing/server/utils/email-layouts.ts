@@ -1,0 +1,78 @@
+import { createError } from 'h3'
+import type { PoolClient } from 'pg'
+import { selectedFiles } from './files'
+import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
+import type { LetterTemplate, TemplateContent } from '../../shared/letter-design'
+import { defaultLayout, type StoredLayout } from '../../shared/template-html'
+
+export async function emailLayouts(storeId: string) {
+  const saved = await rows<StoredLayout & { kind: LetterTemplate }>(
+    'SELECT kind, html, revision, content FROM marketing.email_layout WHERE store_id=$1',
+    [storeId]
+  )
+  return Object.fromEntries(saved.map(({ kind, ...record }) => [kind, record])) as Partial<
+    Record<LetterTemplate, StoredLayout>
+  >
+}
+export async function emailTemplateContent(
+  storeId: string,
+  kind: LetterTemplate,
+  tx?: PoolClient
+): Promise<TemplateContent> {
+  const [row] = await rows<{ content: TemplateContent }>(
+    'SELECT content FROM marketing.email_layout WHERE store_id=$1 AND kind=$2',
+    [storeId, kind],
+    tx
+  )
+  return row?.content ?? {}
+}
+export async function emailLayout(storeId: string, kind: LetterTemplate) {
+  const [row] = await rows<{ html: string | null }>(
+    'SELECT html FROM marketing.email_layout WHERE store_id=$1 AND kind=$2',
+    [storeId, kind]
+  )
+  return row?.html ?? defaultLayout(kind)
+}
+export async function saveEmailLayout(
+  storeId: string,
+  kind: LetterTemplate,
+  html: string | null,
+  revision: number,
+  content?: TemplateContent
+) {
+  const source = html === defaultLayout(kind) ? null : html
+  return transaction(async (tx) => {
+    const designs = Object.values(content ?? {}).map((copy) => copy.design)
+    const files = [...new Set(designs.flatMap((d) => d?.files?.map((f) => f.id) ?? []))]
+    if (files.length) {
+      await selectedFiles(storeId, files, tx)
+    }
+    const images = [...new Set(designs.flatMap((d) => (d?.imageId ? [d.imageId] : [])))]
+    if (images.length) {
+      const owned = await rows(
+        'SELECT id FROM marketing.email_artwork WHERE store_id=$1 AND id=ANY($2::text[]) FOR SHARE',
+        [storeId, images],
+        tx
+      )
+      if (owned.length !== images.length) {
+        throw createError({ statusCode: 404, message: 'Image unavailable' })
+      }
+    }
+    const [row] =
+      revision === 0
+        ? await rows<StoredLayout>(
+            `INSERT INTO marketing.email_layout(store_id,kind,html,content,revision) VALUES($1,$2,$3,COALESCE($4::jsonb,'{}'::jsonb),1) ON CONFLICT DO NOTHING RETURNING html,revision,content`,
+            [storeId, kind, source, content ?? null],
+            tx
+          )
+        : await rows<StoredLayout>(
+            'UPDATE marketing.email_layout SET html=$3,content=COALESCE($5::jsonb,content), revision=revision+1 WHERE store_id=$1 AND kind=$2 AND revision=$4 RETURNING html,revision,content',
+            [storeId, kind, source, revision, content ?? null],
+            tx
+          )
+    if (!row) {
+      throw createError({ statusCode: 409, message: 'Template changed' })
+    }
+    return row
+  })
+}

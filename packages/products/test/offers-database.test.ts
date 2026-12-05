@@ -157,6 +157,127 @@ test(
         assert.equal(ended.prices[0]!.amount, 1000)
         assert.equal(ended.prices[0]!.offer, null)
       })
+      await t.test('checkout uses the active offer form and preserves the submitted question wording', async () => {
+        const forms = await import('../server/utils/checkout-forms')
+        const questionId = randomUUID()
+        const question = {
+          id: questionId,
+          type: 'short',
+          required: true,
+          label: { en: '**Original** question', nl: '**Oorspronkelijke** vraag' }
+        }
+        const checkbox = {
+          id: randomUUID(),
+          type: 'checkbox',
+          required: false,
+          label: { en: 'Do you need help?', nl: 'Hulp nodig?' }
+        }
+        const slider = {
+          id: randomUUID(),
+          type: 'slider',
+          required: true,
+          scale: { min: 0, max: 10, step: 2 },
+          label: { en: 'Your [score](javascript:alert%281%29)', nl: 'Je [score](javascript:alert%281%29)' }
+        }
+        const multiple = {
+          id: randomUUID(),
+          type: 'multiple',
+          required: true,
+          label: { en: 'Select interests', nl: 'Kies je interesses' },
+          options: [
+            { id: randomUUID(), label: { en: 'First', nl: 'Eerste' } },
+            { id: randomUUID(), label: { en: 'Second', nl: 'Tweede' } }
+          ]
+        }
+        const regular = await forms.saveCheckoutForm('store', {
+          name: 'Regular form',
+          questions: [question]
+        })
+        const promotion = await forms.saveCheckoutForm('store', {
+          name: 'Offer form',
+          questions: [question, checkbox, slider, multiple]
+        })
+        await assert.rejects(forms.setProductCheckoutForm('other', product.id, { checkoutFormId: regular.id }), {
+          statusCode: 404
+        })
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: regular.id })
+        offer = await offers.saveOffer(
+          'store',
+          product.id,
+          { ...input, checkoutForm: { mode: 'replace', formId: promotion.id } },
+          offer.id
+        )
+        await assert.rejects(forms.setCheckoutFormArchived('store', promotion.id, true), { statusCode: 409 })
+        const current = await catalog.getProduct('store', product.id)
+        const localized = await forms.resolveCheckoutForm('store', current, 'nl', offer.id)
+        assert.equal(localized?.form.id, promotion.id)
+        assert.match(localized?.publicForm.questions[0]?.labelHtml ?? '', /<strong>Oorspronkelijke<\/strong>/)
+        assert.doesNotMatch(localized?.publicForm.questions[2]?.labelHtml ?? '', /javascript:/)
+        assert.equal((await forms.resolveCheckoutForm('store', current, 'nl'))?.form.id, regular.id)
+        const purchaseInput = { ...purchase(offer.prices[0]!.id), locale: 'nl' }
+        const submitted = {
+          ...purchaseInput,
+          checkoutForm: { revision: localized!.publicForm.revision, answers: {} }
+        }
+        await assert.rejects(createCheckout(event(), submitted), { statusCode: 400 })
+        await assert.rejects(
+          createCheckout(event(), { ...purchaseInput, checkoutForm: { ...submitted.checkoutForm, revision: 'old' } }),
+          { statusCode: 409 }
+        )
+        const valid = {
+          ...submitted,
+          checkoutForm: {
+            ...submitted.checkoutForm,
+            answers: {
+              [questionId]: 'Antwoord',
+              [checkbox.id]: false,
+              [slider.id]: 0,
+              [multiple.id]: [multiple.options[1]!.id, multiple.options[0]!.id]
+            }
+          }
+        }
+        const response = await createCheckout(event(), valid)
+        await forms.saveCheckoutForm(
+          'store',
+          {
+            name: 'Offer form',
+            questions: [{ ...question, label: { en: 'Changed question', nl: 'Gewijzigde vraag' } }]
+          },
+          promotion.id
+        )
+        assert.equal((await createCheckout(event(), valid)).url, response.url)
+        const [saved] = (
+          await db.query("SELECT snapshot->'checkoutForm' AS form FROM products.orders WHERE request_id=$1", [
+            valid.requestId
+          ])
+        ).rows
+        assert.deepEqual(
+          saved.form.answers.map(({ questionId, value }: { questionId: string; value: unknown }) => ({
+            questionId,
+            value
+          })),
+          [
+            { questionId, value: 'Antwoord' },
+            { questionId: checkbox.id, value: false },
+            { questionId: slider.id, value: 0 },
+            { questionId: multiple.id, value: ['Eerste', 'Tweede'] }
+          ]
+        )
+        assert.equal(saved.form.answers[0].label, '**Oorspronkelijke** vraag')
+        assert.match(saved.form.answers[0].labelHtml, /<strong>Oorspronkelijke<\/strong>/)
+        offer = await offers.saveOffer('store', product.id, { ...input, checkoutForm: { mode: 'none' } }, offer.id)
+        assert.equal(
+          await forms.resolveCheckoutForm('store', await catalog.getProduct('store', product.id), 'en', offer.id),
+          undefined
+        )
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: null })
+        await forms.setCheckoutFormArchived('store', promotion.id, true)
+        await db.query(
+          'DELETE FROM products.order_line WHERE order_id=(SELECT id FROM products.orders WHERE request_id=$1)',
+          [valid.requestId]
+        )
+        await db.query('DELETE FROM products.orders WHERE request_id=$1', [valid.requestId])
+      })
       await t.test('regular and store currency changes cannot invalidate outstanding offers', async () => {
         await assert.rejects(catalog.saveProductPricing('store', product.id, { isFree: false, prices: input.prices }), {
           statusCode: 409
@@ -314,6 +435,343 @@ test(
           null
         )
       })
+      const { getOrder, closeOfferCheckout, reconcileOfferReservations } = await import('../server/utils/orders')
+      const { stripeProvider } = await import('../server/utils/payments')
+      async function freshOffer(maxPurchases: number | null = 1, isFree = false) {
+        await db.query('UPDATE products.offer SET enabled=false WHERE product_id=$1', [product.id])
+        return offers.saveOffer('store', product.id, {
+          ...input,
+          maxPurchases,
+          isFree,
+          prices: isFree ? [] : input.prices
+        })
+      }
+      const usage = async (id: string) => (await offers.productOffers(product.id)).find((o) => o.id === id)!
+      const orderFor = async (requestId: string) =>
+        (await db.query('SELECT * FROM products.orders WHERE request_id=$1', [requestId])).rows[0]!
+      await t.test(
+        'caps serialize competing currencies, retain retries, and release abandoned sandbox places',
+        async () => {
+          const limited = await freshOffer()
+          const bodies = limited.prices.map((p) => purchase(p.id))
+          const results = await Promise.allSettled(bodies.map((body) => createCheckout(event(), body)))
+          assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+          assert.equal(results.filter((r) => r.status === 'rejected' && r.reason.statusCode === 409).length, 1)
+          const winning = bodies[results.findIndex((r) => r.status === 'fulfilled')]!
+          const original = results.find((r) => r.status === 'fulfilled')!
+          assert.deepEqual(await createCheckout(event(), winning), original.value)
+          assert.equal((await usage(limited.id)).reservedCount, 1)
+          assert.equal((await usage(limited.id)).remainingPurchases, 0)
+          const publicPrice = (await catalog.publicProduct(await catalog.getProduct('store', product.id), 'en', 'EUR'))
+            .prices[0]!
+          assert.equal(publicPrice.amount, 1000)
+          assert.equal(publicPrice.offer, null)
+          const order = await orderFor(winning.requestId)
+          await db.query("UPDATE products.offer_purchase SET expires_at=now()-interval '1 second' WHERE order_id=$1", [
+            order.id
+          ])
+          assert.deepEqual(await reconcileOfferReservations(false), { failed: 0 })
+          assert.equal((await usage(limited.id)).reservedCount, 0)
+          assert.equal((await usage(limited.id)).remainingPurchases, 1)
+          assert.equal((await getOrder(order.id))!.status, 'expired')
+          await assert.rejects(createCheckout(event(), winning), { statusCode: 409 })
+        }
+      )
+      await t.test('free purchases consume once and refunds and cancellation never replenish the offer', async () => {
+        const limited = await freshOffer(1, true)
+        const body = purchase(limited.prices[0]!.id)
+        await createCheckout(event(), body)
+        await createCheckout(event(), body)
+        const order = await orderFor(body.requestId)
+        assert.equal(order.status, 'paid')
+        assert.equal((await usage(limited.id)).purchaseCount, 1)
+        await db.query("UPDATE products.orders SET status='expired',refunded=100,disputed=true WHERE id=$1", [order.id])
+        assert.equal((await usage(limited.id)).purchaseCount, 1)
+        assert.equal((await usage(limited.id)).remainingPurchases, 0)
+        await assert.rejects(createCheckout(event(), purchase(limited.prices[0]!.id)), { statusCode: 409 })
+        await db.query("UPDATE products.store SET mode='live'")
+        assert.equal((await usage(limited.id)).purchaseCount, 0)
+        assert.equal((await usage(limited.id)).remainingPurchases, 1)
+        assert.equal(
+          (await catalog.publicProduct(await catalog.getProduct('store', product.id), 'en', 'EUR')).isFree,
+          true
+        )
+        await db.query("UPDATE products.store SET mode='sandbox'")
+      })
+      await t.test('an exhausted free offer falls back to the product’s default checkout form', async () => {
+        const forms = await import('../server/utils/checkout-forms')
+        const question = { id: randomUUID(), type: 'short', required: true, label: { en: 'Question', nl: 'Vraag' } }
+        const regular = await forms.saveCheckoutForm('store', {
+          name: 'Default after cap',
+          questions: [question]
+        })
+        const promo = await forms.saveCheckoutForm('store', {
+          name: 'Capped offer form',
+          questions: [question]
+        })
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: regular.id })
+        const limited = await freshOffer(1, true)
+        const assigned = await offers.saveOffer(
+          'store',
+          product.id,
+          { ...input, maxPurchases: 1, isFree: true, prices: [], checkoutForm: { mode: 'replace', formId: promo.id } },
+          limited.id
+        )
+        const priceId = assigned.prices[0]!.id
+        const before = await catalog.getProduct('store', product.id)
+        const resolved = await forms.resolveCheckoutForm('store', before, 'en', assigned.id)
+        const body = {
+          ...purchase(priceId),
+          checkoutForm: { revision: resolved!.publicForm.revision, answers: {} }
+        }
+        await assert.rejects(createCheckout(event(), body), { statusCode: 400 })
+        assert.equal((await usage(assigned.id)).remainingPurchases, 1)
+        await createCheckout(event(), {
+          ...body,
+          checkoutForm: { ...body.checkoutForm, answers: { [question.id]: 'Answer' } }
+        })
+        assert.equal((await usage(assigned.id)).remainingPurchases, 0)
+        const exhausted = await catalog.getProduct('store', product.id)
+        const catalogQuote = await catalog.publicProduct(exhausted, 'en', 'EUR')
+        assert.equal(catalogQuote.prices[0]!.offer, null)
+        assert.equal(
+          (await forms.resolveCheckoutForm('store', exhausted, 'en', catalogQuote.prices[0]!.offer?.id))?.form.id,
+          regular.id
+        )
+        await forms.setProductCheckoutForm('store', product.id, { checkoutFormId: null })
+      })
+      await t.test('invoice orders consume their place atomically at acceptance', async () => {
+        await db.query('UPDATE products.store SET invoice_payment=true')
+        const limited = await freshOffer()
+        const body = { ...purchase(limited.prices[0]!.id), paymentMethod: 'invoice' }
+        await createCheckout(event(), body)
+        const order = await orderFor(body.requestId)
+        assert.equal(order.status, 'accepted')
+        assert.equal((await usage(limited.id)).purchaseCount, 1)
+        assert.equal((await usage(limited.id)).reservedCount, 0)
+        assert.equal((await getOrder(order.id))!.lines[0]!.total, 500)
+        await createCheckout(event(), body)
+        assert.equal((await usage(limited.id)).purchaseCount, 1)
+      })
+      await t.test(
+        'counting starts on first enablement and persists through price edits and unlimited periods',
+        async () => {
+          let limited = await freshOffer(null, true)
+          await createCheckout(event(), purchase(limited.prices[0]!.id))
+          limited = await offers.saveOffer(
+            'store',
+            product.id,
+            { ...input, maxPurchases: 2, isFree: true, prices: [] },
+            limited.id
+          )
+          assert.ok(limited.purchaseLimitStartedAt)
+          assert.equal(limited.purchaseCount, 0)
+          const started = limited.purchaseLimitStartedAt
+          await createCheckout(event(), purchase(limited.prices[0]!.id))
+          limited = await offers.saveOffer(
+            'store',
+            product.id,
+            { ...input, maxPurchases: null, isFree: true, prices: [] },
+            limited.id
+          )
+          assert.equal(limited.purchaseLimitStartedAt, started)
+          await createCheckout(event(), purchase(limited.prices[0]!.id))
+          assert.equal((await usage(limited.id)).purchaseCount, 2)
+          await assert.rejects(
+            offers.saveOffer('store', product.id, { ...input, maxPurchases: 1, isFree: true, prices: [] }, limited.id),
+            { statusCode: 409 }
+          )
+          limited = await offers.saveOffer(
+            'store',
+            product.id,
+            { ...input, maxPurchases: 2, isFree: true, prices: [] },
+            limited.id
+          )
+          assert.equal(limited.remainingPurchases, 0)
+          limited = await offers.saveOffer(
+            'store',
+            product.id,
+            { ...input, maxPurchases: 3, isFree: true, prices: [] },
+            limited.id
+          )
+          assert.equal(limited.remainingPurchases, 1)
+          await db.query("UPDATE products.store SET mode='live'")
+          await assert.rejects(
+            offers.saveOffer('store', product.id, { ...input, maxPurchases: 1, isFree: true, prices: [] }, limited.id),
+            { statusCode: 409 }
+          )
+          await db.query("UPDATE products.store SET mode='sandbox'")
+        }
+      )
+      await t.test(
+        'interrupted provider creation, transient failures, and delayed payments retain capacity safely',
+        async () => {
+          const limited = await freshOffer()
+          const body = purchase(limited.prices[0]!.id)
+          await createCheckout(event(), body)
+          const order = await orderFor(body.requestId)
+          await db.query(
+            "UPDATE products.orders SET checkout_id=NULL,snapshot=jsonb_set(snapshot,'{storeMode}', '\"live\"') WHERE id=$1",
+            [order.id]
+          )
+          await db.query(
+            "UPDATE products.offer_purchase SET mode='live',expires_at=now()-interval '1 second' WHERE order_id=$1",
+            [order.id]
+          )
+          const original = { ...stripeProvider }
+          let lostResponse = true
+          let createCalls = 0
+          const session = {
+            id: `cs_${order.id}`,
+            url: 'https://checkout.example.test',
+            status: 'open',
+            payment_status: 'unpaid',
+            client_reference_id: order.id,
+            metadata: { orderId: order.id },
+            currency: 'eur'
+          }
+          try {
+            stripeProvider.checkout = async () => {
+              createCalls++
+              if (lostResponse) {
+                lostResponse = false
+                throw new Error('Provider accepted session but response was lost')
+              }
+              return session
+            }
+            stripeProvider.lookupCheckout = async () => session as never
+            stripeProvider.expireCheckout = async () => {
+              session.status = 'expired'
+            }
+            await assert.rejects(closeOfferCheckout(order.id), /response was lost/)
+            assert.equal(
+              (await db.query('SELECT state FROM products.offer_purchase WHERE order_id=$1', [order.id])).rows[0]!
+                .state,
+              'reserved'
+            )
+            assert.equal((await getOrder(order.id))!.checkout_id, null)
+            await closeOfferCheckout(order.id)
+            assert.equal(createCalls, 2)
+            assert.equal((await getOrder(order.id))!.checkout_id, session.id)
+            assert.equal((await getOrder(order.id))!.status, 'expired')
+            assert.equal(
+              (await db.query('SELECT state FROM products.offer_purchase WHERE order_id=$1', [order.id])).rows[0]!
+                .state,
+              'released'
+            )
+          } finally {
+            Object.assign(stripeProvider, original)
+          }
+        }
+      )
+      await t.test(
+        'payment winning the expiry race consumes the final place and duplicate reconciliation does not release it',
+        async () => {
+          const limited = await freshOffer()
+          const body = purchase(limited.prices[0]!.id)
+          await createCheckout(event(), body)
+          const order = await orderFor(body.requestId)
+          await db.query(
+            "UPDATE products.orders SET checkout_id=$2,snapshot=jsonb_set(snapshot,'{storeMode}', '\"live\"') WHERE id=$1",
+            [order.id, `cs_${order.id}`]
+          )
+          await db.query(
+            "UPDATE products.offer_purchase SET mode='live',expires_at=now()-interval '1 second' WHERE order_id=$1",
+            [order.id]
+          )
+          const original = { ...stripeProvider }
+          const session = {
+            id: `cs_${order.id}`,
+            status: 'open',
+            payment_status: 'unpaid',
+            client_reference_id: order.id,
+            metadata: { orderId: order.id },
+            currency: 'eur',
+            amount_total: 500,
+            payment_intent: `pi_${order.id}`,
+            line_items: { data: [{ quantity: 1, price: { unit_amount: 500 }, amount_total: 500 }] }
+          }
+          try {
+            stripeProvider.lookupCheckout = async () => session as never
+            stripeProvider.lookupPayment = async () => ({ refunded: 0, disputed: false })
+            stripeProvider.expireCheckout = async () => {
+              session.status = 'complete'
+              session.payment_status = 'paid'
+            }
+            // Post-payment invoice processing is intentionally absent from this isolated Products test.
+            await assert.rejects(closeOfferCheckout(order.id), /invoice-products/)
+            assert.equal((await getOrder(order.id))!.status, 'paid')
+            const record = (
+              await db.query('SELECT state,consumed_at FROM products.offer_purchase WHERE order_id=$1', [order.id])
+            ).rows[0]!
+            assert.equal(record.state, 'consumed')
+            assert.ok(record.consumed_at)
+            await closeOfferCheckout(order.id)
+            assert.equal(
+              (await db.query('SELECT state FROM products.offer_purchase WHERE order_id=$1', [order.id])).rows[0]!
+                .state,
+              'consumed'
+            )
+          } finally {
+            Object.assign(stripeProvider, original)
+          }
+        }
+      )
+      await t.test(
+        'provider failures and processing sessions keep the final place and old unknown requests fail closed',
+        async () => {
+          const limited = await freshOffer()
+          const body = purchase(limited.prices[0]!.id)
+          await createCheckout(event(), body)
+          const order = await orderFor(body.requestId)
+          await db.query(
+            "UPDATE products.orders SET checkout_id=$2,snapshot=jsonb_set(snapshot,'{storeMode}', '\"live\"') WHERE id=$1",
+            [order.id, `cs_${order.id}`]
+          )
+          await db.query(
+            "UPDATE products.offer_purchase SET mode='live',expires_at=now()-interval '1 second' WHERE order_id=$1",
+            [order.id]
+          )
+          const original = { ...stripeProvider }
+          try {
+            stripeProvider.lookupCheckout = async () => {
+              throw new Error('Provider unavailable')
+            }
+            assert.equal((await reconcileOfferReservations(true)).failed, 1)
+            stripeProvider.lookupCheckout = async () =>
+              ({
+                id: `cs_${order.id}`,
+                status: 'complete',
+                payment_status: 'unpaid',
+                client_reference_id: order.id,
+                metadata: { orderId: order.id },
+                currency: 'eur'
+              }) as never
+            stripeProvider.expireCheckout = async () => {}
+            assert.equal((await reconcileOfferReservations(true)).failed, 0)
+            assert.equal(
+              (await db.query('SELECT state FROM products.offer_purchase WHERE order_id=$1', [order.id])).rows[0]!
+                .state,
+              'reserved'
+            )
+            await db.query(
+              "UPDATE products.orders SET checkout_id=NULL,created_at=now()-interval '25 hours' WHERE id=$1",
+              [order.id]
+            )
+            stripeProvider.checkout = async () => {
+              throw new Error('Must not create another session')
+            }
+            await assert.rejects(closeOfferCheckout(order.id), /requires payment reconciliation/)
+            assert.equal(
+              (await db.query('SELECT state FROM products.offer_purchase WHERE order_id=$1', [order.id])).rows[0]!
+                .state,
+              'reserved'
+            )
+          } finally {
+            Object.assign(stripeProvider, original)
+          }
+        }
+      )
     } finally {
       await db.end()
       await pool?.end()

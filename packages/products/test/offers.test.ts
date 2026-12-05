@@ -114,3 +114,37 @@ test('browser-local input converts to UTC and rejects invalid and ambiguous DST 
     }
   }
 })
+
+test('purchase caps accept only positive integers or unlimited and retain backward-compatible inputs', () => {
+  for (const maxPurchases of [null, undefined, 1, 10, 2147483647]) {
+    assert.equal(offerSchema.safeParse({ ...offer, maxPurchases }).success, true)
+  }
+  for (const maxPurchases of [0, -1, 1.5, '10', NaN, Infinity, 2147483648]) {
+    assert.equal(offerSchema.safeParse({ ...offer, maxPurchases }).success, false)
+  }
+  assert.equal(offerSchema.parse(offer).maxPurchases, null)
+})
+
+test('used and reserved places both remove capped offers from effective pricing without leaking counters', () => {
+  for (const [purchaseCount, reservedCount, active] of [
+    [0, 0, true],
+    [8, 1, true],
+    [10, 0, false],
+    [9, 1, false],
+    [0, 10, false]
+  ] as const) {
+    const capped = { ...offer, maxPurchases: 10, purchaseCount, reservedCount }
+    const resolved = effectivePricing({ ...base, offers: [capped] }, new Date(offer.startsAt))
+    assert.equal(resolved.prices[0]!.id, active ? 'discount' : 'regular')
+    if (active) {
+      assert.deepEqual(Object.keys(resolved.prices[0]!.offer!).sort(), ['endsAt', 'id', 'startsAt'])
+    }
+    const free = { ...capped, isFree: true, prices: [{ ...offer.prices[0]!, amount: 0 }] }
+    assert.equal(effectivePricing({ ...base, offers: [free] }, new Date(offer.startsAt)).isFree, active)
+    assert.equal(
+      effectivePricing({ ...base, offers: [{ ...capped, maxPurchases: null }] }, new Date(offer.startsAt)).prices[0]!
+        .id,
+      'discount'
+    )
+  }
+})

@@ -42,6 +42,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const routeModules: Record<string, string[]> = {
     planning: ['/planning', '/admin/planning', '/appointments'],
     products: ['/admin/products', '/store'],
+    marketing: ['/admin/marketing'],
     timesheets: ['/timesheets', '/admin/timesheets'],
     invoices: ['/invoices', '/admin/invoices'],
     'service-requests': ['/requests', '/admin/requests']

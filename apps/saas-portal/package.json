@@ -26,6 +26,7 @@
     "@nuxt-customer-portal/products": "workspace:*",
     "@nuxt-customer-portal/invoice-products": "workspace:*",
     "@nuxt-customer-portal/planning": "workspace:*",
+    "@nuxt-customer-portal/marketing": "workspace:*",
     "@nuxt-customer-portal/core": "workspace:*",
     "@nuxt-customer-portal/ui": "workspace:*",
     "@nuxt-customer-portal/authentication": "workspace:*",

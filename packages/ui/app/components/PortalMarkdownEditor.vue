@@ -11,6 +11,8 @@ import { createProtectedMarkdown, insertMarkdownPlaceholder, MarkdownPlaceholder
 const props = withDefaults(
   defineProps<{
     modelValue: string
+    simple?: boolean
+    pickerLabel?: string
     disabled?: boolean
     rows?: number
     placeholder?: string
@@ -43,7 +45,22 @@ const editor = useEditor({
     StarterKit.configure({ underline: false, strike: false, link: { openOnClick: false } }),
     Markdown,
     protectedMarkdown,
-    MarkdownPlaceholder
+    props.simple || props.pickerLabel
+      ? MarkdownPlaceholder.extend({
+          renderHTML({ node }) {
+            const label = props.placeholders.find((p) => p.value === node.attrs.raw)?.label
+            return [
+              'span',
+              {
+                'data-markdown-placeholder': '',
+                'data-token': node.attrs.raw,
+                class: 'rounded bg-primary/10 px-1 text-primary'
+              },
+              label ?? node.attrs.raw
+            ]
+          }
+        })
+      : MarkdownPlaceholder
   ],
   content: parseVisualMarkdown(props.modelValue),
   editable: !disabled.value,
@@ -157,7 +174,10 @@ const toolbarItems = computed(() => [
   ])
 ])
 const toolbar = computed(() =>
-  toolbarItems.value.map((group) =>
+  (props.simple
+    ? [toolbarItems.value[0]!, toolbarItems.value[1]!.slice(0, 2), toolbarItems.value[3]!, toolbarItems.value[4]!]
+    : toolbarItems.value
+  ).map((group) =>
     group.map((item) => ({
       ...item,
       'aria-label': 'tooltip' in item ? item.tooltip.text : t('portalMarkdown.heading')
@@ -240,6 +260,7 @@ onBeforeUnmount(() => editor.value?.destroy())
   >
     <div class="flex flex-wrap items-center gap-2 border-b border-default p-2">
       <UButton
+        v-if="!simple || hasProtected"
         type="button"
         color="neutral"
         :variant="!source ? 'soft' : 'ghost'"
@@ -248,6 +269,7 @@ onBeforeUnmount(() => editor.value?.destroy())
         >{{ t('portalMarkdown.visual') }}</UButton
       >
       <UButton
+        v-if="!simple || hasProtected"
         type="button"
         color="neutral"
         :variant="source ? 'soft' : 'ghost'"
@@ -260,8 +282,8 @@ onBeforeUnmount(() => editor.value?.destroy())
         :id="pickerId"
         v-model="selectedPlaceholder"
         :items="placeholders"
-        :placeholder="t('portalMarkdown.insertPlaceholder')"
-        :aria-label="t('portalMarkdown.insertPlaceholder')"
+        :placeholder="pickerLabel || t('portalMarkdown.insertPlaceholder')"
+        :aria-label="pickerLabel || t('portalMarkdown.insertPlaceholder')"
         :disabled="disabled"
         @update:model-value="insertPlaceholder(String($event))"
       />
