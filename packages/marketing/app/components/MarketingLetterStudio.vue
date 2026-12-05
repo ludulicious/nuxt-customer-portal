@@ -1,0 +1,381 @@
+<script setup lang="ts">
+import type { LetterCopy, LetterTemplate, LetterDesign, TemplateStyle } from '../../shared/letter-design'
+import { letterPalette } from '../../shared/letter-palette'
+import type { DownloadFile } from '../../shared/workspace'
+import type { Locale } from '../../shared/types'
+
+const props = defineProps<{
+  language: Locale
+  context?: LetterTemplate
+  files?: DownloadFile[]
+  newsletter?: string
+  fieldPrefix?: string
+}>()
+const emit = defineEmits<{ select: [files: DownloadFile[]] }>()
+const copy = defineModel<LetterCopy>({ required: true })
+const { t } = useI18n()
+const { data: appearance } = await useAsyncData('marketing:template-style', () =>
+  $fetch<{ style: TemplateStyle; brand: { name: string; accent: string; logo: string } }, string>(
+    '/api/marketing/admin/template-style'
+  )
+)
+const mode = ref<'write' | 'preview'>(useRoute().query.view === 'preview' ? 'preview' : 'write')
+const template = computed<LetterTemplate>(
+  () => props.context || (copy.value.design?.template === 'download' ? 'download' : 'newsletter')
+)
+function setDesign(part: Partial<LetterDesign>) {
+  copy.value = { ...copy.value, design: { ...copy.value.design, template: template.value, ...part } }
+}
+function field(key: 'title' | 'eyebrow' | 'subtitle' | 'closing' | 'signature' | 'preheader' | 'appointmentButton') {
+  return computed({
+    get: () => copy.value.design?.[key],
+    set: (value: string | undefined) => setDesign({ [key]: value })
+  })
+}
+const title = field('title'),
+  eyebrow = field('eyebrow'),
+  subtitle = field('subtitle'),
+  closing = field('closing'),
+  signature = field('signature'),
+  preheader = field('preheader'),
+  appointmentButton = field('appointmentButton')
+const selected = computed(() => props.files ?? copy.value.design?.files ?? [])
+function choose(files: DownloadFile[]) {
+  const previous = copy.value.design?.files
+  setDesign({
+    files: files.map((f) => ({ id: f.id, name: f.name, label: previous?.find((p) => p.id === f.id)?.label }))
+  })
+  emit('select', files)
+}
+function labelFile(id: string, label: string) {
+  setDesign({
+    files: selected.value.map((f) => ({
+      id: f.id,
+      name: f.name,
+      label: f.id === id ? label : copy.value.design?.files?.find((x) => x.id === f.id)?.label
+    }))
+  })
+}
+const imageId = computed({ get: () => copy.value.design?.imageId, set: (v) => setDesign({ imageId: v }) })
+const defaultImage = computed(() =>
+  template.value === 'download'
+    ? appearance.value?.style.coverId
+    : template.value === 'newsletter'
+      ? appearance.value?.style.bannerId
+      : null
+)
+const displayImage = computed(() => (imageId.value === undefined ? defaultImage.value : imageId.value))
+const accent = computed(() => appearance.value?.style.accent || appearance.value?.brand.accent || '#534369')
+const palette = computed(() => letterPalette(accent.value))
+const nl = computed(() => props.language === 'nl')
+const styleOpen = ref(false)
+const inlineField = {
+  root: 'block w-full min-w-0',
+  base: 'w-full rounded-none border-0 bg-transparent p-0 text-inherit placeholder:text-inherit shadow-none'
+}
+const sectionLabel = computed(() =>
+  template.value === 'newsletter'
+    ? t('marketing.letters.newsletter', {}, { locale: props.language })
+    : template.value === 'download'
+      ? t('marketing.letters.download', {}, { locale: props.language })
+      : t('marketing.letters.appointment', {}, { locale: props.language })
+)
+</script>
+
+<template>
+  <div
+    class="letter-studio space-y-4"
+    :style="{ '--letter-accent': accent, '--letter-ink': palette.onAccent, '--letter-text': palette.text }"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex gap-1">
+        <UButton
+          v-for="tab in ['write', 'preview'] as const"
+          :key="tab"
+          type="button"
+          color="neutral"
+          :variant="mode === tab ? 'soft' : 'ghost'"
+          :aria-pressed="mode === tab"
+          :icon="tab === 'write' ? 'i-lucide-pencil' : 'i-lucide-eye'"
+          @click="mode = tab"
+          >{{ t(tab === 'write' ? 'marketing.letters.write' : 'marketing.letters.preview') }}</UButton
+        >
+      </div>
+      <USelect
+        v-if="!context"
+        :model-value="template"
+        :aria-label="t('marketing.letters.template')"
+        :items="[
+          { value: 'newsletter', label: t('marketing.letters.newsletter') },
+          { value: 'download', label: t('marketing.letters.download') }
+        ]"
+        @update:model-value="setDesign({ template: $event as LetterTemplate })"
+      />
+    </div>
+    <template v-if="mode === 'write'">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <UFormField :name="fieldPrefix ? fieldPrefix + '.subject' : 'subject'" :label="t('marketing.subject')"
+          ><UInput v-model="copy.subject" class="w-full"
+        /></UFormField>
+        <UFormField :label="t('marketing.letters.preheader')"><UInput v-model="preheader" class="w-full" /></UFormField>
+      </div>
+      <div class="letter-sheet">
+        <div class="letter-brand" :class="{ 'justify-center': template === 'newsletter' }">
+          <img v-if="appearance?.brand.logo" :src="appearance.brand.logo" :alt="appearance.brand.name" />
+          <b v-else>{{ appearance?.brand.name }}</b>
+        </div>
+        <div
+          class="letter-head"
+          :class="'layout-' + template"
+          :style="
+            template === 'newsletter' && displayImage
+              ? {
+                  color: '#fff',
+                  backgroundImage:
+                    'linear-gradient(#1e12227a,#1e12227a),url(/api/marketing/admin/artwork/' + displayImage + ')'
+                }
+              : {}
+          "
+        >
+          <div class="letter-head-copy">
+            <UInput
+              v-model="eyebrow"
+              variant="none"
+              :ui="inlineField"
+              :placeholder="sectionLabel"
+              :aria-label="t('marketing.letters.eyebrow')"
+              class="letter-eyebrow"
+              maxlength="90"
+            />
+            <UInput
+              v-model="title"
+              variant="none"
+              :ui="inlineField"
+              :placeholder="copy.subject || t('marketing.letters.title')"
+              :aria-label="t('marketing.letters.title')"
+              class="letter-title"
+              maxlength="150"
+            />
+            <UInput
+              v-model="subtitle"
+              variant="none"
+              :ui="inlineField"
+              :placeholder="t('marketing.letters.subtitle')"
+              :aria-label="t('marketing.letters.subtitle')"
+              class="letter-subtitle"
+              maxlength="150"
+            />
+          </div>
+          <div v-if="template === 'download'" class="letter-cover">
+            <img v-if="displayImage" :src="'/api/marketing/admin/artwork/' + displayImage" alt="" /><span v-else>{{
+              title || copy.subject || sectionLabel
+            }}</span>
+          </div>
+        </div>
+        <div class="letter-copy">
+          <UFormField :name="fieldPrefix ? fieldPrefix + '.body' : 'body'" :aria-label="t('marketing.message')"
+            ><MarketingMessageEditor
+              v-model="copy.body"
+              :language="language"
+              :appointment="context === 'appointment'"
+              :rows="4"
+          /></UFormField>
+          <div v-if="selected.length" class="mt-4 space-y-2">
+            <label v-for="f in selected" :key="f.id" class="letter-download"
+              ><UIcon name="i-lucide-download" /><UInput
+                variant="none"
+                :ui="inlineField"
+                :model-value="copy.design?.files?.find((existing) => existing.id === f.id)?.label"
+                :aria-label="t('marketing.letters.fileLabel', { file: f.name })"
+                :placeholder="'Download ' + f.name"
+                maxlength="120"
+                @update:model-value="labelFile(f.id, String($event))"
+            /></label>
+          </div>
+          <MarketingFiles class="my-3" :ids="selected.map((f) => f.id)" @select="choose" />
+          <UFormField v-if="context === 'appointment'" :label="t('marketing.letters.appointmentButton')"
+            ><UInput v-model="appointmentButton" :placeholder="t('marketing.letters.appointmentLink')"
+          /></UFormField>
+          <div class="letter-sign">
+            <UInput
+              v-model="closing"
+              variant="none"
+              :ui="inlineField"
+              :placeholder="nl ? 'Hartelijks,' : 'Warm regards,'"
+              :aria-label="t('marketing.letters.closing')"
+              maxlength="100"
+            /><UInput
+              v-model="signature"
+              variant="none"
+              :ui="inlineField"
+              :placeholder="appearance?.style.signature || appearance?.brand.name"
+              :aria-label="t('marketing.letters.signature')"
+              maxlength="100"
+            />
+          </div>
+        </div>
+      </div>
+      <UButton
+        v-if="template !== 'appointment'"
+        type="button"
+        icon="i-lucide-image"
+        variant="link"
+        :aria-expanded="styleOpen"
+        @click="styleOpen = !styleOpen"
+        >{{ t(template === 'download' ? 'marketing.letters.cover' : 'marketing.letters.banner') }}</UButton
+      >
+      <MarketingArtwork
+        v-if="styleOpen && template !== 'appointment'"
+        v-model="imageId"
+        :fallback="defaultImage"
+        :label="t('marketing.letters.chooseImage')"
+      />
+    </template>
+    <MarketingLetter
+      v-else
+      :copy="copy"
+      :language="language"
+      :appointment="context === 'appointment'"
+      :file-ids="files?.map((f) => f.id)"
+      :newsletter="newsletter"
+    />
+  </div>
+</template>
+
+<style scoped>
+.letter-sheet {
+  max-width: 680px;
+  margin: auto;
+  background: #fff;
+  color: #302b35;
+  border: 1px solid #e4dfe5;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.letter-brand {
+  display: flex;
+  align-items: center;
+  padding: 14px 5.5%;
+  min-height: 60px;
+  font:
+    700 23px Georgia,
+    serif;
+  color: var(--letter-text);
+}
+.letter-brand img {
+  max-width: 160px;
+  height: 40px;
+  object-fit: contain;
+}
+.letter-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 5.5%;
+  background: color-mix(in srgb, var(--letter-accent) 8%, white);
+}
+.letter-head-copy {
+  flex: 1;
+  min-width: 0;
+}
+.letter-head :deep(input),
+.letter-sign :deep(input),
+.letter-download :deep(input) {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  min-width: 0;
+}
+.letter-head :deep(input)::placeholder,
+.letter-sign :deep(input)::placeholder,
+.letter-download :deep(input)::placeholder {
+  color: inherit;
+  opacity: 0.78;
+}
+.letter-head :deep(input):focus-visible,
+.letter-sign :deep(input):focus-visible,
+.letter-download :deep(input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.letter-eyebrow :deep(input) {
+  font:
+    700 11px/1.6 Arial,
+    sans-serif;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.letter-title :deep(input) {
+  font:
+    700 clamp(24px, 3vw, 39px)/1.25 Georgia,
+    serif;
+  letter-spacing: -0.03em;
+}
+.letter-subtitle :deep(input),
+.letter-sign > :last-child :deep(input) {
+  font:
+    italic 26px/1.3 Georgia,
+    serif;
+  color: var(--letter-text);
+}
+.layout-newsletter {
+  background-color: var(--letter-text);
+  background-size: cover;
+  background-position: center;
+  text-align: center;
+  color: var(--letter-ink);
+  padding-block: 36px;
+}
+.layout-newsletter :deep(input) {
+  text-align: center;
+  color: inherit;
+}
+.letter-cover {
+  flex: 0 0 84px;
+  background: #fffdf7;
+  box-shadow: 2px 3px 0 #ccc6cf;
+  transform: rotate(3deg);
+  border-left: 3px solid var(--letter-accent);
+  color: var(--letter-text);
+  font:
+    italic 15px/1.3 Georgia,
+    serif;
+}
+.letter-cover span {
+  display: block;
+  padding: 12px 8px;
+  min-height: 110px;
+}
+.letter-cover img {
+  width: 100%;
+  height: auto;
+}
+.letter-copy {
+  padding: 18px 5.5% 25px;
+  color: #332c37;
+  color-scheme: light;
+}
+.letter-copy :deep([role='textbox']) {
+  min-height: 84px;
+}
+.letter-download {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--letter-accent);
+  color: var(--letter-ink);
+  padding: 9px 14px;
+  border-radius: 6px;
+  max-width: 340px;
+  font-weight: 600;
+}
+.letter-sign {
+  padding-top: 10px;
+}
+.letter-sign > :first-child :deep(input) {
+  font-size: 14px;
+  color: #605968;
+}
+</style>

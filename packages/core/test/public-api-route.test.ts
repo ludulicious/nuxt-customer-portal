@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isMediaLibraryRoute, isPublicStoreRoute } from '../server/utils/public-api-route'
+import { isPublicMarketingRoute, isMediaLibraryRoute, isPublicStoreRoute } from '../server/utils/public-api-route'
 
 test('guest booking allows only public availability and hold operations', () => {
   assert.equal(isPublicStoreRoute('GET', '/api/store/planning/product/availability'), true)
@@ -71,4 +71,28 @@ test('media library delegates only its own path boundary to scoped authenticatio
     assert.equal(isMediaLibraryRoute(method, '/api/products/admin/products'), false)
   }
   assert.equal(isMediaLibraryRoute('PATCH', '/api/products/media'), false)
+})
+
+test('public marketing methods are scoped to recipient links and signed webhooks', () => {
+  const link = '/api/marketing/download/' + 'a'.repeat(64)
+  for (const [method, path] of [
+    ['GET', link],
+    ['POST', '/api/marketing/signup/workbook-abc'],
+    ['GET', '/api/marketing/signup/workbook-abc'],
+    ['POST', '/api/marketing/permission/unsubscribe'],
+    ['POST', '/api/marketing/webhooks/store']
+  ]) {
+    assert.equal(isPublicMarketingRoute(method!, path!), true)
+  }
+  for (const [method, path] of [
+    ['POST', link],
+    ['GET', link + '/extra'],
+    ['GET', '/api/marketing/download/private'],
+    ['GET', '/api/marketing/admin/files'],
+    ['POST', '/api/marketing/admin/test-letter'],
+    ['GET', '/api/marketing/permission/unsubscribe'],
+    ['DELETE', '/api/marketing/signup/workbook-abc']
+  ]) {
+    assert.equal(isPublicMarketingRoute(method!, path!), false)
+  }
 })

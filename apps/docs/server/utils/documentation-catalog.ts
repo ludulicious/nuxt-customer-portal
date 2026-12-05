@@ -105,6 +105,11 @@ export const documentationCatalog: DocumentationCatalogEntry[] = [
       'Configure a storefront for digital products and services with checkout, delivery, and invoice integration.'
   },
   {
+    path: '/modules/marketing',
+    title: 'Marketing',
+    description: 'Collect confirmed permission at checkout and send timed follow-ups and one-off emails.'
+  },
+  {
     path: '/modules/planning',
     title: 'Planning and Appointments',
     description:

@@ -103,25 +103,43 @@ const bunnyFetch = (
     ...init,
     headers: { AccessKey: config.credentials!.secretAccessKey, ...init.headers }
   })
-export async function startUpload(storeId: string, productId: string, input: unknown) {
-  await getProduct(storeId, productId)
-  const data = parseInput(uploadSchema, input),
-    id = randomUUID(),
+export async function startUpload(storeId: string, productId: string | null, input: unknown) {
+  if (productId !== null) {
+    await getProduct(storeId, productId)
+  }
+  const data = parseInput(uploadSchema, input)
+  if (productId === null && data.visibility !== 'private') {
+    throw createError({ statusCode: 400 })
+  }
+  const id = randomUUID(),
     extension = storageExtension(data.contentType),
-    key = `products/staging/${storeId}/${productId}/${id}.${extension}`
+    key = `products/staging/${storeId}/${productId ?? 'files'}/${id}.${extension}`
   const { config, bucket, client } = await storage()
   const objectKey =
     config.provider === 'bunny' && data.visibility === 'private'
-      ? `products/private/${storeId}/${productId}/${id}.${extension}`
+      ? `products/private/${storeId}/${productId ?? 'files'}/${id}.${extension}`
       : key
   await rows(
-    "INSERT INTO products.asset(id,product_id,name,content_type,size,visibility,object_key,source_object_key,status,image_purpose) VALUES($1,$2,$3,$4,$5,$6,$7,$7,'uploading',$8)",
-    [id, productId, data.name, data.contentType, data.size, data.visibility, objectKey, data.purpose || null]
+    "INSERT INTO products.asset(id,product_id,name,content_type,size,visibility,object_key,source_object_key,status,image_purpose,store_id) VALUES($1,$2,$3,$4,$5,$6,$7,$7,'uploading',$8,$9)",
+    [
+      id,
+      productId,
+      data.name,
+      data.contentType,
+      data.size,
+      data.visibility,
+      objectKey,
+      data.purpose || null,
+      productId === null ? storeId : null
+    ]
   )
   if (config.provider === 'bunny') {
     return {
       id,
-      url: `/api/products/admin/products/${encodeURIComponent(productId)}/uploads/${id}/content`,
+      url:
+        productId === null
+          ? `/api/marketing/admin/uploads/${id}/content`
+          : `/api/products/admin/products/${encodeURIComponent(productId)}/uploads/${id}/content`,
       fields: {},
       method: 'PUT' as const
     }
@@ -138,11 +156,13 @@ export async function startUpload(storeId: string, productId: string, input: unk
   })
   return { id, ...upload, method: 'POST' as const }
 }
-export async function uploadBunnyObject(event: H3Event, storeId: string, productId: string, id: string) {
-  await getProduct(storeId, productId)
+export async function uploadBunnyObject(event: H3Event, storeId: string, productId: string | null, id: string) {
+  if (productId !== null) {
+    await getProduct(storeId, productId)
+  }
   const [asset] = await rows<Asset & { source_object_key: string }>(
-    "SELECT * FROM products.asset WHERE id=$1 AND product_id=$2 AND status='uploading'",
-    [id, productId]
+    "SELECT * FROM products.asset WHERE id=$1 AND product_id IS NOT DISTINCT FROM $2 AND (product_id IS NOT NULL OR store_id=$3) AND status='uploading'",
+    [id, productId, storeId]
   )
   if (!asset) {
     throw createError({ statusCode: 404, message: 'Upload not found' })
@@ -195,15 +215,23 @@ export async function uploadBunnyObject(event: H3Event, storeId: string, product
 }
 const bodyBuffer = async (body: unknown) =>
   Buffer.from(await (body as { transformToByteArray(): Promise<Uint8Array> }).transformToByteArray())
-export async function finishUpload(storeId: string, productId: string, id: string, input: unknown = {}) {
-  await getProduct(storeId, productId)
+export async function finishUpload(storeId: string, productId: string | null, id: string, input: unknown = {}) {
+  if (productId !== null) {
+    await getProduct(storeId, productId)
+  }
   const [asset] = await rows<
     Asset & { object_key: string; source_object_key: string; image_purpose: ImagePurpose | null }
-  >('SELECT * FROM products.asset WHERE id=$1 AND product_id=$2', [id, productId])
+  >(
+    'SELECT * FROM products.asset WHERE id=$1 AND product_id IS NOT DISTINCT FROM $2 AND (product_id IS NOT NULL OR store_id=$3)',
+    [id, productId, storeId]
+  )
   if (!asset) {
     throw createError({ statusCode: 404, message: 'File not found' })
   }
   const { config, bucket, client } = await storage()
+  if (asset.ready && asset.visibility === 'private') {
+    return { id, status: 'ready' }
+  }
   const sourceKey = asset.source_object_key || asset.object_key
   const bunnyObject = config.provider === 'bunny' ? await bunnyFetch(config, sourceKey) : undefined
   if (bunnyObject && !bunnyObject.ok) {
@@ -223,7 +251,7 @@ export async function finishUpload(storeId: string, productId: string, id: strin
     throw createError({ statusCode: 400, message: 'Upload does not match the expected file' })
   }
   if (asset.visibility === 'private') {
-    const finalKey = `products/private/${storeId}/${productId}/${id}.${storageExtension(asset.content_type)}`
+    const finalKey = `products/private/${storeId}/${productId ?? 'files'}/${id}.${storageExtension(asset.content_type)}`
     if (config.provider === 'bunny') {
       await bunnyObject!.body?.cancel()
     } else {
@@ -288,7 +316,7 @@ export async function finishUpload(storeId: string, productId: string, id: strin
       .toColourspace('srgb')
       .webp({ quality: 88 })
       .toBuffer()
-    const finalKey = `products/public/${storeId}/${productId}/${id}.webp`
+    const finalKey = `products/public/${storeId}/${productId ?? 'files'}/${id}.webp`
     if (config.provider === 'bunny') {
       const upload = await bunnyFetch(config, finalKey, {
         method: 'PUT',

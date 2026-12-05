@@ -1,0 +1,62 @@
+import { z } from 'zod'
+
+export const letterTemplateSchema = z.enum(['download', 'newsletter', 'appointment'])
+export type LetterTemplate = z.infer<typeof letterTemplateSchema>
+export const letterFileSchema = z.object({
+  id: z.uuid(),
+  name: z.string().max(512),
+  label: z.string().trim().max(120).optional()
+})
+export const letterDesignSchema = z.object({
+  template: letterTemplateSchema,
+  preheader: z.string().trim().max(180).optional(),
+  eyebrow: z.string().trim().max(90).optional(),
+  title: z.string().trim().max(150).optional(),
+  subtitle: z.string().trim().max(150).optional(),
+  imageId: z.uuid().nullable().optional(),
+  closing: z.string().trim().max(100).optional(),
+  signature: z.string().trim().max(100).optional(),
+  appointmentButton: z.string().trim().max(90).optional(),
+  files: z
+    .array(letterFileSchema)
+    .max(100)
+    .refine((items) => new Set(items.map((item) => item.id)).size === items.length)
+    .optional()
+})
+export type LetterDesign = z.infer<typeof letterDesignSchema>
+export type LetterCopy = { subject: string; body: string; design?: LetterDesign }
+export const templateStyleSchema = z.object({
+  accent: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable(),
+  signature: z.string().trim().max(100),
+  bannerId: z.uuid().nullable(),
+  coverId: z.uuid().nullable()
+})
+export type TemplateStyle = z.infer<typeof templateStyleSchema>
+export const defaultTemplateStyle: TemplateStyle = { accent: null, signature: '', bannerId: null, coverId: null }
+export function newLetterCopy(template: LetterTemplate, locale: 'nl' | 'en'): LetterCopy {
+  const nl = locale === 'nl'
+  const subject = {
+    download: nl ? 'Je bestanden staan klaar' : 'Your downloads are ready',
+    newsletter: nl ? 'Een nieuwe week' : 'A new week',
+    appointment: nl ? 'Voor onze afspraak' : 'Before our appointment'
+  }[template]
+  const intro = {
+    download: nl ? 'Hier vind je de bestanden die je hebt aangevraagd.' : 'Here are the files you requested.',
+    newsletter: nl ? 'Wat wil je deze week aandacht geven?' : 'What would you like to focus on this week?',
+    appointment: nl
+      ? 'Wat wil je graag bespreken tijdens onze afspraak?'
+      : 'What would you like to discuss at our appointment?'
+  }[template]
+  const greeting = nl
+    ? '{{#if first_name}}Hoi {{first_name}},{{else}}Hoi,{{/if}}'
+    : '{{#if first_name}}Hi {{first_name}},{{else}}Hi,{{/if}}'
+  const design: LetterDesign = { template }
+  if (template === 'newsletter') {
+    design.title = nl ? 'Een rustige start' : 'A fresh start'
+    design.subtitle = nl ? 'van je week' : 'to your week'
+  }
+  return { subject, body: greeting + '\n\n' + intro, design }
+}

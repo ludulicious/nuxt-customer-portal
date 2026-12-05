@@ -22,6 +22,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404 })
   }
   const processEffects = developmentSandboxEffectsEnabled()
+  let outcome = input.scenario
   await transaction(async (tx) => {
     await tx.query('SELECT id FROM products.orders WHERE id=$1 FOR UPDATE', [id])
     const order = await getOrder(id, tx)
@@ -33,7 +34,10 @@ export default defineEventHandler(async (event) => {
     ) {
       throw createError({ statusCode: 409, message: 'This sandbox checkout is no longer pending' })
     }
-    if (input.scenario === 'paid') {
+    if (order.snapshot.offerCheckoutExpiresAt && Date.parse(order.snapshot.offerCheckoutExpiresAt) <= Date.now()) {
+      outcome = 'expired'
+    }
+    if (outcome === 'paid') {
       order.snapshot.paymentCompletedAt = new Date().toISOString()
       await tx.query('UPDATE products.orders SET snapshot=$2 WHERE id=$1', [id, order.snapshot])
       const total = order.lines.reduce((sum, line) => sum + line.unit_amount * line.quantity, 0)
@@ -51,14 +55,10 @@ export default defineEventHandler(async (event) => {
         )
       }
     } else {
-      await rows(
-        'UPDATE products.orders SET status=$2,processing=$2,updated_at=now() WHERE id=$1',
-        [id, input.scenario],
-        tx
-      )
+      await rows('UPDATE products.orders SET status=$2,processing=$2,updated_at=now() WHERE id=$1', [id, outcome], tx)
     }
   })
-  if (input.scenario === 'paid' && processEffects) {
+  if (outcome === 'paid' && processEffects) {
     try {
       await processOrder(id)
     } catch {
@@ -66,12 +66,12 @@ export default defineEventHandler(async (event) => {
     }
   }
   const order = await getOrder(id)
-  if (input.scenario === 'paid' && !processEffects && order!.snapshot.planningReservationId) {
+  if (outcome === 'paid' && !processEffects && order!.snapshot.planningReservationId) {
     await planningOrderIntegration()!.prepareOrder(order!)
     await transaction((tx) => planningOrderIntegration()!.confirm(tx, order!))
   }
   const line = order!.lines[0]!
-  if (input.scenario === 'paid') {
+  if (outcome === 'paid') {
     return {
       url: order!.snapshot.planningChangeAppointmentId
         ? `${baseUrl()}/appointments/${order!.snapshot.planningChangeAppointmentId}?payment=success`
@@ -91,7 +91,7 @@ export default defineEventHandler(async (event) => {
       slug: line.snapshot.product.slug,
       locale: order!.snapshot.locale,
       currency: line.snapshot.price.currency,
-      outcome: input.scenario,
+      outcome,
       returnUrl: order!.snapshot.returnUrl
     })
   }

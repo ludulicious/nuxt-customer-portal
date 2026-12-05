@@ -1,6 +1,6 @@
 import { defineEventHandler, type H3Event, createError } from 'h3'
 import { auth } from '../utils/auth'
-import { isMediaLibraryRoute, isPublicStoreRoute } from '../utils/public-api-route'
+import { isMediaLibraryRoute, isPublicMarketingRoute, isPublicStoreRoute } from '../utils/public-api-route'
 import { isPublicInvitationRoute } from '../utils/public-invitation-route'
 
 async function isAuthenticated(event: H3Event): Promise<boolean> {
@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
   if (isPublicStoreRoute(event.method, pathname) || isMediaLibraryRoute(event.method, pathname)) {
     return
   }
-  if (isPublicInvitationRoute(event.method, pathname)) {
+  if (isPublicInvitationRoute(event.method, pathname) || isPublicMarketingRoute(event.method, pathname)) {
     return
   }
   const unprotectedPaths = [

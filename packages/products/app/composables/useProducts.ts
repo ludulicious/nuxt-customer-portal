@@ -1,3 +1,11 @@
+import type {
+  CheckoutForm,
+  CheckoutFormInput,
+  CheckoutFormOption,
+  CheckoutFormPreview,
+  CheckoutFormPreviewInput,
+  CheckoutMarketingOptions
+} from '../../shared/checkout-forms'
 import type { ProductMediaSelection } from '../../shared/product-media'
 import type { PublicOrderDetails } from '../../shared/public-order'
 import type { AdminOrderDetails } from '../../shared/admin-order'
@@ -7,6 +15,7 @@ import type { OfferInput, OfferArchiveInput } from '../../shared/offers'
 import type {
   ProductOffer,
   Product,
+  Locale,
   Page,
   Asset,
   CatalogProduct,
@@ -56,6 +65,41 @@ export const useProducts = () => ({
   previewImageUrl: (id: string, assetId: string, purpose?: ImagePurpose) =>
     `/api/products/admin/products/${encodeURIComponent(id)}/images/${encodeURIComponent(assetId)}${purpose ? '?purpose=' + purpose : ''}`,
 
+  checkoutForms: (query: Record<string, unknown>, signal?: AbortSignal) =>
+    $fetch<Page<CheckoutForm>, string>('/api/products/admin/checkout-forms', { query, signal }),
+  previewCheckoutForm: (body: CheckoutFormPreviewInput, signal?: AbortSignal) =>
+    $fetch<CheckoutFormPreview, string>('/api/products/admin/checkout-forms/preview', { method: 'POST', body, signal }),
+  checkoutFormOptions: () =>
+    $fetch<
+      {
+        forms: CheckoutFormOption[]
+        marketing: CheckoutMarketingOptions | null
+        languages: Locale[]
+        defaultLocale: Locale
+      },
+      string
+    >('/api/products/admin/checkout-forms/options'),
+  saveCheckoutForm: (body: CheckoutFormInput, id?: string) =>
+    $fetch<CheckoutForm, string>(
+      id ? `/api/products/admin/checkout-forms/${id}` : '/api/products/admin/checkout-forms',
+      {
+        method: id ? 'PUT' : 'POST',
+        body
+      }
+    ),
+  archiveCheckoutForm: (id: string, archived: boolean) =>
+    $fetch<CheckoutForm, string>(`/api/products/admin/checkout-forms/${id}/archive`, {
+      method: 'PUT',
+      body: { archived }
+    }),
+  setProductCheckoutForm: (id: string, checkoutFormId: string | null) =>
+    $fetch<{ checkoutFormId: string | null }, string>(
+      `/api/products/admin/products/${encodeURIComponent(id)}/checkout-form`,
+      {
+        method: 'PUT',
+        body: { checkoutFormId }
+      }
+    ),
   categories: () => $fetch<ProductCategory[], string>('/api/products/admin/categories'),
   categoryPage: (query: Record<string, unknown>, signal?: AbortSignal) =>
     $fetch<Page<ProductCategory>, string>('/api/products/admin/categories/list', { query, signal }),
@@ -122,38 +166,7 @@ export const useProducts = () => ({
     crop?: { x: number; y: number; width: number; height: number },
     purpose?: ImagePurpose
   ) {
-    const signed = await $fetch<
-      { id: string; url: string; fields: Record<string, string>; method: 'POST' | 'PUT' },
-      string
-    >(`/api/products/admin/products/${id}/uploads`, {
-      method: 'POST',
-      body: { name: file.name, size: file.size, contentType: file.type, visibility, purpose }
-    })
-    let response: Response
-    if (signed.method === 'PUT') {
-      response = await fetch(signed.url, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type },
-        body: file
-      })
-    } else {
-      const body = new FormData()
-      for (const [key, value] of Object.entries(signed.fields)) {
-        body.append(key, value)
-      }
-      body.append('file', file)
-      response = await fetch(signed.url, { method: 'POST', body })
-    }
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => undefined)) as
-        { statusMessage?: string; message?: string } | undefined
-      throw new Error(failure?.statusMessage || failure?.message || `Upload failed (${response.status})`)
-    }
-    await $fetch<unknown, string>(`/api/products/admin/products/${id}/uploads/${signed.id}`, {
-      method: 'POST',
-      body: crop || {}
-    })
-    return signed.id
+    return uploadPortalFile(`/api/products/admin/products/${id}/uploads`, file, visibility, crop, purpose)
   },
   catalog: (slug: string, locale: string, currency?: string) =>
     $fetch<CatalogProduct, string>(`/api/store/product/${encodeURIComponent(slug)}`, { query: { locale, currency } }),
@@ -210,3 +223,44 @@ export const useProducts = () => ({
       `/api/products/purchases/${id}/files`
     )
 })
+
+export async function uploadPortalFile(
+  path: string,
+  file: File,
+  visibility: 'public' | 'private',
+  crop?: { x: number; y: number; width: number; height: number },
+  purpose?: ImagePurpose
+) {
+  const signed = await $fetch<
+    { id: string; url: string; fields: Record<string, string>; method: 'POST' | 'PUT' },
+    string
+  >(path, {
+    method: 'POST',
+    body: { name: file.name, size: file.size, contentType: file.type, visibility, purpose }
+  })
+  let response: Response
+  if (signed.method === 'PUT') {
+    response = await fetch(signed.url, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type },
+      body: file
+    })
+  } else {
+    const body = new FormData()
+    for (const [key, value] of Object.entries(signed.fields)) {
+      body.append(key, value)
+    }
+    body.append('file', file)
+    response = await fetch(signed.url, { method: 'POST', body })
+  }
+  if (!response.ok) {
+    const failure = (await response.json().catch(() => undefined)) as
+      { statusMessage?: string; message?: string } | undefined
+    throw new Error(failure?.statusMessage || failure?.message || `Upload failed (${response.status})`)
+  }
+  await $fetch<unknown, string>(`${path}/${signed.id}`, {
+    method: 'POST',
+    body: crop || {}
+  })
+  return signed.id
+}

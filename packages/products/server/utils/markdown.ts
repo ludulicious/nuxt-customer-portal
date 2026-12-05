@@ -1,7 +1,7 @@
 import { marked } from 'marked'
 import sanitizeHtml from 'sanitize-html'
 
-export const renderDescription = (source: string) =>
+export const renderDescription = (source: string, linkClasses: string[] = []) =>
   sanitizeHtml(marked.parse(source, { async: false }), {
     allowedTags: [
       'p',
@@ -24,6 +24,7 @@ export const renderDescription = (source: string) =>
       'pre'
     ],
     allowedAttributes: { a: ['href', 'title'] },
+    allowedClasses: { a: linkClasses },
     allowedSchemes: ['https', 'http', 'mailto'],
     allowProtocolRelative: false
   })
