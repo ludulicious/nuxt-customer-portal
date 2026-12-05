@@ -93,7 +93,7 @@ const segmentRecord = {
   prefix: 's.'
 }
 const workflowRecord = {
-  select: `w.id,w.name,w.kind,w.revision,w.paused,w.draft IS NOT NULL AS draft,
+  select: `w.id,w.name,w.kind,w.in_download_section AS "inDownloadSection",w.revision,w.paused,w.draft IS NOT NULL AS draft,
       w.archived_at IS NOT NULL AS archived,
       COALESCE(v.purpose_id,NULLIF(w.draft->>'purposeId','')) AS "purposeId",
       COALESCE(v.appointment_trigger,w.draft->'appointmentTrigger') AS "appointmentTrigger",
@@ -189,14 +189,14 @@ export const listWorkflows = (storeId: string, query: WorkflowListQuery) =>
   )
 export function listSequences(storeId: string, query: WorkflowListQuery) {
   return paginated<SequenceSummary>(
-    'id,name,kind,revision,status,count,purpose',
+    'id,name,kind,section,revision,status,count,purpose',
     `(
-      SELECT f.store_id,f.id,f.name,'guide' AS kind,f.revision,
+      SELECT f.store_id,f.id,f.name,'guide' AS kind,'guide' AS section,f.revision,
         CASE WHEN f.published THEN 'published' ELSE 'draft' END AS status,NULL::text AS purpose,
         (SELECT count(*)::int FROM marketing.delivery d WHERE d.guide_form_id=f.id) AS count
       FROM marketing.signup_form f WHERE f.guide IS NOT NULL
       UNION ALL
-      SELECT w.store_id,w.id,w.name,w.kind,w.revision,
+      SELECT w.store_id,w.id,w.name,w.kind,CASE WHEN w.in_download_section THEN 'guide' ELSE w.kind END,w.revision,
         CASE WHEN w.archived_at IS NOT NULL THEN 'archived' WHEN w.draft IS NOT NULL THEN 'draft'
              WHEN w.paused THEN 'paused' ELSE 'published' END,p.name,
         CASE WHEN w.kind='appointment' THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
@@ -206,7 +206,7 @@ export function listSequences(storeId: string, query: WorkflowListQuery) {
       LEFT JOIN marketing.purpose p ON p.store_id=w.store_id AND p.id=COALESCE(v.purpose_id,NULLIF(w.draft->>'purposeId',''))
     ) sequences`,
     `store_id=$1 AND name ILIKE $2 AND status ${query.status === 'archived' ? '=' : '<>'} 'archived'`,
-    "CASE kind WHEN 'guide' THEN 1 WHEN 'appointment' THEN 2 ELSE 3 END,lower(name),id",
+    "CASE section WHEN 'guide' THEN 1 WHEN 'appointment' THEN 2 ELSE 3 END,lower(name),id",
     storeId,
     query
   )
@@ -380,7 +380,7 @@ export async function saveWorkflowDraft(storeId: string, input: WorkflowDraftInp
   try {
     const [workflow] = await rows<{ id: string; revision: number }>(
       id
-        ? `UPDATE marketing.workflow SET name=$3,kind=$4,draft=$5
+        ? `UPDATE marketing.workflow SET name=$3,kind=$4,draft=$5,in_download_section=(in_download_section AND $4='checkout')
            WHERE store_id=$1 AND id=$2 AND draft IS NOT NULL AND archived_at IS NULL RETURNING id,revision`
         : `INSERT INTO marketing.workflow(store_id,id,name,kind,draft,revision,paused)
            VALUES($1,$2,$3,$4,$5,0,true) RETURNING id,revision`,
@@ -452,7 +452,8 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput & { pub
       const [workflow] = id
         ? await rows<{ id: string; revision: number }>(
             `UPDATE marketing.workflow
-             SET name=$3,revision=revision+1,kind=$4,paused=(draft IS NULL AND paused),draft=NULL
+             SET name=$3,revision=revision+1,kind=$4,paused=(draft IS NULL AND paused),draft=NULL,
+                 in_download_section=(in_download_section AND $4='checkout')
              WHERE store_id=$1 AND id=$2 AND archived_at IS NULL
                AND ((draft IS NULL AND kind=$4) OR (draft IS NOT NULL AND $5))
              RETURNING id,revision`,
