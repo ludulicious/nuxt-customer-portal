@@ -66,6 +66,7 @@ export function renderMarketingEmail(
     return copy
   }
   const markdownValues = {
+    first_name: escapeMarkdown(values.first_name ?? ''),
     contact_name: escapeMarkdown(values.contact_name),
     contact_email: escapeMarkdown(values.contact_email),
     sender_name: escapeMarkdown(values.sender_name),
@@ -82,9 +83,18 @@ export function renderMarketingEmail(
   }
 }
 
-export function previewMarketingEmail(copy: EmailCopy[Locale], locale: Locale, format: EmailSnapshot['format']) {
-  const email = renderMarketingEmail(copy, format)
-  const footer = marketingEmailFooter(locale, marketingEmailExamples.sender_name, '100 Example Street', {
+export function previewMarketingEmail(
+  copy: EmailCopy[Locale],
+  locale: Locale,
+  format: EmailSnapshot['format'],
+  sender?: { sender_name: string; sender_email: string; address: string }
+) {
+  const values = {
+    ...marketingEmailExamples,
+    ...(sender ? { sender_name: sender.sender_name, sender_email: sender.sender_email } : {})
+  }
+  const email = renderMarketingEmail(copy, format, values)
+  const footer = marketingEmailFooter(locale, values.sender_name, sender?.address ?? '100 Example Street', {
     preferences: 'https://example.test/preferences',
     unsubscribe: marketingEmailExamples.unsubscribe_url
   })

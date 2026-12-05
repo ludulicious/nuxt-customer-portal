@@ -1,3 +1,4 @@
+import { queueGuide } from './guides'
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import { formAnswerSchema } from '@nuxt-customer-portal/core/shared/forms'
@@ -20,9 +21,19 @@ export async function submitSignupForm(slug: string, input: LiveSignupSubmission
     const answers = parseInput(formAnswerSchema(copy), input.answers ?? {})
 
     await tx.query(
-      `INSERT INTO marketing.contact(id,store_id,email,name,locale,unsubscribe_token) VALUES($1,$2,$3,$4,$5,$6)
+      `INSERT INTO marketing.contact(id,store_id,email,name,locale,unsubscribe_token,first_name,last_name,phone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
        ON CONFLICT (store_id,email) DO NOTHING`,
-      [randomUUID(), form.store_id, input.email, input.name, copy.locale, randomUUID()]
+      [
+        randomUUID(),
+        form.store_id,
+        input.email,
+        input.name || [input.firstName, input.lastName].filter(Boolean).join(' '),
+        copy.locale,
+        randomUUID(),
+        input.firstName || null,
+        input.lastName || null,
+        form.guide?.askPhone ? input.phone || null : null
+      ]
     )
     const [contact] = await rows<Pick<Contact, 'id' | 'status'>>(
       'SELECT id,status FROM marketing.contact WHERE store_id=$1 AND email=$2 FOR UPDATE',
@@ -30,6 +41,10 @@ export async function submitSignupForm(slug: string, input: LiveSignupSubmission
       tx
     )
     if (!contact || contact.status === 'suppressed') {
+      return
+    }
+    if (form.guide) {
+      await queueGuide(tx, { ...form, guide: form.guide }, copy, contact.id, input)
       return
     }
     const formAnswers = snapshotFormAnswers(copy.questions, answers)

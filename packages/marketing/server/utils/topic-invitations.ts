@@ -29,7 +29,7 @@ interface TopicInvitation {
   signup_workflow_ids: string[]
 }
 
-export async function queueTopicConfirmation(
+export async function createTopicInvitation(
   tx: PoolClient,
   input: {
     storeId: string
@@ -63,6 +63,12 @@ export async function queueTopicConfirmation(
       signup ? JSON.stringify(signup.answers) : null
     ]
   )
+  return invitationId
+}
+
+export async function queueTopicConfirmation(tx: PoolClient, input: Parameters<typeof createTopicInvitation>[1]) {
+  const { storeId, contactId } = input
+  const invitationId = await createTopicInvitation(tx, input)
   await tx.query(
     `INSERT INTO marketing.delivery(id,store_id,contact_id,dedupe_key,kind,topic_invitation_id,copy)
      VALUES($1,$2,$3,$4,'topic-invitation',$5,

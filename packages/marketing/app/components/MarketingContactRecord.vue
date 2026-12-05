@@ -76,6 +76,20 @@ async function save(input: EditContactInput) {
             </UButton>
           </div>
         </div>
+        <dl v-if="contact.firstName || contact.lastName || contact.phone" class="mt-4 flex flex-wrap gap-5">
+          <div v-if="contact.firstName">
+            <dt class="text-sm text-muted">{{ t('marketing.signup.firstName') }}</dt>
+            <dd>{{ contact.firstName }}</dd>
+          </div>
+          <div v-if="contact.lastName">
+            <dt class="text-sm text-muted">{{ t('marketing.signup.lastName') }}</dt>
+            <dd>{{ contact.lastName }}</dd>
+          </div>
+          <div v-if="contact.phone">
+            <dt class="text-sm text-muted">{{ t('marketing.studio.phone') }}</dt>
+            <dd>{{ contact.phone }}</dd>
+          </div>
+        </dl>
         <div class="mt-5 grid gap-4 sm:grid-cols-2">
           <section>
             <h2 class="text-sm font-semibold">{{ t('marketing.contactActions.segmentMembership') }}</h2>

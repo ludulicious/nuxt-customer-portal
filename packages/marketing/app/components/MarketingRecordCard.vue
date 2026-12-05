@@ -5,18 +5,19 @@ defineProps<{ to: RouteLocationRaw; title: string }>()
 </script>
 
 <template>
-  <NuxtLink :to="to" class="block rounded-lg focus-visible:outline-2 focus-visible:outline-primary">
-    <UCard class="hover:bg-elevated">
-      <div class="flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h2 class="break-words font-semibold">{{ title }}</h2>
-          <slot />
-        </div>
-        <div class="flex shrink-0 items-center gap-2">
-          <slot name="status" />
-          <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" aria-hidden="true" />
-        </div>
+  <NuxtLink
+    :to="to"
+    class="group block rounded-xl border border-default bg-default px-5 py-4 transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary"
+  >
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="break-words font-semibold">{{ title }}</h2>
+        <slot />
       </div>
-    </UCard>
+      <div class="flex shrink-0 items-center gap-2">
+        <slot name="status" />
+        <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" aria-hidden="true" />
+      </div>
+    </div>
   </NuxtLink>
 </template>

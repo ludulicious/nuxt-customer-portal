@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Marketing workspace
+
+- Resume mailing drafts from the overview, choose a subscription topic and optional group, then review the eligible audience before sending.
+- Create download sequences with a signup page and one branded email containing one or more files. Marketing also supports choosing and uploading files directly inside an email using the portal’s S3-compatible or Bunny storage.
+- Prepare appointment follow-ups with editable emails, timing previews and booking progress. Marketing management brings together groups, subscription topics, sender settings and searchable delivery results.
+- Apply Products migration `0030_standalone_downloads.sql` and Marketing migration `0012_marketing_workspace.sql` before using the workspace.
+
 ### Scheduled offer purchase limits
 
 - Set an optional maximum number of purchases on a scheduled offer, including free offers. New checkouts return to regular pricing when all places are used or reserved.

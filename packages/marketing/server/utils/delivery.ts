@@ -1,3 +1,6 @@
+import { guideEmail } from './guide-email'
+import { brandedMail } from './branded-mail'
+import type { GuideMessage } from '../../shared/workspace'
 import { createError } from 'h3'
 import { Resend } from 'resend'
 import type { PoolClient } from 'pg'
@@ -27,7 +30,8 @@ interface Job {
   id: string
   store_id: string
   contact_id: string
-  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast'
+  guide_message: GuideMessage | null
+  kind: 'guide' | 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast'
   enrollment_id: string | null
   broadcast_id: string | null
   step: number | null
@@ -40,6 +44,7 @@ interface Job {
   payload: Payload | null
 }
 interface Recipient {
+  first_name?: string
   id: string
   email: string
   name: string
@@ -92,11 +97,24 @@ async function messagePayload(
     }
   }
   const placeholders = {
+    first_name: recipient.first_name ?? '',
     contact_name: recipient.name,
     contact_email: recipient.email,
     sender_name: sender.sender_name,
     sender_email: sender.sender_email,
     unsubscribe_url: unsubscribeLink
+  }
+  if (job.kind === 'guide' && job.guide_message) {
+    const g = job.guide_message
+    const opt = job.topic_invitation_id ? await getOpenTopicInvitation(job.topic_invitation_id) : null
+    const message = await guideEmail(
+      g,
+      placeholders,
+      opt
+        ? { url: origin + '/marketing/confirm-topic?token=' + opt.id + '&locale=' + g.locale, topic: opt.purpose_label }
+        : undefined
+    )
+    return { from: payload.from, to: payload.to, subject: message.subject, text: message.body, html: message.html }
   }
   if (invitation) {
     const snapshot = job.copy
@@ -126,11 +144,22 @@ async function messagePayload(
     ...payload,
     subject: email.subject,
     text: `${email.body}\n\n${footer.text}`,
-    ...(email.html === undefined ? {} : { html: `${email.html}<hr>${footer.html}` })
+    ...(email.html === undefined
+      ? {}
+      : {
+          html: await brandedMail(
+            selectEmailLocale(snapshot, recipient.locale, fallback),
+            email.subject,
+            `${email.html}<hr>${footer.html}`
+          )
+        })
   }
 }
 
 async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
+  if (job.kind === 'guide') {
+    return recipient.status !== 'suppressed'
+  }
   if (job.topic_invitation_id) {
     return getOpenTopicInvitation(job.topic_invitation_id, tx, true)
   }
@@ -171,8 +200,7 @@ async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
     return enrollment.paused ? 'paused' : enrollment.is_wait ? 'wait' : true
   }
   const [member] = await rows<{ purpose_id: string | null }>(
-    `SELECT b.purpose_id FROM marketing.broadcast b JOIN marketing.membership m ON m.segment_id=b.segment_id
-     WHERE b.id=$1 AND m.contact_id=$2`,
+    `SELECT b.purpose_id FROM marketing.broadcast b WHERE b.id=$1 AND (b.segment_id IS NULL OR EXISTS (SELECT 1 FROM marketing.membership m WHERE m.segment_id=b.segment_id AND m.contact_id=$2))`,
     [job.broadcast_id, recipient.id],
     tx
   )

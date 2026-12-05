@@ -30,6 +30,9 @@ const route = useRoute()
 const resource = marketingResourceSchema.parse(route.params.resource)
 const id = String(route.params.id)
 const isNew = id === 'new'
+if (resource === 'broadcasts' && isNew) {
+  await navigateTo('/admin/marketing/mailings/new', { replace: true })
+}
 const config = routes[resource]
 const listPath = `/admin/marketing/${resource}`
 const backTo = computed(() => {
@@ -373,7 +376,8 @@ async function applyWorkflowAction() {
               {{ t('marketing.contacts') }}
             </UButton>
           </div>
-        </UCard>
+          <MarketingGroupMember :group-id="segment.id" @changed="refresh()"
+        /></UCard>
         <UCard v-else-if="email">
           <p class="mb-4 text-sm text-muted">{{ t(`marketing.emailKinds.${email.kind}`) }}</p>
           <dl>
@@ -386,6 +390,16 @@ async function applyWorkflowAction() {
             <div>
               <dt class="text-sm font-semibold">{{ t('marketing.purposeLabel') }}</dt>
               <dd>{{ purpose.label[language] || t('marketing.translationMissing') }}</dd>
+            </div>
+            <div>
+              <dt class="text-sm font-semibold">{{ t('marketing.studio.recipients') }}</dt>
+              <dd>
+                {{ t('marketing.studio.subscriptions', { confirmed: purpose.confirmed, pending: purpose.pending }) }}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-sm font-semibold">{{ t('marketing.studio.usedBy') }}</dt>
+              <dd>{{ purpose.uses?.join(' · ') || t('marketing.studio.noUse') }}</dd>
             </div>
             <div v-if="purpose.invitationEmailId">
               <dt class="text-sm font-semibold">{{ t('marketing.invitationEmail') }}</dt>
@@ -402,8 +416,12 @@ async function applyWorkflowAction() {
         </UCard>
         <UCard v-else-if="broadcast">
           <p>{{ t('marketing.recipientCount', broadcast.recipients) }}</p>
+          <UButton variant="link" :to="{ path: '/admin/marketing/deliveries', query: { broadcast: broadcast.id } }">{{
+            t('marketing.deliveries')
+          }}</UButton>
           <p class="text-sm text-muted">
-            {{ broadcast.segment }} · <template v-if="broadcast.purpose">{{ broadcast.purpose }} · </template>
+            {{ broadcast.segment || t('marketing.studio.allSubscribed') }} ·
+            <template v-if="broadcast.purpose">{{ broadcast.purpose }} · </template>
             {{ new Date(broadcast.createdAt).toLocaleString(locale) }}
           </p>
         </UCard>

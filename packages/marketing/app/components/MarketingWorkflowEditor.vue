@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appointmentStarters } from '../../shared/appointment-samples'
 import { z } from 'zod'
 import { useDragOrder } from '@nuxt-customer-portal/core/app/composables/useDragOrder'
 import type {
@@ -101,10 +102,40 @@ function editBlocks(step: WorkflowStep): DraftBlock[] {
   const action = makeAction(step)
   return 'waitMinutes' in step && step.waitMinutes ? [makeWait(step.waitMinutes), action] : [action]
 }
-const kind = ref(props.workflow?.kind ?? 'checkout')
+const route = useRoute()
+const linkedForm = props.signupForms.find((f) => f.id === route.query.signup && f.purposeId === route.query.topic)
+const preset = route.query.start === 'appointment' && props.appointmentProducts !== null
+const kind = ref<'appointment' | 'checkout'>(props.workflow?.kind ?? (preset ? 'appointment' : 'checkout'))
+const localEmails = ref<MarketingEmailOption[]>([])
+const allEmails = computed(() => [
+  ...props.emails,
+  ...localEmails.value.filter((e) => !props.emails.some((p) => p.id === e.id))
+])
+const selectedStep = shallowRef<DraftAction>()
+const selectedPosition = ref(0),
+  letterOpen = ref(false),
+  expanded = ref('')
+function editLetter(step: DraftAction, index: number) {
+  selectedStep.value = step
+  selectedPosition.value = index
+  letterOpen.value = true
+}
+function useLetter(email: MarketingEmailOption) {
+  if (selectedStep.value) {
+    selectedStep.value.action = { type: 'email', emailId: email.id }
+    localEmails.value.push(email)
+  }
+}
+function presetSteps() {
+  return [7, 3, 1].map((days, index) => ({
+    ...makeAction(),
+    action: { type: 'email' as const, emailId: appointmentStarters[index]!.id },
+    timing: { reference: 'before-start' as const, duration: { days, hours: 0, minutes: 0 } }
+  }))
+}
 const drafts = reactive<Record<'checkout' | 'appointment', DraftBlock[]>>({
   checkout: props.workflow?.kind === 'checkout' ? props.workflow.steps.flatMap(editBlocks) : [makeAction()],
-  appointment: props.workflow?.kind === 'appointment' ? props.workflow.steps.map(makeAction) : [makeAction()]
+  appointment: props.workflow?.kind === 'appointment' ? props.workflow.steps.map(makeAction) : presetSteps()
 })
 const blocks = computed({
   get: () => drafts[kind.value],
@@ -114,8 +145,8 @@ const blocks = computed({
 })
 const state = reactive({
   kind,
-  name: props.workflow?.name ?? '',
-  purposeId: props.workflow?.kind === 'checkout' ? (props.workflow.purposeId ?? '') : '',
+  name: props.workflow?.name ?? (preset ? t('marketing.studio.appointmentSeries') : ''),
+  purposeId: props.workflow?.kind === 'checkout' ? (props.workflow.purposeId ?? '') : (linkedForm?.purposeId ?? ''),
   triggers: props.workflow?.kind === 'checkout' ? props.workflow.triggers.map((trigger) => ({ ...trigger })) : [],
   signupTriggers:
     props.workflow?.kind === 'checkout'
@@ -123,7 +154,9 @@ const state = reactive({
           props.workflow.signupTriggers ??
           (props.workflow.signupFormIds ?? []).map((formId): SignupTrigger => ({ formId, condition: null }))
         ).map((trigger) => ({ formId: trigger.formId, condition: trigger.condition ? { ...trigger.condition } : null }))
-      : [],
+      : linkedForm
+        ? [{ formId: linkedForm.id, condition: null }]
+        : [],
   appointmentTrigger:
     props.workflow?.kind === 'appointment'
       ? { ...props.workflow.appointmentTrigger }
@@ -208,7 +241,7 @@ const compatibleForms = computed(() =>
     .filter((form) => form.questions.length)
 )
 const options = computed(() =>
-  props.emails
+  allEmails.value
     .filter((email) => email.kind === (appointment.value ? 'appointment' : 'marketing'))
     .map((email) => ({ value: email.id, label: email.name }))
 )
@@ -373,7 +406,7 @@ function submit(workflow: WorkflowDraftInput) {
         </template>
       </MarketingAlert>
       <MarketingAlert
-        v-if="needsEmail && !options.length"
+        v-if="!appointment && needsEmail && !options.length"
         color="warning"
         :title="t(appointment ? 'marketing.appointmentEmailRequired' : 'marketing.emailRequired')"
       >
@@ -383,10 +416,14 @@ function submit(workflow: WorkflowDraftInput) {
           }}</UButton>
         </template>
       </MarketingAlert>
+      <aside v-if="appointment" class="rounded-xl border border-success/20 bg-success/5 p-4">
+        <strong>{{ t('marketing.whenBooked') }}</strong>
+        <p class="mt-1 text-sm text-muted">{{ t('marketing.studio.bookingConfirmation') }}</p>
+      </aside>
       <UFormField name="steps" :label="t('marketing.workflowSequence')">
         <p :id="reorderHelpId" class="sr-only">{{ t('marketing.reorderHelp') }}</p>
         <p class="sr-only" role="status">{{ orderAnnouncement }}</p>
-        <div ref="sequence" class="relative mx-auto mt-2 max-w-xl" @dragenter="over" @dragover="over" @drop="dropStep">
+        <div ref="sequence" class="relative mx-auto mt-2 max-w-3xl" @dragenter="over" @dragover="over" @drop="dropStep">
           <TransitionGroup tag="ol" move-class="products-sort-move">
             <li key="trigger">
               <div v-if="appointment" class="space-y-3 rounded-lg bg-primary/5 p-4 ring-1 ring-inset ring-primary/25">
@@ -484,7 +521,38 @@ function submit(workflow: WorkflowDraftInput) {
                       class="size-5 shrink-0 text-primary"
                       aria-hidden="true"
                     />
-                    <p class="font-semibold">{{ blockName(step) }}</p>
+                    <div v-if="appointment && step.type === 'action'">
+                      <p class="text-xs font-medium text-primary">
+                        {{
+                          step.timing.reference === 'booking'
+                            ? t('marketing.whenBooked')
+                            : step.timing.duration.hours || step.timing.duration.minutes
+                              ? t('marketing.studio.before', {
+                                  days: step.timing.duration.days,
+                                  hours: step.timing.duration.hours,
+                                  minutes: step.timing.duration.minutes
+                                })
+                              : t(
+                                  step.timing.duration.days === 1
+                                    ? 'marketing.studio.dayBefore'
+                                    : 'marketing.studio.daysBefore',
+                                  { n: step.timing.duration.days }
+                                )
+                        }}
+                      </p>
+                      <button
+                        v-if="step.action.type === 'email'"
+                        type="button"
+                        class="text-left font-semibold"
+                        @click="editLetter(step, index)"
+                      >
+                        {{
+                          options.find((e) => e.value === (step.action.type === 'email' ? step.action.emailId : ''))
+                            ?.label || t(`marketing.studio.nurture.${Math.min(index, 2)}.subject`)
+                        }}
+                      </button>
+                    </div>
+                    <p v-else class="font-semibold">{{ blockName(step) }}</p>
                   </div>
                   <UButton
                     type="button"
@@ -497,94 +565,113 @@ function submit(workflow: WorkflowDraftInput) {
                     @click="removeStep(index)"
                   />
                 </div>
-                <MarketingWorkflowDuration
-                  v-if="step.type === 'wait'"
-                  v-model="step.duration"
-                  :field="`steps.${index}.duration`"
-                />
-                <template v-else>
-                  <UFormField
-                    v-if="!appointment"
-                    :name="`steps.${index}.action.type`"
-                    :label="t('marketing.actionType')"
+                <div v-if="appointment && step.type === 'action'" class="flex flex-wrap gap-2">
+                  <UButton type="button" variant="soft" icon="i-lucide-pencil" @click="editLetter(step, index)">{{
+                    t('marketing.studio.editLetter')
+                  }}</UButton
+                  ><UButton
+                    type="button"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-clock"
+                    :aria-expanded="expanded === step.key"
+                    @click="expanded = expanded === step.key ? '' : step.key"
+                    >{{ t('marketing.studio.timing') }}</UButton
                   >
-                    <USelect
-                      :model-value="step.action.type"
-                      :items="actionOptions"
-                      :disabled="busy"
-                      class="w-full sm:w-auto"
-                      @update:model-value="
-                        step.action =
-                          $event === 'email'
-                            ? { type: 'email', emailId: '' }
-                            : { type: 'add-to-segment', segmentId: '' }
-                      "
-                    />
-                  </UFormField>
-                  <UFormField
-                    v-if="step.action.type === 'email'"
-                    :name="'steps.' + index + '.action.emailId'"
-                    :label="t('marketing.emailDefinition')"
-                    :required="requireCompleteWorkflow"
-                  >
-                    <USelectMenu
-                      v-model="step.action.emailId"
-                      :items="options"
-                      value-key="value"
-                      :placeholder="t('marketing.chooseEmail')"
-                      :aria-label="t('marketing.emailDefinition')"
-                      :disabled="!options.length"
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <UFormField
-                    v-else
-                    :name="`steps.${index}.action.segmentId`"
-                    :label="t('marketing.segment')"
-                    :required="requireCompleteWorkflow"
-                  >
-                    <USelectMenu
-                      v-model="step.action.segmentId"
-                      :items="segmentOptions"
-                      value-key="value"
-                      :placeholder="t('marketing.chooseSegment')"
-                      :aria-label="t('marketing.segment')"
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <template v-if="appointment">
-                    <UFormField :name="`steps.${index}.timing.reference`" :label="t('marketing.appointmentStepTiming')">
+                </div>
+                <div v-show="!appointment || expanded === step.key">
+                  <MarketingWorkflowDuration
+                    v-if="step.type === 'wait'"
+                    v-model="step.duration"
+                    :field="`steps.${index}.duration`"
+                  />
+                  <template v-else>
+                    <UFormField
+                      v-if="!appointment"
+                      :name="`steps.${index}.action.type`"
+                      :label="t('marketing.actionType')"
+                    >
                       <USelect
-                        :model-value="step.timing.reference"
-                        :items="[
-                          { value: 'booking', label: t('marketing.whenBooked') },
-                          { value: 'before-start', label: t('marketing.beforeAppointment') }
-                        ]"
+                        :model-value="step.action.type"
+                        :items="actionOptions"
                         :disabled="busy"
+                        class="w-full sm:w-auto"
                         @update:model-value="
-                          step.timing = $event === 'booking' ? { reference: 'booking' } : beforeStart()
+                          step.action =
+                            $event === 'email'
+                              ? { type: 'email', emailId: '' }
+                              : { type: 'add-to-segment', segmentId: '' }
                         "
                       />
                     </UFormField>
-                    <MarketingWorkflowDuration
-                      v-if="step.timing.reference === 'before-start'"
-                      v-model="step.timing.duration"
-                      :field="`steps.${index}.timing.duration`"
-                    />
+                    <UFormField
+                      v-if="step.action.type === 'email'"
+                      :name="'steps.' + index + '.action.emailId'"
+                      :label="t('marketing.emailDefinition')"
+                      :required="requireCompleteWorkflow"
+                    >
+                      <USelectMenu
+                        v-model="step.action.emailId"
+                        :items="options"
+                        value-key="value"
+                        :placeholder="t('marketing.chooseEmail')"
+                        :aria-label="t('marketing.emailDefinition')"
+                        :disabled="!options.length"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField
+                      v-else
+                      :name="`steps.${index}.action.segmentId`"
+                      :label="t('marketing.segment')"
+                      :required="requireCompleteWorkflow"
+                    >
+                      <USelectMenu
+                        v-model="step.action.segmentId"
+                        :items="segmentOptions"
+                        value-key="value"
+                        :placeholder="t('marketing.chooseSegment')"
+                        :aria-label="t('marketing.segment')"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <template v-if="appointment">
+                      <UFormField
+                        :name="`steps.${index}.timing.reference`"
+                        :label="t('marketing.appointmentStepTiming')"
+                      >
+                        <USelect
+                          :model-value="step.timing.reference"
+                          :items="[
+                            { value: 'booking', label: t('marketing.whenBooked') },
+                            { value: 'before-start', label: t('marketing.beforeAppointment') }
+                          ]"
+                          :disabled="busy"
+                          @update:model-value="
+                            step.timing = $event === 'booking' ? { reference: 'booking' } : beforeStart()
+                          "
+                        />
+                      </UFormField>
+                      <MarketingWorkflowDuration
+                        v-if="step.timing.reference === 'before-start'"
+                        v-model="step.timing.duration"
+                        :field="`steps.${index}.timing.duration`"
+                      />
+                    </template>
+                    <UButton
+                      v-else-if="canAddWait(index)"
+                      type="button"
+                      icon="i-lucide-clock-3"
+                      color="neutral"
+                      variant="ghost"
+                      size="sm"
+                      :disabled="busy"
+                      @click="addWait(index)"
+                    >
+                      {{ t('marketing.addWait') }}
+                    </UButton>
                   </template>
-                  <UButton
-                    v-else-if="canAddWait(index)"
-                    type="button"
-                    icon="i-lucide-clock-3"
-                    color="neutral"
-                    variant="ghost"
-                    size="sm"
-                    :disabled="busy"
-                    @click="addWait(index)"
-                  >
-                    {{ t('marketing.addWait') }}
-                  </UButton>
-                </template>
+                </div>
               </div>
             </li>
             <li v-if="appointment" key="appointment-start">
@@ -646,8 +733,15 @@ function submit(workflow: WorkflowDraftInput) {
     v-if="previewOpen"
     v-model:open="previewOpen"
     :steps="appointmentPreviewSteps"
-    :emails="emails"
+    :emails="allEmails"
     :trigger-date="state.appointmentTrigger.date"
     :product-id="state.appointmentTrigger.productId"
+  />
+  <MarketingAppointmentLetter
+    v-if="letterOpen && selectedStep?.action.type === 'email'"
+    v-model:open="letterOpen"
+    :email-id="selectedStep.action.emailId"
+    :position="selectedPosition"
+    @use="useLetter"
   />
 </template>

@@ -166,38 +166,7 @@ export const useProducts = () => ({
     crop?: { x: number; y: number; width: number; height: number },
     purpose?: ImagePurpose
   ) {
-    const signed = await $fetch<
-      { id: string; url: string; fields: Record<string, string>; method: 'POST' | 'PUT' },
-      string
-    >(`/api/products/admin/products/${id}/uploads`, {
-      method: 'POST',
-      body: { name: file.name, size: file.size, contentType: file.type, visibility, purpose }
-    })
-    let response: Response
-    if (signed.method === 'PUT') {
-      response = await fetch(signed.url, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type },
-        body: file
-      })
-    } else {
-      const body = new FormData()
-      for (const [key, value] of Object.entries(signed.fields)) {
-        body.append(key, value)
-      }
-      body.append('file', file)
-      response = await fetch(signed.url, { method: 'POST', body })
-    }
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => undefined)) as
-        { statusMessage?: string; message?: string } | undefined
-      throw new Error(failure?.statusMessage || failure?.message || `Upload failed (${response.status})`)
-    }
-    await $fetch<unknown, string>(`/api/products/admin/products/${id}/uploads/${signed.id}`, {
-      method: 'POST',
-      body: crop || {}
-    })
-    return signed.id
+    return uploadPortalFile(`/api/products/admin/products/${id}/uploads`, file, visibility, crop, purpose)
   },
   catalog: (slug: string, locale: string, currency?: string) =>
     $fetch<CatalogProduct, string>(`/api/store/product/${encodeURIComponent(slug)}`, { query: { locale, currency } }),
@@ -254,3 +223,44 @@ export const useProducts = () => ({
       `/api/products/purchases/${id}/files`
     )
 })
+
+export async function uploadPortalFile(
+  path: string,
+  file: File,
+  visibility: 'public' | 'private',
+  crop?: { x: number; y: number; width: number; height: number },
+  purpose?: ImagePurpose
+) {
+  const signed = await $fetch<
+    { id: string; url: string; fields: Record<string, string>; method: 'POST' | 'PUT' },
+    string
+  >(path, {
+    method: 'POST',
+    body: { name: file.name, size: file.size, contentType: file.type, visibility, purpose }
+  })
+  let response: Response
+  if (signed.method === 'PUT') {
+    response = await fetch(signed.url, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type },
+      body: file
+    })
+  } else {
+    const body = new FormData()
+    for (const [key, value] of Object.entries(signed.fields)) {
+      body.append(key, value)
+    }
+    body.append('file', file)
+    response = await fetch(signed.url, { method: 'POST', body })
+  }
+  if (!response.ok) {
+    const failure = (await response.json().catch(() => undefined)) as
+      { statusMessage?: string; message?: string } | undefined
+    throw new Error(failure?.statusMessage || failure?.message || `Upload failed (${response.status})`)
+  }
+  await $fetch<unknown, string>(`${path}/${signed.id}`, {
+    method: 'POST',
+    body: crop || {}
+  })
+  return signed.id
+}

@@ -114,10 +114,11 @@ async function queue() {
         /></UFormField>
         <UFormField name="segmentId" :label="t('marketing.segment')" required>
           <USelect
-            v-model="state.segmentId"
+            :model-value="state.segmentId ?? undefined"
             :items="(options?.segments ?? []).map((item) => ({ value: item.id, label: item.name }))"
             :placeholder="t('marketing.choose')"
             class="w-full"
+            @update:model-value="state.segmentId = $event ?? null"
           />
         </UFormField>
       </div>

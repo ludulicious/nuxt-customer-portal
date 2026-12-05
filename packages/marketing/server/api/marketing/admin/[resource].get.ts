@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { appointmentWorkflowProducts } from '../../../utils/appointment-workflows'
 import { syncClientContacts } from '../../../utils/client-contacts'
 import { marketingAdmin } from '../../../utils/access'
@@ -57,7 +58,17 @@ export default defineEventHandler(async (event) => {
     case 'broadcasts':
       return listBroadcasts(organizationId, q)
     case 'deliveries':
-      return listDeliveries(organizationId, q)
+      return listDeliveries(organizationId, {
+        ...q,
+        ...parseInput(
+          z.object({
+            status: z.enum(['failed', 'queued', 'accepted', 'delivered', 'skipped']).optional(),
+            broadcast: z.uuid().optional(),
+            internal: z.stringbool().optional()
+          }),
+          getQuery(event)
+        )
+      })
     case 'options':
       return marketingOptions(organizationId)
     default:

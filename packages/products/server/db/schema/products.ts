@@ -179,9 +179,8 @@ export const asset = schema.table(
   'asset',
   {
     id: text('id').primaryKey(),
-    productId: text('product_id')
-      .notNull()
-      .references(() => product.id, { onDelete: 'cascade' }),
+    storeId: text('store_id').references(() => organization.id),
+    productId: text('product_id').references(() => product.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     contentType: text('content_type').notNull(),
     size: bigint('size', { mode: 'number' }).notNull(),
@@ -199,6 +198,13 @@ export const asset = schema.table(
     createdAt: stamp('created_at')
   },
   (t) => [
+    check(
+      'asset_file_owner',
+      sql`(${t.productId} IS NOT NULL AND ${t.storeId} IS NULL) OR (${t.productId} IS NULL AND ${t.storeId} IS NOT NULL AND ${t.visibility}='private')`
+    ),
+    index('standalone_downloads_by_store')
+      .on(t.storeId, t.name, t.id)
+      .where(sql`${t.storeId} IS NOT NULL AND ${t.ready}`),
     uniqueIndex('asset_media_placement_unique')
       .on(t.productId, t.mediaId, t.imagePurpose, t.mediaVariant)
       .where(sql`${t.mediaId} IS NOT NULL`),

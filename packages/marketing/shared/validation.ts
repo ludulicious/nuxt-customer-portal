@@ -45,7 +45,12 @@ export const signupFormSchema = namedSchema
     })
   })
 export const signupSubmissionSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().max(120).optional(),
+  firstName: z.string().trim().max(100).optional(),
+  lastName: z.string().trim().max(100).optional(),
+  phone: z.string().trim().max(40).optional(),
+  newsletter: z.boolean().optional(),
+  requestId: idSchema.optional(),
   email: z.string().trim().max(254).toLowerCase().pipe(z.email()),
   answers: formAnswersSchema.optional()
 })
@@ -261,8 +266,15 @@ export const editContactSchema = z.object({
 })
 export const topicInvitationSchema = z.object({ purposeId: idSchema })
 export const enrollmentSchema = z.object({ contactId: idSchema })
-export const broadcastSchema = namedSchema.extend({ segmentId: idSchema, emailId: idSchema, purposeId: idSchema })
-export const sendBroadcastSchema = broadcastSchema.extend({
+export const broadcastSchema = namedSchema
+  .extend({
+    segmentId: idSchema.nullable(),
+    purposeId: idSchema,
+    emailId: idSchema.optional(),
+    draftId: idSchema.optional()
+  })
+  .refine((input) => !!input.emailId !== !!input.draftId, { path: ['emailId'], message: 'chooseEmailRequired' })
+export const sendBroadcastSchema = broadcastSchema.safeExtend({
   requestId: idSchema,
   expectedCount: z.number().int().positive(),
   expectedEmailRevision: z.number().int().positive()

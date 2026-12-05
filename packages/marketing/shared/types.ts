@@ -20,6 +20,8 @@ export interface SignupForm extends SignupFormInput {
 }
 export type SignupFormOption = Pick<SignupForm, 'id' | 'name' | 'purposeId' | 'questions'>
 export interface PublicSignupForm {
+  button?: string
+  guide?: { askPhone: boolean; newsletter: string | null; newsletterId: string | null }
   locale: Locale
   languages: Locale[]
   title: string
@@ -29,6 +31,9 @@ export interface PublicSignupForm {
   questions: PublicFormQuestion[]
 }
 export interface Contact {
+  firstName?: string | null
+  lastName?: string | null
+  phone?: string | null
   id: string
   email: string
   name: string
@@ -85,6 +90,9 @@ export interface Segment {
   members: number
 }
 export interface Purpose extends PurposeInput {
+  confirmed?: number
+  pending?: number
+  uses?: string[]
   id: string
   invitationEmailId: string | null
 }
@@ -113,7 +121,9 @@ export interface AppointmentProduct {
 export interface Broadcast {
   id: string
   name: string
-  segment: string
+  segment: string | null
+  delivered?: number
+  failed?: number
   purpose: string | null
   recipients: number
   createdAt: string
@@ -121,7 +131,8 @@ export interface Broadcast {
 export interface Delivery {
   id: string
   email: string
-  kind: 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast' | 'appointment' | 'segment' | 'wait'
+  title?: string | null
+  kind: 'guide' | 'confirmation' | 'topic-invitation' | 'workflow' | 'broadcast' | 'appointment' | 'segment' | 'wait'
   status: 'queued' | 'accepted' | 'delivered' | 'bounced' | 'complained' | 'failed' | 'skipped'
   error: string | null
   createdAt: string
@@ -156,6 +167,7 @@ export interface MarketingEmailPreview {
   html?: string
 }
 export interface BroadcastPreview {
+  excluded?: number
   count: number
   emailRevision: number
   messages: Partial<Record<Locale, MarketingEmailPreview>>
