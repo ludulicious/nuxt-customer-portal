@@ -40,9 +40,7 @@ async function useLetter() {
     const unchanged =
       existing &&
       existing.name === state.name &&
-      (['nl', 'en'] as const).every(
-        (l) => existing.copy[l].subject === state.copy[l].subject && existing.copy[l].body === state.copy[l].body
-      )
+      (['nl', 'en'] as const).every((l) => JSON.stringify(existing.copy[l]) === JSON.stringify(state.copy[l]))
     const email = unchanged ? existing : await api.saveEmail(state)
     emit('use', email)
     open.value = false
@@ -59,7 +57,7 @@ async function useLetter() {
     ><template #body
       ><MarketingAlert v-if="error || failure" color="error" :title="failure || t('marketing.loadFailed')" />
       <UForm v-if="!error" novalidate :schema="marketingEmailSchema" :state="state" @submit="useLetter"
-        ><div class="grid gap-5 md:grid-cols-2">
+        ><div class="mx-auto max-w-3xl">
           <div class="space-y-4">
             <UFormField name="name" :label="t('marketing.name')"
               ><UInput v-model="state.name" class="w-full" /></UFormField
@@ -70,20 +68,17 @@ async function useLetter() {
                 { value: 'nl', label: 'Nederlands' },
                 { value: 'en', label: 'English' }
               ]"
-            /><UFormField :name="'copy.' + language + '.subject'" :label="t('marketing.subject')"
-              ><UInput v-model="state.copy[language].subject" class="w-full" /></UFormField
-            ><UFormField name="copy" :label="t('marketing.message')"
-              ><UFormField :name="'copy.' + language + '.body'"
-                ><MarketingMessageEditor
-                  v-model="state.copy[language].body"
-                  :language="language"
-                  appointment
-                  :rows="9" /></UFormField></UFormField
-            ><MarketingFiles
-              @insert="state.copy[language].body = [state.copy[language].body, $event].filter(Boolean).join('\n\n')"
+            /><MarketingLetterStudio
+              :key="language"
+              v-model="state.copy[language]"
+              :language="language"
+              context="appointment"
+              :field-prefix="'copy.' + language"
             />
             <UButton type="submit" :loading="busy">{{ t('marketing.studio.useLetter') }}</UButton>
           </div>
-          <MarketingLetter :copy="state.copy[language]" :language="language" appointment /></div></UForm></template
-  ></UModal>
+        </div></UForm
+      ></template
+    ></UModal
+  >
 </template>

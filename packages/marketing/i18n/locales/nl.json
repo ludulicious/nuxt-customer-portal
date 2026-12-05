@@ -485,7 +485,8 @@
         "deliveries": "Zoek een e-mail op en bekijk de bezorging.",
         "emails": "Schrijf e-mails die je in meerdere reeksen kunt gebruiken.",
         "signup-forms": "Maak en publiceer een aanmeldpagina voor een onderwerp.",
-        "settings": "Stel de afzender en het postadres voor je mailings in."
+        "settings": "Stel de afzender en het postadres voor je mailings in.",
+        "templates": "Beheer foto’s, omslagen en de huisstijl van je marketingmails."
       },
       "retry": "Opnieuw proberen",
       "desktop": "Computer",
@@ -583,6 +584,39 @@
       "phone": "Telefoonnummer",
       "personalize": "Persoonlijk maken",
       "buttonText": "Tekst op de aanvraagknop"
+    },
+    "letters": {
+      "templates": "E-mailtemplates",
+      "portalStyle": "Huisstijl voor marketingmails",
+      "template": "E-mailontwerp",
+      "download": "Downloadmail",
+      "newsletter": "Nieuwsbrief",
+      "appointment": "Afspraak voorbereiden",
+      "write": "Bewerken",
+      "preview": "Voorbeeld en proefmail",
+      "title": "Titel in de mail",
+      "subtitle": "Ondertitel (optioneel)",
+      "eyebrow": "Tekst boven de titel",
+      "closing": "Afsluiting",
+      "signature": "Ondertekening",
+      "preheader": "Voorbeeldtekst in de inbox",
+      "appointmentButton": "Knop naar de afspraak (optioneel)",
+      "appointmentLink": "Bekijk mijn afspraak",
+      "accent": "Accentkleur",
+      "useBrand": "Gebruik portaalkleur",
+      "cover": "Omslagafbeelding",
+      "banner": "Nieuwsbrieffoto",
+      "chooseImage": "Afbeelding kiezen",
+      "removeImage": "Afbeelding verwijderen",
+      "uploading": "Uploaden…",
+      "imageError": "Kies een JPG-, PNG- of WebP-afbeelding van maximaal 10 MB.",
+      "fileLabel": "Knoptekst voor {file}",
+      "useTemplate": "Gebruik dit ontwerp",
+      "testSend": "Proefmail versturen",
+      "testAddress": "E-mailadres voor de proefmail",
+      "sent": "Proefmail aangeboden voor verzending naar {address}.",
+      "noSender": "Stel eerst een afzender in bij Marketingbeheer of bij de portaalinstellingen.",
+      "sendFailed": "De proefmail kon niet worden verstuurd. Controleer het adres en de afzenderinstellingen."
     }
   }
 }

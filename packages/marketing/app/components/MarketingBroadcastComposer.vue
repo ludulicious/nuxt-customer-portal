@@ -171,7 +171,7 @@ async function queue() {
           variant="link"
           :ui="{ list: 'justify-start', trigger: 'grow-0' }"
         />
-        <MarketingEmailMessage v-if="previewMessage" :message="previewMessage" />
+        <MarketingEmailMessage v-if="previewMessage" :document-language="previewLanguage" :message="previewMessage" />
         <p v-else class="text-sm text-muted">{{ t('marketing.translationMissing') }}</p>
       </div>
     </template>

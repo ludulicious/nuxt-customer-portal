@@ -37,7 +37,7 @@ import type {
   WorkflowListQuery,
   WorkflowTrigger
 } from '../../shared/validation'
-import { previewMarketingEmail } from './email-content'
+import { previewMarketingEmail } from './letter-proof'
 import { lockContact } from './contact-access'
 import { stopContact } from './consent-history'
 import { hasPurposePermission, requirePurpose } from './purposes'
@@ -841,7 +841,7 @@ export async function previewBroadcast(storeId: string, input: BroadcastInput): 
   const messages: BroadcastPreview['messages'] = {}
   for (const language of ['en', 'nl'] as const) {
     if (email.copy[language].subject) {
-      messages[language] = previewMarketingEmail(email.copy[language], language, email.copy.format)
+      messages[language] = await previewMarketingEmail(storeId, email.copy[language], language, email.copy.format)
     }
   }
   return {

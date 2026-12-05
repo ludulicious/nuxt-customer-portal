@@ -521,3 +521,18 @@ export const sharedDownload = schema.table(
   },
   (t) => [unique().on(t.storeId, t.assetId)]
 )
+
+export const emailArtwork = schema.table(
+  'email_artwork',
+  {
+    id: id(),
+    storeId: storeId(),
+    name: text('name').notNull(),
+    image: text('image').notNull()
+  },
+  (t) => [unique().on(t.storeId, t.id)]
+)
+export const templateStyle = schema.table('template_style', {
+  storeId: storeId().primaryKey(),
+  style: jsonb('style').$type<import('../../../shared/letter-design').TemplateStyle>().notNull()
+})

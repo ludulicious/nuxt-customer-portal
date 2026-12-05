@@ -182,7 +182,15 @@ async function focusError(event: { errors: Array<{ name?: string }> }) {
             :ui="{ list: 'justify-start', trigger: 'grow-0' }"
           />
         </UFormField>
-        <div :key="selectedLanguage" class="space-y-4">
+        <MarketingLetterStudio
+          v-if="state.kind !== 'topic-invitation'"
+          :key="selectedLanguage + state.kind"
+          v-model="state.copy[selectedLanguage]"
+          :language="selectedLanguage"
+          :field-prefix="'copy.' + selectedLanguage"
+          :context="state.kind === 'appointment' ? 'appointment' : undefined"
+        />
+        <div v-else :key="selectedLanguage" class="space-y-4">
           <UFormField :name="'copy.' + selectedLanguage + '.subject'" :label="t('marketing.subject')">
             <div class="flex flex-wrap items-start gap-2">
               <UInput v-model="fields.subject" class="min-w-36 flex-1" />

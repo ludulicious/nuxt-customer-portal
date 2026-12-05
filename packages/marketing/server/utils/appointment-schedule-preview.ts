@@ -140,6 +140,7 @@ export async function previewScheduledEmail(
       email.content?.[defaultLocale]?.title ||
       (requestedLocale === 'nl' ? 'Online consult' : appointmentEmailExamples.appointment_title)
     return renderAppointmentWorkflowMessage({
+      storeId,
       email: appointmentEmailExamples.contact_email,
       locale,
       copy,

@@ -12,7 +12,7 @@ const { t } = useI18n(),
   failure = ref(''),
   search = ref('')
 const state = reactive({ ids: [] as string[] }),
-  schema = z.object({ ids: fileSelectionSchema })
+  schema = computed(() => z.object({ ids: props.ids === undefined ? fileSelectionSchema : z.array(z.uuid()).max(100) }))
 const { data, error, refresh } = await useAsyncData(
   'marketing:files',
   () => $fetch<DownloadFile[], string>('/api/marketing/admin/files'),
@@ -94,8 +94,10 @@ async function choose() {
           ><div class="max-h-60 overflow-y-auto">
             <UCheckbox
               v-for="f in filtered"
+              :id="'marketing-file-' + f.id"
               :key="f.id"
               :model-value="state.ids.includes(f.id)"
+              :aria-label="f.name"
               :value="f.id"
               :label="f.name"
               class="border-b border-default py-2"
@@ -107,7 +109,7 @@ async function choose() {
         <ProductsPurchasedFileUpload :upload="upload" :disabled="busy" @update:uploading="uploading = $event" />
         <MarketingAlert v-if="error || failure" color="error" :title="failure || t('marketing.loadFailed')" /><UButton
           type="submit"
-          :disabled="uploading || !state.ids.length"
+          :disabled="uploading || (ids === undefined && !state.ids.length)"
           :loading="busy"
           icon="i-lucide-check"
           >{{ t('marketing.studio.useFiles', { n: state.ids.length }) }}</UButton

@@ -82,25 +82,3 @@ export function renderMarketingEmail(
     html: renderDescription(fillMarketingEmail(copy.body, markdownValues), 'topic_label' in values ? ['button'] : [])
   }
 }
-
-export function previewMarketingEmail(
-  copy: EmailCopy[Locale],
-  locale: Locale,
-  format: EmailSnapshot['format'],
-  sender?: { sender_name: string; sender_email: string; address: string }
-) {
-  const values = {
-    ...marketingEmailExamples,
-    ...(sender ? { sender_name: sender.sender_name, sender_email: sender.sender_email } : {})
-  }
-  const email = renderMarketingEmail(copy, format, values)
-  const footer = marketingEmailFooter(locale, values.sender_name, sender?.address ?? '100 Example Street', {
-    preferences: 'https://example.test/preferences',
-    unsubscribe: marketingEmailExamples.unsubscribe_url
-  })
-  return {
-    ...email,
-    body: `${email.body}\n\n${footer.text}`,
-    ...(email.html === undefined ? {} : { html: `${email.html}<hr>${footer.html}` })
-  }
-}

@@ -32,13 +32,13 @@ export function fileLinks(storeId: string, ids: string[], tx?: PoolClient): Prom
    ORDER BY id ON CONFLICT(store_id,asset_id) DO NOTHING`,
       [storeId, ids, ids.map(() => randomBytes(32).toString('hex'))]
     )
-    const records = await rows<{ name: string; token: string }>(
-      `SELECT a.name,d.token FROM marketing.shared_download d JOIN products.asset a ON a.id=d.asset_id
+    const records = await rows<{ id: string; name: string; token: string }>(
+      `SELECT a.id,a.name,d.token FROM marketing.shared_download d JOIN products.asset a ON a.id=d.asset_id
    WHERE d.store_id=$1 AND d.asset_id=ANY($2::text[]) ORDER BY array_position($2::text[],d.asset_id)`,
       [storeId, ids],
       client
     )
-    return records.map((r) => ({ name: r.name, url: `${baseUrl()}/api/marketing/download/${r.token}` }))
+    return records.map((r) => ({ id: r.id, name: r.name, url: `${baseUrl()}/api/marketing/download/${r.token}` }))
   }
   return tx ? resolve(tx) : transaction(resolve)
 }
