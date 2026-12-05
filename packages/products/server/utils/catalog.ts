@@ -28,6 +28,7 @@ import { baseUrl, getStore } from './access'
 import { assetUrl } from './storage'
 
 interface ProductRow {
+  checkout_form_id: string | null
   category_id: string | null
   id: string
   data: ProductData
@@ -83,6 +84,7 @@ export async function getProduct(storeId: string, id: string, bySlug = false, tx
   return {
     ...normalizeProductImages(row.data),
     categoryId: row.category_id,
+    checkoutFormId: row.checkout_form_id,
     categoryName: category?.name,
     categoryContent: category?.content,
     id: row.id,

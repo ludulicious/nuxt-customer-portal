@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
+import { registerHooks } from 'node:module'
 import { Client } from 'pg'
 import { emptyProduct } from '../../products/shared/validation'
 import { defaultPlanningPolicy } from '../../products/shared/planning'
@@ -22,6 +23,17 @@ test(
     process.env.RESEND_API_KEY = 're_local_fixture'
     process.env.RESEND_FROM_EMAIL = 'Portal <portal@example.test>'
     process.env.IS_DEVELOPMENT = 'false'
+    // Match the portal's H3 runtime rather than an unrelated transitive prerelease.
+    const hook = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        return nextResolve(
+          specifier,
+          specifier === 'h3'
+            ? { ...context, parentURL: new URL('../../core/package.json', import.meta.url).href }
+            : context
+        )
+      }
+    })
     const h3 = await import('h3')
     Object.assign(globalThis, {
       createError: h3.createError,
@@ -298,10 +310,10 @@ test(
         }
         return result
       }
-      async function checkout(token: string, userCookie = cookie) {
+      async function checkout(token: string, userCookie = cookie, priceId = 'price') {
         const result = await orders.createCheckout(event(userCookie), {
           productId: 'product',
-          priceId: 'price',
+          priceId,
           holdToken: token,
           locale: 'en',
           requestId: randomUUID(),
@@ -812,6 +824,64 @@ test(
         await db.query("UPDATE planning.reservation SET status='cancelled' WHERE order_id=$1", [check.orderId])
         await db.query('UPDATE products.store SET online_payment=true,invoice_payment=false')
       })
+      await t.test(
+        'capped offers share their deadline with service holds and release places through booking expiry',
+        async () => {
+          const { saveOffer, cancelOffer, productOffers } = await import('../../products/server/utils/offers')
+          const offer = await saveOffer('store', 'product', {
+            startsAt: new Date(Date.now() - 60000).toISOString(),
+            endsAt: new Date(Date.now() + 3600000).toISOString(),
+            maxPurchases: 1,
+            isFree: false,
+            prices: [{ currency: 'EUR', amount: 500, taxBehavior: 'inclusive' }]
+          })
+          for (const shortDeadline of [true, false]) {
+            const reserved = await hold(18)
+            if (shortDeadline) {
+              await db.query(
+                "UPDATE planning.reservation SET expires_at=now()+interval '10 minutes' WHERE token_hash IS NOT NULL AND product_id='product' AND status='reserved'"
+              )
+            }
+            const check = await checkout(reserved.holdToken, cookie, offer.prices[0]!.id)
+            const order = await orders.getOrder(check.orderId)
+            const reservation = (
+              await db.query('SELECT expires_at FROM planning.reservation WHERE order_id=$1', [check.orderId])
+            ).rows[0]!
+            assert.equal(order!.snapshot.offerCheckoutExpiresAt, reservation.expires_at.toISOString())
+            assert.equal(order!.snapshot.planningExpiresAt, reservation.expires_at.toISOString())
+            assert.ok(
+              Date.parse(order!.snapshot.offerCheckoutExpiresAt!) <= Date.now() + (shortDeadline ? 10 : 30) * 60000
+            )
+            assert.ok(
+              Date.parse(order!.snapshot.offerCheckoutExpiresAt!) > Date.now() + (shortDeadline ? 9 : 29) * 60000
+            )
+            assert.equal((await productOffers('product')).find((o) => o.id === offer.id)!.reservedCount, 1)
+            await db.query("UPDATE planning.reservation SET expires_at=now()-interval '1 second' WHERE order_id=$1", [
+              check.orderId
+            ])
+            await jobs.expireReservations()
+            assert.equal((await orders.getOrder(check.orderId))!.status, 'expired')
+            assert.equal((await productOffers('product')).find((o) => o.id === offer.id)!.remainingPurchases, 1)
+          }
+          const existing = (
+            await db.query(
+              "SELECT id FROM planning.appointment WHERE product_id='product' AND status='confirmed' ORDER BY start_at LIMIT 1"
+            )
+          ).rows[0]!
+          const replacement = await hold(18, existing.id, cookie + '; ' + buyerCookie)
+          const changed = await checkout(replacement.holdToken, cookie + '; ' + buyerCookie, offer.prices[0]!.id)
+          const changeOrder = await orders.getOrder(changed.orderId)
+          assert.equal(changeOrder!.snapshot.planningChangeAppointmentId, existing.id)
+          assert.equal(changeOrder!.snapshot.offerCheckoutExpiresAt, undefined)
+          assert.equal(
+            (await db.query('SELECT * FROM products.offer_purchase WHERE order_id=$1', [changed.orderId])).rows.length,
+            0
+          )
+          await db.query("UPDATE planning.appointment SET status='cancelled' WHERE id=$1", [existing.id])
+          await db.query("UPDATE planning.reservation SET status='cancelled' WHERE order_id=$1", [changed.orderId])
+          await cancelOffer('store', 'product', offer.id)
+        }
+      )
       await t.test('free services require checkout and confirm without Stripe', async () => {
         await db.query("UPDATE products.store SET mode='sandbox'")
         await db.query("UPDATE products.product SET data=jsonb_set(data,'{isFree}','true') WHERE id='product'")
@@ -830,6 +900,7 @@ test(
       globalThis.fetch = originalFetch
       await db.end()
       await pool?.end()
+      hook.deregister()
     }
   }
 )

@@ -30,3 +30,18 @@ export const checkoutAppearanceSchema = z.object({
 export type CheckoutAppearance = z.output<typeof checkoutAppearanceSchema>
 
 export const defaultCheckoutAppearance = (): CheckoutAppearance => checkoutAppearanceSchema.parse({})
+
+export const checkoutThemeStyle = (appearance: CheckoutAppearance) => ({
+  '--checkout-paper': appearance.paperColor,
+  '--checkout-surface': appearance.surfaceColor,
+  '--checkout-ink': appearance.inkColor,
+  '--checkout-muted': appearance.mutedColor,
+  '--checkout-display': appearance.displayColor,
+  '--checkout-accent': appearance.accentColor,
+  '--checkout-action': appearance.actionColor,
+  '--checkout-focus': appearance.focusColor,
+  '--checkout-border': appearance.borderColor,
+  '--checkout-radius': `${appearance.radius}px`,
+  '--checkout-display-font': appearance.displayFontFamily,
+  '--checkout-body-font': appearance.bodyFontFamily
+})

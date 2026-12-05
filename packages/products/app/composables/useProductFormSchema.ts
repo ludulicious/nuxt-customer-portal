@@ -2,7 +2,7 @@ import type { z } from 'zod'
 import { productValidationMessage } from '../../shared/validation-messages'
 
 export function useProductFormSchema<T extends z.ZodType>(
-  schema: T,
+  schema: MaybeRefOrGetter<T>,
   message?: (issue: z.ZodIssue) => string | undefined
 ) {
   const { t } = useI18n()
@@ -11,7 +11,7 @@ export function useProductFormSchema<T extends z.ZodType>(
       version: 1 as const,
       vendor: 'products',
       validate(value: unknown) {
-        const parsed = schema.safeParse(value)
+        const parsed = toValue(schema).safeParse(value)
         return parsed.success
           ? { value: parsed.data }
           : {

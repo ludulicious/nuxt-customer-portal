@@ -5,6 +5,11 @@ import { portalModuleIds } from '../../../shared/settings'
 const state = defineModel<PortalSettings>({ required: true })
 const { t } = useI18n()
 const modules = computed<Record<PortalModuleId, { label: string; description: string; icon: string }>>(() => ({
+  marketing: {
+    label: t('saasSettings.editor.modules.marketing'),
+    description: t('saasSettings.editor.modules.marketingDescription'),
+    icon: 'i-lucide-mail'
+  },
   planning: {
     label: t('saasSettings.editor.modules.planning'),
     description: t('saasSettings.editor.modules.planningDescription'),
