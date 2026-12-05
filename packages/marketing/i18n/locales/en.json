@@ -485,7 +485,8 @@
         "deliveries": "Find an email and check its delivery.",
         "emails": "Write emails to use across sequences.",
         "signup-forms": "Create and publish a signup page for a topic.",
-        "settings": "Set the sender and postal address for your mailings."
+        "settings": "Set the sender and postal address for your mailings.",
+        "templates": "Manage the photos, covers and style of your marketing emails."
       },
       "retry": "Try again",
       "desktop": "Desktop",
@@ -583,6 +584,39 @@
       "phone": "Telephone",
       "personalize": "Personalise",
       "buttonText": "Signup button text"
+    },
+    "letters": {
+      "templates": "Email templates",
+      "portalStyle": "Marketing email style",
+      "template": "Email design",
+      "download": "Download email",
+      "newsletter": "Newsletter",
+      "appointment": "Appointment preparation",
+      "write": "Edit",
+      "preview": "Preview and test",
+      "title": "Email heading",
+      "subtitle": "Subtitle (optional)",
+      "eyebrow": "Text above the title",
+      "closing": "Sign-off",
+      "signature": "Signature",
+      "preheader": "Inbox preview text",
+      "appointmentButton": "Appointment button (optional)",
+      "appointmentLink": "View my appointment",
+      "accent": "Accent colour",
+      "useBrand": "Use portal colour",
+      "cover": "Cover image",
+      "banner": "Newsletter photo",
+      "chooseImage": "Choose image",
+      "removeImage": "Remove image",
+      "uploading": "Uploading…",
+      "imageError": "Choose a JPG, PNG or WebP image up to 10 MB.",
+      "fileLabel": "Button label for {file}",
+      "useTemplate": "Use this design",
+      "testSend": "Send test email",
+      "testAddress": "Test email address",
+      "sent": "Test email submitted for delivery to {address}.",
+      "noSender": "Configure a sender in Marketing management or in the portal settings.",
+      "sendFailed": "Could not send the test email. Check the recipient and sender settings."
     }
   }
 }

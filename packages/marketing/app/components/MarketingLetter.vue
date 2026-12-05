@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { z } from 'zod'
+import type { LetterCopy } from '../../shared/letter-design'
 import type { Locale, MarketingEmailPreview } from '../../shared/types'
 
 const props = defineProps<{
-  copy: { subject: string; body: string }
+  copy: LetterCopy
   language: Locale
-  fileNames?: string[]
+  fileIds?: string[]
   newsletter?: string
   appointment?: boolean
 }>()
@@ -16,9 +18,50 @@ const source = computed(() => ({
   ...props.copy,
   locale: props.language,
   kind: props.appointment ? 'appointment' : 'marketing',
-  fileNames: props.fileNames,
+  downloadFileIds: props.fileIds,
   newsletter: props.newsletter
 }))
+const proofOpen = ref(false),
+  proofBusy = ref(false),
+  sentTo = ref(''),
+  proofError = ref('')
+const proof = reactive({ to: '' }),
+  proofSchema = z.object({ to: z.email() })
+let requestId = ''
+function openProof() {
+  proofError.value = ''
+  sentTo.value = ''
+  requestId = crypto.randomUUID()
+  proofOpen.value = true
+}
+watch(
+  () => proof.to,
+  () => {
+    requestId = crypto.randomUUID()
+    proofError.value = ''
+  }
+)
+async function sendProof() {
+  if (proofBusy.value) {
+    return
+  }
+  proofBusy.value = true
+  proofError.value = ''
+  try {
+    await $fetch<{ id: string }, string>('/api/marketing/admin/test-letter', {
+      method: 'POST',
+      body: { letter: source.value, to: proof.to, requestId }
+    })
+    sentTo.value = proof.to
+    proofOpen.value = false
+  } catch (e) {
+    proofError.value = t(
+      (e as { statusCode?: number }).statusCode === 409 ? 'marketing.letters.noSender' : 'marketing.letters.sendFailed'
+    )
+  } finally {
+    proofBusy.value = false
+  }
+}
 let generation = 0
 let timeout: ReturnType<typeof setTimeout> | undefined
 watch(
@@ -72,17 +115,39 @@ onScopeDispose(() => {
         />
       </div>
     </div>
+    <div v-if="message" class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <span class="text-sm font-medium">{{ message.subject }}</span
+      ><UButton type="button" color="neutral" variant="outline" icon="i-lucide-send" @click="openProof">{{
+        t('marketing.letters.testSend')
+      }}</UButton>
+    </div>
+    <p v-if="sentTo" role="status" class="mb-3 text-sm text-success">
+      {{ t('marketing.letters.sent', { address: sentTo }) }}
+    </p>
+    <UModal v-if="proofOpen" v-model:open="proofOpen" :title="t('marketing.letters.testSend')"
+      ><template #body
+        ><UForm :schema="proofSchema" :state="proof" novalidate class="space-y-4" @submit="sendProof">
+          <UFormField name="to" :label="t('marketing.letters.testAddress')"
+            ><UInput v-model.trim="proof.to" class="w-full" type="email" autocomplete="email"
+          /></UFormField>
+          <MarketingAlert v-if="proofError" color="error" :title="proofError" />
+          <UButton type="submit" :loading="proofBusy" icon="i-lucide-send">{{
+            t('marketing.letters.testSend')
+          }}</UButton>
+        </UForm></template
+      ></UModal
+    >
     <div
       v-if="message"
       class="mx-auto overflow-hidden rounded-md border border-default bg-white"
-      :style="{ maxWidth: mobile ? '360px' : '100%' }"
+      :style="{ maxWidth: mobile ? '360px' : '720px' }"
     >
       <iframe
         :srcdoc="message.html"
         :lang="language"
         sandbox=""
         referrerpolicy="no-referrer"
-        class="h-[32rem] w-full"
+        class="h-[44rem] w-full"
         :title="t('marketing.previewEmail')"
       />
     </div>

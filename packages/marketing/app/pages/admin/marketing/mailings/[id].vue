@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { newLetterCopy } from '../../../../../shared/letter-design'
 import { z } from 'zod'
 import { marketingEmailSchema } from '../../../../../shared/validation'
 import { draftSchema, type MailingDraft, type MailingContent } from '../../../../../shared/workspace'
@@ -35,9 +36,19 @@ const state = reactive<MailingContent>(
     )
   )
 )
+if (!initial.value?.draft && ['newsletter', 'download'].includes(String(route.query.template))) {
+  const language = locale.value === 'nl' ? 'nl' : 'en'
+  state.copy[language] = newLetterCopy(route.query.template === 'download' ? 'download' : 'newsletter', language)
+}
 const revision = ref(initial.value?.draft?.revision ?? 0)
+const preferredLanguage = locale.value === 'nl' ? 'nl' : 'en'
+const alternateLanguage = preferredLanguage === 'nl' ? 'en' : 'nl'
 const step = ref(route.query.step === '2' && revision.value ? 2 : 1),
-  lang = ref<Locale>(locale.value === 'nl' ? 'nl' : 'en')
+  lang = ref<Locale>(
+    state.copy[preferredLanguage].subject || !state.copy[alternateLanguage].subject
+      ? preferredLanguage
+      : alternateLanguage
+  )
 const preview = shallowRef<BroadcastPreview>(),
   busy = ref(false),
   failure = ref(''),
@@ -158,7 +169,7 @@ async function importTemplate(v: string) {
     const r = await api.record('emails', v)
     if (r.resource === 'emails') {
       for (const l of ['en', 'nl'] as const) {
-        Object.assign(state.copy[l], r.record.copy[l])
+        state.copy[l] = structuredClone(toRaw(r.record.copy[l]))
       }
       template.value = v
     }
@@ -201,7 +212,7 @@ async function importTemplate(v: string) {
       </ol>
       <MarketingAlert v-if="failure" color="error" class="mb-4" :title="failure" />
       <UForm v-if="step < 3" ref="form" novalidate :schema="schema" :state="state" @submit="advance">
-        <div v-if="step === 1" class="mk-grid">
+        <div v-if="step === 1" class="mx-auto max-w-4xl">
           <div class="mk-box space-y-4">
             <div class="mk-bar">
               <h2>{{ t('marketing.studio.message') }}</h2>
@@ -214,14 +225,11 @@ async function importTemplate(v: string) {
                 :aria-label="t('marketing.studio.language')"
               />
             </div>
-            <UFormField :name="'copy.' + lang + '.subject'" :label="t('marketing.subject')"
-              ><UInput v-model="state.copy[lang].subject" class="w-full" size="xl" /></UFormField
-            ><UFormField name="copy" :label="t('marketing.message')"
-              ><UFormField :name="'copy.' + lang + '.body'"
-                ><MarketingMessageEditor v-model="state.copy[lang].body" :language="lang" :rows="9" /></UFormField
-            ></UFormField>
-            <MarketingFiles
-              @insert="state.copy[lang].body = [state.copy[lang].body, $event].filter(Boolean).join('\n\n')"
+            <MarketingLetterStudio
+              :key="lang"
+              v-model="state.copy[lang]"
+              :language="lang"
+              :field-prefix="'copy.' + lang"
             />
             <UFormField name="name" :label="t('marketing.studio.internalName')"
               ><UInput v-model="state.name" :placeholder="state.copy[lang].subject" class="w-full"
@@ -236,7 +244,6 @@ async function importTemplate(v: string) {
                 @update:model-value="importTemplate"
             /></UFormField>
           </div>
-          <MarketingLetter :copy="state.copy[lang]" :language="lang" />
         </div>
         <div v-else class="mk-box max-w-2xl space-y-5">
           <h2>{{ t('marketing.studio.audienceTitle') }}</h2>

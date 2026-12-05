@@ -4,6 +4,7 @@
 
 ### Marketing workspace
 
+- Design download emails, newsletters and appointment preparation messages in the visual editor. Set per-portal artwork and signatures in Marketing management, choose a button label for each storage file, and send a proof to one address. Apply Marketing migration `0014_marketing_templates.sql`.
 - Resume mailing drafts from the overview, choose a subscription topic and optional group, then review the eligible audience before sending.
 - Create download sequences with a signup page and one branded email containing one or more files. Marketing also supports choosing and uploading files directly inside an email using the portal’s S3-compatible or Bunny storage.
 - Prepare appointment follow-ups with editable emails, timing previews and booking progress. Marketing management brings together groups, subscription topics, sender settings and searchable delivery results.

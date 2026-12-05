@@ -1,3 +1,4 @@
+import { letterDesignSchema } from './letter-design'
 import { z } from 'zod'
 import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
 import {
@@ -79,6 +80,7 @@ export const purposeSchema = namedSchema
   })
   .refine(({ label }) => label.en || label.nl, { path: ['label'], message: 'required' })
 const emailSchema = z.object({
+  design: letterDesignSchema.optional(),
   subject: z.string().trim().max(180),
   body: z.string().trim().max(20000)
 })

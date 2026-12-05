@@ -106,6 +106,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(await readFile(new URL('../migrations/0011_workflow_archive.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0012_marketing_workspace.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0013_workflow_download_section.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0014_marketing_templates.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -1871,6 +1872,44 @@ async function checkMarketingWorkspace(db: Client) {
   await assert.rejects(fileLinks('other', ids), { statusCode: 404 })
   const links = await fileLinks('store', ids)
   assert.equal(links.length, 2)
+  const { saveArtwork, marketingArtwork, saveMarketingStyle } = await import('../server/utils/template-style')
+  const { proofLetter } = await import('../server/utils/letter-proof')
+  const { inlineLetterImages } = await import('../server/utils/marketing-letter')
+  const image = 'data:image/jpeg;base64,/9j/2Q=='
+  const art = await saveArtwork('store', 'Sample cover', image)
+  await assert.rejects(marketingArtwork('other', art.id), { statusCode: 404 })
+  await saveMarketingStyle('store', {
+    coverId: art.id,
+    bannerId: art.id,
+    accent: '#345678',
+    signature: 'The library team'
+  })
+  const example = {
+    locale: 'en' as const,
+    kind: 'marketing' as const,
+    subject: 'Your two files',
+    body: 'Hi {{first_name}},',
+    design: {
+      template: 'download' as const,
+      title: 'Reading & listening',
+      files: links.map((f, i) => ({ id: f.id!, name: f.name, label: ['Read the workbook', 'Listen to the audio'][i] }))
+    }
+  }
+  const proof = await proofLetter('store', example)
+  assert.match(proof.html, /Reading &amp; listening/)
+  assert.match(proof.html, /The library team/)
+  assert.match(proof.html, /#345678/)
+  assert.match(proof.body, /Read the workbook.*https:/)
+  assert.match(proof.body, /Listen to the audio.*https:/)
+  for (const file of links) {
+    assert.ok(proof.html.includes(file.url))
+  }
+  const inline = inlineLetterImages(proof.html)
+  assert.ok(inline.attachments.some((a) => a.contentId && inline.html.includes('cid:' + a.contentId)))
+  assert.ok(!inline.html.includes(image))
+  const newsletter = await proofLetter('store', { ...example, design: { template: 'newsletter' } })
+  assert.ok(newsletter.html.includes('background="' + image + '"'))
+  await assert.rejects(proofLetter('other', example), { statusCode: 404 })
   const topic = await savePurpose('store', { name: 'Book notes', label: { en: 'Book notes', nl: 'Boekentips' } })
   const localized = {
     en: { subject: 'Your files', body: '{{#if first_name}}Hi {{first_name}}{{else}}Hi there{{/if}}' },

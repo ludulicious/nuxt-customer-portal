@@ -15,8 +15,7 @@ import {
   saveWorkflow,
   saveWorkflowDraft
 } from '../../../utils/repository'
-import { previewAppointmentWorkflowEmail } from '../../../utils/appointment-workflow-email'
-import { previewMarketingEmail } from '../../../utils/email-content'
+import { proofLetter } from '../../../utils/letter-proof'
 import { renderTopicInvitationEmail } from '../../../utils/topic-invitation-email'
 import { topicInvitationEmailExamples } from '../../../../shared/email-placeholders'
 import { senderRow } from '../../../utils/sender'
@@ -44,9 +43,6 @@ export default defineEventHandler(async (event) => {
       return saveMarketingEmail(organizationId, parseInput(marketingEmailSchema, body))
     case 'email-preview': {
       const { kind, locale, ...copy } = parseInput(marketingEmailPreviewSchema, body)
-      if (kind === 'appointment') {
-        return previewAppointmentWorkflowEmail(copy, locale)
-      }
       if (kind === 'topic-invitation') {
         return renderTopicInvitationEmail(
           locale,
@@ -59,7 +55,7 @@ export default defineEventHandler(async (event) => {
           copy
         )
       }
-      return previewMarketingEmail(copy, locale, 'markdown')
+      return proofLetter(organizationId, { kind, locale, ...copy })
     }
     case 'appointment-schedule-preview':
       return previewAppointmentSchedule(parseInput(appointmentSchedulePreviewSchema, body))

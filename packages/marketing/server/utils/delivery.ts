@@ -1,5 +1,5 @@
 import { guideEmail } from './guide-email'
-import { brandedMail } from './branded-mail'
+import { inlineLetterImages, renderMarketingLetter } from './marketing-letter'
 import type { GuideMessage } from '../../shared/workspace'
 import { createError } from 'h3'
 import { Resend } from 'resend'
@@ -108,6 +108,7 @@ async function messagePayload(
     const g = job.guide_message
     const opt = job.topic_invitation_id ? await getOpenTopicInvitation(job.topic_invitation_id) : null
     const message = await guideEmail(
+      job.store_id,
       g,
       placeholders,
       opt
@@ -140,20 +141,21 @@ async function messagePayload(
   const snapshot = job.copy!
   const email = renderMarketingEmail(selectEmail(snapshot, recipient.locale, fallback), snapshot.format, placeholders)
   const footer = marketingEmailFooter(recipient.locale, sender.sender_name, sender.address, footerLinks, mail.reason)
-  return {
-    ...payload,
-    subject: email.subject,
-    text: `${email.body}\n\n${footer.text}`,
-    ...(email.html === undefined
-      ? {}
-      : {
-          html: await brandedMail(
-            selectEmailLocale(snapshot, recipient.locale, fallback),
-            email.subject,
-            `${email.html}<hr>${footer.html}`
-          )
-        })
+  if (email.html === undefined) {
+    return { ...payload, subject: email.subject, text: email.body + '\n\n' + footer.text }
   }
+  const locale = selectEmailLocale(snapshot, recipient.locale, fallback)
+  const letter = await renderMarketingLetter({
+    storeId: job.store_id,
+    locale,
+    copy: snapshot[locale],
+    fallback: 'newsletter',
+    subject: email.subject,
+    bodyHtml: email.html,
+    bodyText: email.body,
+    footer
+  })
+  return { ...payload, subject: letter.subject, html: letter.html, text: letter.body }
 }
 
 async function eligible(tx: PoolClient, job: Job, recipient: Recipient) {
@@ -269,6 +271,7 @@ async function prepare(id: string, sender: Sender | undefined, fallback: Locale)
 }
 
 export async function sendResendEmail(apiKey: string, id: string, payload: Payload) {
+  const inline = payload.html ? inlineLetterImages(payload.html) : undefined
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -276,7 +279,20 @@ export async function sendResendEmail(apiKey: string, id: string, payload: Paylo
       'Content-Type': 'application/json',
       'Idempotency-Key': `marketing:${id}`
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      ...(inline?.attachments.length
+        ? {
+            html: inline.html,
+            attachments: inline.attachments.map((a) => ({
+              filename: a.filename,
+              content: a.content.toString('base64'),
+              content_id: a.contentId,
+              content_type: a.contentType
+            }))
+          }
+        : {})
+    }),
     signal: AbortSignal.timeout(7500)
   })
   if (!response.ok) {

@@ -47,7 +47,7 @@ const state = reactive<GuideInput>(
     )
   )
 )
-const selectedFiles = ref((files.value ?? []).filter((f) => state.fileIds.includes(f.id)))
+const selectedFiles = ref(state.fileIds.flatMap((id) => (files.value ?? []).filter((f) => f.id === id)))
 function chooseFiles(next: typeof selectedFiles.value) {
   selectedFiles.value = next
   state.fileIds = next.map((file) => file.id)
@@ -128,7 +128,7 @@ async function copyLink() {
       :title="t('marketing.loadFailed')" />
     <template v-else
       ><MarketingAlert v-if="failure" color="error" :title="failure" class="mb-4" />
-      <div class="mk-grid">
+      <div :class="editing && step === 1 ? 'mx-auto max-w-4xl' : 'mk-grid'">
         <section>
           <h2 class="mb-5">{{ t('marketing.studio.sequence') }}</h2>
           <div v-for="(key, i) in ['signupPage', 'downloadMail']" :key="key" class="flex items-start gap-3 pb-3">
@@ -171,25 +171,18 @@ async function copyLink() {
             <UFormField name="name" :label="t('marketing.name')" required
               ><UInput v-model="state.name" class="w-full"
             /></UFormField>
-            <UFormField name="fileIds" :label="t('marketing.studio.downloadFiles')" required
-              ><ul v-if="selectedFiles.length" class="mb-2 space-y-1">
-                <li v-for="f in selectedFiles" :key="f.id" class="flex items-center gap-2">
-                  <UIcon name="i-lucide-file" />{{ f.name }}
-                </li>
-              </ul>
-              <MarketingFiles :ids="state.fileIds" @select="chooseFiles"
-            /></UFormField>
-            <UFormField name="newsletterId" :label="t('marketing.studio.newsletterChoice')"
-              ><USelect
-                v-model="selection"
-                :items="[
-                  { value: 'none', label: t('marketing.studio.noNewsletter') },
-                  ...(options?.purposes ?? []).map((p) => ({ label: p.name, value: p.id }))
-                ]"
-                class="w-full"
-            /></UFormField>
-            <UCheckbox v-model="state.askPhone" :label="t('marketing.studio.askPhone')" />
-            <USeparator /><UFormField :label="t('marketing.studio.language')"
+            <template v-if="step === 0"
+              ><UFormField name="newsletterId" :label="t('marketing.studio.newsletterChoice')"
+                ><USelect
+                  v-model="selection"
+                  :items="[
+                    { value: 'none', label: t('marketing.studio.noNewsletter') },
+                    ...(options?.purposes ?? []).map((p) => ({ label: p.name, value: p.id }))
+                  ]"
+                  class="w-full"
+              /></UFormField>
+              <UCheckbox v-model="state.askPhone" :label="t('marketing.studio.askPhone')" /> </template
+            ><USeparator /><UFormField :label="t('marketing.studio.language')"
               ><USelect
                 v-model="lang"
                 :items="[
@@ -197,30 +190,35 @@ async function copyLink() {
                   { value: 'en', label: 'English' }
                 ]"
             /></UFormField>
-            <UFormField name="copy" :label="t('marketing.studio.pageTitle')"
-              ><UFormField :name="'copy.' + lang + '.title'"
-                ><UInput v-model="state.copy[lang].title" class="w-full" /></UFormField></UFormField
-            ><UFormField :name="'copy.' + lang + '.description'" :label="t('marketing.studio.intro')"
-              ><UTextarea v-model="state.copy[lang].description" class="w-full"
+            <template v-if="step === 0"
+              ><UFormField name="copy" :label="t('marketing.studio.pageTitle')"
+                ><UFormField :name="'copy.' + lang + '.title'"
+                  ><UInput v-model="state.copy[lang].title" class="w-full" /></UFormField></UFormField
+              ><UFormField :name="'copy.' + lang + '.description'" :label="t('marketing.studio.intro')"
+                ><UTextarea v-model="state.copy[lang].description" class="w-full"
+              /></UFormField>
+              <UFormField :name="'copy.' + lang + '.button'" :label="t('marketing.studio.buttonText')"
+                ><UInput
+                  v-model="state.copy[lang].button"
+                  :placeholder="t('marketing.signup.guideButton', {}, { locale: lang })"
+                  class="w-full"
+              /></UFormField> </template
+            ><UFormField v-else name="fileIds"
+              ><MarketingLetterStudio
+                :key="lang"
+                v-model="state.message[lang]"
+                context="download"
+                :language="lang"
+                :files="selectedFiles"
+                :newsletter="label ?? undefined"
+                :field-prefix="'message.' + lang"
+                @select="chooseFiles"
             /></UFormField>
-            <UFormField :name="'copy.' + lang + '.button'" :label="t('marketing.studio.buttonText')"
-              ><UInput
-                v-model="state.copy[lang].button"
-                :placeholder="t('marketing.signup.guideButton', {}, { locale: lang })"
-                class="w-full"
-            /></UFormField>
-            <UFormField :name="'message.' + lang + '.subject'" :label="t('marketing.subject')"
-              ><UInput v-model="state.message[lang].subject" class="w-full"
-            /></UFormField>
-            <UFormField name="message" :label="t('marketing.studio.downloadMail')"
-              ><UFormField :name="'message.' + lang + '.body'"
-                ><MarketingMessageEditor v-model="state.message[lang].body" :language="lang" :rows="5" /></UFormField
-            ></UFormField>
             <UCheckbox v-model="state.published" :label="t('marketing.studio.publishGuide')" />
             <UButton type="submit" :loading="busy">{{ t('marketing.save') }}</UButton></UForm
           >
         </section>
-        <section>
+        <section v-if="!editing || step === 0">
           <div class="mk-bar">
             <h2>{{ t('marketing.studio.visitorView') }}</h2>
             <USelect
@@ -246,7 +244,7 @@ async function copyLink() {
             v-else
             :copy="state.message[lang]"
             :language="lang"
-            :file-names="selectedFiles.map((f) => f.name)"
+            :file-ids="state.fileIds"
             :newsletter="label ?? undefined"
           />
         </section></div></template

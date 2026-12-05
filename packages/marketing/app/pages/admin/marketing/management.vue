@@ -10,6 +10,7 @@ const sections = [
     ['deliveries', 'deliveries', 'inbox']
   ],
   [
+    ['templates', 'letters.templates', 'panels-top-left'],
     ['emails', 'emails', 'files'],
     ['signup-forms', 'signup.forms', 'clipboard-list'],
     ['settings', 'workspaceSettings', 'send']

@@ -235,7 +235,7 @@ export async function processAppointmentWorkflowDelivery(
     if (!job || !(await appointmentJobReady(tx, job, new Date())) || !job.payload) {
       return false
     }
-    const providerId = await send(id, job.payload).catch(() => null)
+    const providerId = await send(id, { ...job.payload, storeId }).catch(() => null)
     if (providerId) {
       await tx.query(
         `UPDATE marketing.appointment_delivery SET status='accepted',provider_id=$2,attempts=attempts+1,error=NULL WHERE id=$1`,

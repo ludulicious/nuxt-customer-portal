@@ -1,8 +1,13 @@
+import { letterDesignSchema, type LetterCopy } from './letter-design'
 import { z } from 'zod'
 import { marketingEmailSchema, idSchema } from './validation'
 import type { Locale } from './types'
 
-const draftCopy = z.object({ subject: z.string().max(180), body: z.string().max(20000) })
+const draftCopy = z.object({
+  design: letterDesignSchema.optional(),
+  subject: z.string().max(180),
+  body: z.string().max(20000)
+})
 export const draftSchema = z.object({
   name: z.string().trim().max(120),
   copy: z.object({ en: draftCopy, nl: draftCopy }),
@@ -51,7 +56,7 @@ export const guideSchema = z
   })
 export type GuideInput = z.infer<typeof guideSchema>
 export type Guide = GuideInput & { id: string; slug: string; revision: number; requests: number }
-export type GuideMessage = { files: DownloadLink[]; locale: Locale; subject: string; body: string; firstName: string }
+export type GuideMessage = LetterCopy & { files: DownloadLink[]; locale: Locale; firstName: string }
 
 export const guideUpdateSchema = guideSchema.safeExtend({ revision: z.int().positive() })
 export interface BookingProgress {
@@ -74,6 +79,7 @@ export interface DownloadFile {
   size: number
 }
 export interface DownloadLink {
+  id?: string
   name: string
   url: string
 }
