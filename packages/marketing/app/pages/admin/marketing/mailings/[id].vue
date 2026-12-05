@@ -11,10 +11,19 @@ const api = useMarketing(),
   { t, locale } = useI18n()
 const initialId = String(route.params.id)
 const id = ref(initialId === 'new' ? '' : initialId)
-const { data: initial, error: loadError } = await useAsyncData('marketing:draft:' + initialId, async () =>
-  initialId === 'new'
-    ? { draft: null }
-    : { draft: await $fetch<MailingDraft, string>('/api/marketing/admin/drafts/' + id.value) }
+const requestedTemplate = route.query.template === 'download' ? 'download' : 'newsletter'
+const { activeOrganizationId } = usePortalSession()
+const { data: initial, error: loadError } = await useAsyncData(
+  'marketing:draft:' + activeOrganizationId.value + ':' + initialId + ':' + requestedTemplate,
+  async () =>
+    initialId === 'new'
+      ? {
+          draft: null,
+          defaults: await Promise.all([api.templateContent('download'), api.templateContent('newsletter')]).then(
+            ([download, newsletter]) => ({ download, newsletter })
+          )
+        }
+      : { draft: await $fetch<MailingDraft, string>('/api/marketing/admin/drafts/' + id.value) }
 )
 const [lists, library, settings] = await Promise.all([
   useAsyncData('marketing:options', api.options),
@@ -36,9 +45,13 @@ const state = reactive<MailingContent>(
     )
   )
 )
-if (!initial.value?.draft && ['newsletter', 'download'].includes(String(route.query.template))) {
+const defaults = initial.value?.defaults
+if (initialId === 'new' && defaults) {
   const language = locale.value === 'nl' ? 'nl' : 'en'
-  state.copy[language] = newLetterCopy(route.query.template === 'download' ? 'download' : 'newsletter', language)
+  Object.assign(state.copy, structuredClone(toRaw(defaults[requestedTemplate])))
+  if (!state.copy[language].subject && ['newsletter', 'download'].includes(String(route.query.template))) {
+    state.copy[language] = newLetterCopy(requestedTemplate, language)
+  }
 }
 const revision = ref(initial.value?.draft?.revision ?? 0)
 const preferredLanguage = locale.value === 'nl' ? 'nl' : 'en'
@@ -228,6 +241,7 @@ async function importTemplate(v: string) {
             <MarketingLetterStudio
               :key="lang"
               v-model="state.copy[lang]"
+              :defaults="defaults"
               :language="lang"
               :field-prefix="'copy.' + lang"
             />

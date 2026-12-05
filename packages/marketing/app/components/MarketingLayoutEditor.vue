@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { z } from 'zod'
+import { marketingEmailSchema, type MarketingEmailInput } from '../../shared/validation'
 import { defaultLayout, layoutHtmlSchema, layoutFields, type StoredLayout } from '../../shared/template-html'
-import { letterTemplateSchema, newLetterCopy, type LetterTemplate } from '../../shared/letter-design'
+import {
+  letterTemplateSchema,
+  templateCopies,
+  type LetterTemplate,
+  type TemplateContent
+} from '../../shared/letter-design'
 
 defineProps<{ styleRevision: number }>()
 const { t, locale } = useI18n()
@@ -18,8 +23,17 @@ const labels = computed(() => ({
 const load = () => $fetch<Partial<Record<LetterTemplate, StoredLayout>>, string>(path)
 const { data, error, refresh } = await useAsyncData('marketing:html:' + activeOrganizationId.value, load)
 function editState(kind: LetterTemplate) {
-  const saved = data.value?.[kind] ?? { html: null, revision: 0 }
-  return { saved, html: saved.html ?? defaultLayout(kind), busy: false, problem: '', conflict: false, justSaved: false }
+  const saved = data.value?.[kind] ?? { html: null, revision: 0, content: {} }
+  return {
+    saved,
+    showHtml: false,
+    copy: structuredClone(templateCopies(kind, toRaw(saved.content))),
+    html: saved.html ?? defaultLayout(kind),
+    busy: false,
+    problem: '',
+    conflict: false,
+    justSaved: false
+  }
 }
 const edits = reactive({
   download: editState('download'),
@@ -28,10 +42,35 @@ const edits = reactive({
 })
 const edit = computed(() => edits[selected.value])
 const standard = computed(() => defaultLayout(selected.value))
-const dirty = computed(() => edit.value.html !== (edit.value.saved.html ?? standard.value))
-const language = computed(() => (locale.value === 'nl' ? 'nl' : 'en'))
-const sample = computed(() => newLetterCopy(selected.value, language.value))
-const schema = z.object({ html: layoutHtmlSchema })
+const language = ref<'nl' | 'en'>(locale.value === 'nl' ? 'nl' : 'en')
+const sample = computed(() => edit.value.copy[language.value])
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const dirty = computed(
+  () =>
+    edit.value.html !== (edit.value.saved.html ?? standard.value) ||
+    !same(edit.value.copy, templateCopies(selected.value, edit.value.saved.content))
+)
+const formState = computed<MarketingEmailInput & { html: string }>(() => ({
+  name: selected.value,
+  kind: selected.value === 'appointment' ? 'appointment' : 'marketing',
+  html: edit.value.html,
+  copy: edit.value.copy
+}))
+const schema = marketingEmailSchema.safeExtend({ html: layoutHtmlSchema })
+const invalidLocale = computed(() =>
+  (['nl', 'en'] as const).find((lang) => !edit.value.copy[lang].subject.trim() || !edit.value.copy[lang].body.trim())
+)
+function reportFormError(event: { errors: { name?: string }[] }) {
+  if (validation.value) {
+    edit.value.showHtml = true
+    return
+  }
+  edit.value.showHtml = false
+  const lang = event.errors[0]?.name?.split('.')[1]
+  if (lang === 'nl' || lang === 'en') {
+    language.value = lang
+  }
+}
 const validation = computed(() => {
   const result = layoutHtmlSchema.safeParse(edit.value.html)
   if (result.success) {
@@ -78,18 +117,38 @@ async function save() {
   if (draft.busy || draft.conflict || validation.value) {
     return
   }
-  const source = draft.html.trim()
+  if (invalidLocale.value) {
+    language.value = invalidLocale.value
+    draft.showHtml = false
+    draft.problem = t('marketing.missingEmailCopy')
+    return
+  }
+  const originalHtml = draft.html
+  const originalCopy = JSON.stringify(draft.copy)
+  const source = originalHtml.trim()
+  const defaults = templateCopies(kind)
+  const content: TemplateContent = {}
+  for (const lang of ['nl', 'en'] as const) {
+    if (!same(draft.copy[lang], defaults[lang])) {
+      content[lang] = structuredClone(toRaw(draft.copy[lang]))
+    }
+  }
   draft.busy = true
   try {
     const saved = await $fetch<StoredLayout, string>(path, {
       method: 'PUT',
-      body: { kind, revision: draft.saved.revision, html: source === defaultLayout(kind) ? null : source }
+      body: { kind, content, revision: draft.saved.revision, html: source === defaultLayout(kind) ? null : source }
     })
     if (data.value) {
       data.value = { ...data.value, [kind]: saved }
     }
     draft.saved = saved
-    draft.html = saved.html ?? defaultLayout(kind)
+    if (draft.html === originalHtml) {
+      draft.html = saved.html ?? defaultLayout(kind)
+    }
+    if (JSON.stringify(draft.copy) === originalCopy) {
+      draft.copy = structuredClone(templateCopies(kind, saved.content))
+    }
     draft.justSaved = true
     draft.problem = ''
   } catch (e) {
@@ -132,7 +191,15 @@ async function reloadSaved() {
       >
     </nav>
     <div v-if="data" class="grid items-start gap-5 xl:grid-cols-2">
-      <UForm :key="selected" novalidate :schema="schema" :state="edit" class="mk-box min-w-0 space-y-4" @submit="save">
+      <UForm
+        :key="selected"
+        novalidate
+        :schema="schema"
+        :state="formState"
+        class="mk-box min-w-0 space-y-4"
+        @submit="save"
+        @error="reportFormError"
+      >
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h2>{{ labels[selected] }}</h2>
           <span class="text-sm text-muted" role="status">{{
@@ -140,38 +207,73 @@ async function reloadSaved() {
               ? t('marketing.layouts.unsaved')
               : edit.justSaved
                 ? t('marketing.layouts.saved')
-                : edit.saved.html
+                : edit.saved.html || Object.keys(edit.saved.content).length
                   ? t('marketing.layouts.custom')
                   : t('marketing.layouts.standard')
           }}</span>
         </div>
-        <UFormField name="html" :label="t('marketing.layouts.html')" :error="validation">
-          <UTextarea
-            :model-value="edit.html"
-            :disabled="edit.busy"
-            :rows="21"
-            spellcheck="false"
-            autocapitalize="off"
-            wrap="off"
-            class="w-full"
-            :ui="{ base: 'font-mono text-xs leading-relaxed' }"
-            @update:model-value="change(String($event))"
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <USelect
+            v-model="language"
+            :aria-label="t('marketing.studio.language')"
+            :items="[
+              { value: 'nl', label: 'Nederlands' },
+              { value: 'en', label: 'English' }
+            ]"
           />
-        </UFormField>
-        <details class="rounded-md border border-default px-3 py-2 text-sm">
-          <summary class="cursor-pointer font-medium">{{ t('marketing.layouts.placeholders') }}</summary>
-          <p class="mt-2 text-muted">{{ requiredHelp }}</p>
-          <p class="my-2 text-muted">{{ repeatHelp }}</p>
-          <div class="flex flex-wrap gap-2">
-            <code v-for="field in layoutFields" :key="field" class="rounded bg-elevated px-1">{{ token(field) }}</code>
-          </div>
-        </details>
+          <UButton
+            type="button"
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            :icon="edit.showHtml ? 'i-lucide-pencil' : 'i-lucide-code-xml'"
+            :aria-expanded="edit.showHtml"
+            @click="edit.showHtml = !edit.showHtml"
+            >{{ t(edit.showHtml ? 'marketing.visual.editContent' : 'marketing.visual.editHtml') }}</UButton
+          >
+        </div>
+        <div v-if="!edit.showHtml">
+          <MarketingLetterStudio
+            :key="selected + language"
+            v-model="edit.copy[language]"
+            :language="language"
+            :context="selected"
+            layout-editor
+            :field-prefix="'copy.' + language"
+          />
+        </div>
+        <template v-else>
+          <UFormField name="html" :label="t('marketing.layouts.html')" :error="validation">
+            <UTextarea
+              :model-value="edit.html"
+              :disabled="edit.busy"
+              :rows="21"
+              spellcheck="false"
+              autocapitalize="off"
+              wrap="off"
+              class="w-full"
+              :ui="{ base: 'font-mono text-xs leading-relaxed' }"
+              @update:model-value="change(String($event))"
+            />
+          </UFormField>
+          <details class="rounded-md border border-default px-3 py-2 text-sm">
+            <summary class="cursor-pointer font-medium">{{ t('marketing.layouts.placeholders') }}</summary>
+            <p class="mt-2 text-muted">{{ requiredHelp }}</p>
+            <p class="my-2 text-muted">{{ repeatHelp }}</p>
+            <div class="flex flex-wrap gap-2">
+              <code v-for="field in layoutFields" :key="field" class="rounded bg-elevated px-1">{{
+                token(field)
+              }}</code>
+            </div>
+          </details></template
+        >
         <MarketingAlert v-if="edit.problem" color="error" :title="edit.problem" />
         <UButton v-if="edit.conflict" type="button" variant="outline" :loading="edit.busy" @click="reloadSaved">{{
           t('marketing.layouts.reload')
         }}</UButton>
         <div class="flex flex-wrap justify-between gap-2">
           <UButton
+            v-if="edit.showHtml"
             type="button"
             color="neutral"
             variant="ghost"
@@ -180,9 +282,24 @@ async function reloadSaved() {
             @click="change(standard)"
             >{{ t('marketing.layouts.restore') }}</UButton
           >
-          <UButton type="submit" icon="i-lucide-save" :disabled="!dirty || edit.conflict" :loading="edit.busy">{{
-            t('marketing.layouts.save')
-          }}</UButton>
+          <UButton
+            v-if="!edit.showHtml && !same(sample, templateCopies(selected)[language])"
+            type="button"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-rotate-ccw"
+            :disabled="edit.busy"
+            @click="edit.copy[language] = templateCopies(selected)[language]"
+            >{{ t('marketing.visual.resetContent') }}</UButton
+          >
+          <UButton
+            class="ml-auto"
+            type="submit"
+            icon="i-lucide-save"
+            :disabled="!dirty || edit.conflict"
+            :loading="edit.busy"
+            >{{ t('marketing.layouts.save') }}</UButton
+          >
         </div>
       </UForm>
       <div class="min-w-0 space-y-3">
@@ -190,7 +307,7 @@ async function reloadSaved() {
           :key="selected + styleRevision"
           :copy="sample"
           :language="language"
-          :file-ids="selected === 'download' ? [] : undefined"
+          :file-ids="selected === 'download' ? (sample.design?.files ?? []).map((f) => f.id) : undefined"
           :appointment="selected === 'appointment'"
           :template-html="edit.html"
           :invalid-layout="!!validation"
@@ -198,7 +315,7 @@ async function reloadSaved() {
         <UButton
           :to="
             selected === 'appointment'
-              ? '/admin/marketing/workflows/new?start=appointment'
+              ? '/admin/marketing/workflows/new?start=appointment&template=appointment'
               : '/admin/marketing/mailings/new?template=' + selected
           "
           trailing-icon="i-lucide-arrow-right"

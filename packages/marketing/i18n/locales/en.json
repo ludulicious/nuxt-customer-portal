@@ -585,6 +585,14 @@
       "personalize": "Personalise",
       "buttonText": "Signup button text"
     },
+    "visual": {
+      "editContent": "Back to visual editing",
+      "editHtml": "Edit HTML source",
+      "resetContent": "Restore default content",
+      "chooseCover": "Choose cover",
+      "chooseBanner": "Choose newsletter image",
+      "portalImage": "Use portal image"
+    },
     "layouts": {
       "saved": "Template saved",
       "live": "Live preview",

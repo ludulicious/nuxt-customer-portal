@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { appointmentStarters } from '../../shared/appointment-samples'
+import { appointmentStarters, portalAppointmentStarterId } from '../../shared/appointment-samples'
 import { z } from 'zod'
 import { useDragOrder } from '@nuxt-customer-portal/core/app/composables/useDragOrder'
 import type {
@@ -40,6 +40,7 @@ const props = defineProps<{
   purposes: { id: string; name: string }[]
   checkoutForms: CheckoutTriggerForm[]
   signupForms: SignupFormOption[]
+  customAppointmentTemplate?: boolean
   appointmentProducts: AppointmentProduct[] | null
   busy: boolean
 }>()
@@ -129,7 +130,13 @@ function useLetter(email: MarketingEmailOption) {
 function presetSteps() {
   return [7, 3, 1].map((days, index) => ({
     ...makeAction(),
-    action: { type: 'email' as const, emailId: appointmentStarters[index]!.id },
+    action: {
+      type: 'email' as const,
+      emailId:
+        index === 0 && (props.customAppointmentTemplate || route.query.template === 'appointment')
+          ? portalAppointmentStarterId
+          : appointmentStarters[index]!.id
+    },
     timing: { reference: 'before-start' as const, duration: { days, hours: 0, minutes: 0 } }
   }))
 }

@@ -1,3 +1,4 @@
+import type { LetterTemplate, TemplateContent } from '../../shared/letter-design'
 import type {
   AppointmentSchedulePreview,
   AppointmentSchedulePreviewInput,
@@ -55,6 +56,8 @@ type Resource = {
 }
 const path = '/api/marketing/admin'
 export const useMarketing = () => ({
+  templateContent: (kind: LetterTemplate) =>
+    $fetch<TemplateContent, string>(path + '/template-content', { query: { kind } }),
   record: (resource: MarketingResource, id: string) =>
     $fetch<MarketingDetail, string>(`${path}/${resource}/${encodeURIComponent(id)}`),
   list: <Key extends keyof Resource>(resource: Key, query: { search: string; page: number }) =>

@@ -45,7 +45,7 @@ const editor = useEditor({
     StarterKit.configure({ underline: false, strike: false, link: { openOnClick: false } }),
     Markdown,
     protectedMarkdown,
-    props.simple
+    props.simple || props.pickerLabel
       ? MarkdownPlaceholder.extend({
           renderHTML({ node }) {
             const label = props.placeholders.find((p) => p.value === node.attrs.raw)?.label

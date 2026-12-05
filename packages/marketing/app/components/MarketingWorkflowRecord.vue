@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { appointmentStarters } from '../../shared/appointment-samples'
+import { appointmentStarters, portalAppointmentStarter } from '../../shared/appointment-samples'
 import type { Workflow, WorkflowStep } from '../../shared/types'
 import type { WorkflowDraftInput } from '../../shared/validation'
 import { workflowDuration } from '../../shared/workflow-timing'
@@ -8,16 +8,19 @@ const props = defineProps<{ workflow: Workflow | null; editing: boolean; refresh
 const emit = defineEmits<{ saved: [id: string]; cancel: [] }>()
 const { t, locale } = useI18n()
 const api = useMarketing()
-const [emailData, triggerData, optionsData, signupData, productData] = await Promise.all([
+const [emailData, triggerData, optionsData, signupData, productData, templateData] = await Promise.all([
   useAsyncData('marketing:email-options', api.emailOptions),
   useAsyncData('marketing:checkout-trigger-forms', api.checkoutTriggerForms),
   useAsyncData('marketing:options', api.options),
   useAsyncData('marketing:signup-form-options', api.signupFormOptions),
-  useAsyncData('marketing:appointment-products', api.appointmentProducts)
+  useAsyncData('marketing:appointment-products', api.appointmentProducts),
+  useAsyncData('marketing:appointment-template:' + usePortalSession().activeOrganizationId.value, () =>
+    api.templateContent('appointment')
+  )
 ])
 const emails = computed(() => [
   ...(emailData.data.value ?? []),
-  ...appointmentStarters.map(({ id, kind, copy }) => ({
+  ...[...appointmentStarters, portalAppointmentStarter(templateData.data.value ?? {})].map(({ id, kind, copy }) => ({
     id,
     kind,
     name: copy[locale.value === 'nl' ? 'nl' : 'en'].subject
@@ -28,7 +31,7 @@ const options = optionsData.data
 const signupForms = signupData.data
 const appointmentProducts = productData.data
 const loadError = computed(() =>
-  [emailData, triggerData, optionsData, signupData, productData].some(({ error }) => error.value)
+  [emailData, triggerData, optionsData, signupData, productData, templateData].some(({ error }) => error.value)
 )
 const previewOpen = ref(false)
 const appointment = computed(() => (props.workflow?.kind === 'appointment' ? props.workflow : undefined))
@@ -132,6 +135,7 @@ async function moveSection() {
       :signup-forms="signupForms ?? []"
       :appointment-products="appointmentProducts?.products ?? null"
       :busy="busy"
+      :custom-appointment-template="!!Object.keys(templateData.data.value ?? {}).length"
       @save="change"
       @cancel="emit('cancel')"
     />

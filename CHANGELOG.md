@@ -4,6 +4,8 @@
 
 ### Marketing workspace
 
+- Edit the starting text, artwork and download buttons for each portal’s marketing templates in the shared Markdown editor. Switch to HTML source when changing the layout. Apply Marketing migration `0016_template_content.sql`.
+
 - Edit the HTML of each marketing email template per portal with a live preview. Save a custom layout or restore the default. Apply Marketing migration `0015_email_layouts.sql`.
 
 - Design download emails, newsletters and appointment preparation messages in the visual editor. Set per-portal artwork and signatures in Marketing management, choose a button label for each storage file, and send a proof to one address. Apply Marketing migration `0014_marketing_templates.sql`.

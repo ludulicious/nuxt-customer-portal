@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import type { LetterCopy, LetterTemplate, LetterDesign, TemplateStyle } from '../../shared/letter-design'
+import {
+  newLetterCopy,
+  type TemplateContent,
+  type LetterCopy,
+  type LetterTemplate,
+  type LetterDesign,
+  type TemplateStyle
+} from '../../shared/letter-design'
 import { letterPalette } from '../../shared/letter-palette'
 import type { DownloadFile } from '../../shared/workspace'
 import type { Locale } from '../../shared/types'
 
 const props = defineProps<{
   language: Locale
+  defaults?: Partial<Record<LetterTemplate, TemplateContent>>
+  layoutEditor?: boolean
   context?: LetterTemplate
   files?: DownloadFile[]
   newsletter?: string
@@ -25,6 +34,15 @@ const template = computed<LetterTemplate>(
 )
 function setDesign(part: Partial<LetterDesign>) {
   copy.value = { ...copy.value, design: { ...copy.value.design, template: template.value, ...part } }
+}
+function selectTemplate(kind: LetterTemplate) {
+  const saved = props.defaults?.[template.value]?.[props.language] ?? newLetterCopy(template.value, props.language)
+  const blank = !copy.value.subject && !copy.value.body && !copy.value.design
+  if (props.defaults && (blank || JSON.stringify(copy.value) === JSON.stringify(saved))) {
+    copy.value = structuredClone(toRaw(props.defaults[kind]?.[props.language] ?? newLetterCopy(kind, props.language)))
+  } else {
+    setDesign({ template: kind })
+  }
 }
 function field(key: 'title' | 'eyebrow' | 'subtitle' | 'closing' | 'signature' | 'preheader' | 'appointmentButton') {
   return computed({
@@ -71,7 +89,7 @@ const nl = computed(() => props.language === 'nl')
 const styleOpen = ref(false)
 const inlineField = {
   root: 'block w-full min-w-0',
-  base: 'w-full rounded-none border-0 bg-transparent p-0 text-inherit placeholder:text-inherit shadow-none'
+  base: 'w-full rounded-none border-0 bg-transparent! p-0 text-inherit! placeholder:text-inherit shadow-none'
 }
 const sectionLabel = computed(() =>
   template.value === 'newsletter'
@@ -87,7 +105,7 @@ const sectionLabel = computed(() =>
     class="letter-studio space-y-4"
     :style="{ '--letter-accent': accent, '--letter-ink': palette.onAccent, '--letter-text': palette.text }"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2">
+    <div v-if="!layoutEditor" class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex gap-1">
         <UButton
           v-for="tab in ['write', 'preview'] as const"
@@ -109,10 +127,10 @@ const sectionLabel = computed(() =>
           { value: 'newsletter', label: t('marketing.letters.newsletter') },
           { value: 'download', label: t('marketing.letters.download') }
         ]"
-        @update:model-value="setDesign({ template: $event as LetterTemplate })"
+        @update:model-value="selectTemplate($event as LetterTemplate)"
       />
     </div>
-    <template v-if="mode === 'write'">
+    <template v-if="layoutEditor || mode === 'write'">
       <div class="grid gap-3 sm:grid-cols-2">
         <UFormField :name="fieldPrefix ? fieldPrefix + '.subject' : 'subject'" :label="t('marketing.subject')"
           ><UInput v-model="copy.subject" class="w-full"
@@ -147,8 +165,10 @@ const sectionLabel = computed(() =>
               class="letter-eyebrow"
               maxlength="90"
             />
-            <UInput
+            <UTextarea
               v-model="title"
+              autoresize
+              :rows="1"
               variant="none"
               :ui="inlineField"
               :placeholder="copy.subject || t('marketing.letters.title')"
@@ -156,8 +176,10 @@ const sectionLabel = computed(() =>
               class="letter-title"
               maxlength="150"
             />
-            <UInput
+            <UTextarea
               v-model="subtitle"
+              autoresize
+              :rows="1"
               variant="none"
               :ui="inlineField"
               :placeholder="t('marketing.letters.subtitle')"
@@ -216,7 +238,7 @@ const sectionLabel = computed(() =>
         </div>
       </div>
       <UButton
-        v-if="template !== 'appointment'"
+        v-if="!layoutEditor && template !== 'appointment'"
         type="button"
         icon="i-lucide-image"
         variant="link"
@@ -224,11 +246,22 @@ const sectionLabel = computed(() =>
         @click="styleOpen = !styleOpen"
         >{{ t(template === 'download' ? 'marketing.letters.cover' : 'marketing.letters.banner') }}</UButton
       >
+      <UButton
+        v-if="(styleOpen || layoutEditor) && template !== 'appointment' && imageId !== undefined"
+        type="button"
+        variant="link"
+        @click="imageId = undefined"
+        >{{ t('marketing.visual.portalImage') }}</UButton
+      >
       <MarketingArtwork
-        v-if="styleOpen && template !== 'appointment'"
+        v-if="(styleOpen || layoutEditor) && template !== 'appointment'"
         v-model="imageId"
         :fallback="defaultImage"
-        :label="t('marketing.letters.chooseImage')"
+        :label="
+          layoutEditor
+            ? t(template === 'download' ? 'marketing.visual.chooseCover' : 'marketing.visual.chooseBanner')
+            : t('marketing.letters.chooseImage')
+        "
       />
     </template>
     <MarketingLetter
@@ -274,11 +307,15 @@ const sectionLabel = computed(() =>
   padding: 24px 5.5%;
   background: color-mix(in srgb, var(--letter-accent) 8%, white);
 }
+.letter-head :deep(textarea) {
+  resize: none;
+  field-sizing: content;
+}
 .letter-head-copy {
   flex: 1;
   min-width: 0;
 }
-.letter-head :deep(input),
+.letter-head :deep(:is(input, textarea)),
 .letter-sign :deep(input),
 .letter-download :deep(input) {
   display: block;
@@ -288,13 +325,13 @@ const sectionLabel = computed(() =>
   color: inherit;
   min-width: 0;
 }
-.letter-head :deep(input)::placeholder,
+.letter-head :deep(:is(input, textarea))::placeholder,
 .letter-sign :deep(input)::placeholder,
 .letter-download :deep(input)::placeholder {
   color: inherit;
   opacity: 0.78;
 }
-.letter-head :deep(input):focus-visible,
+.letter-head :deep(:is(input, textarea)):focus-visible,
 .letter-sign :deep(input):focus-visible,
 .letter-download :deep(input):focus-visible {
   outline: 2px solid currentColor;
@@ -307,13 +344,13 @@ const sectionLabel = computed(() =>
   letter-spacing: 0.13em;
   text-transform: uppercase;
 }
-.letter-title :deep(input) {
+.letter-title :deep(textarea) {
   font:
-    700 clamp(24px, 3vw, 39px)/1.25 Georgia,
+    700 clamp(24px, 2.25vw, 36px)/1.16 Georgia,
     serif;
   letter-spacing: -0.03em;
 }
-.letter-subtitle :deep(input),
+.letter-subtitle :deep(textarea),
 .letter-sign > :last-child :deep(input) {
   font:
     italic 26px/1.3 Georgia,
@@ -328,7 +365,7 @@ const sectionLabel = computed(() =>
   color: var(--letter-ink);
   padding-block: 36px;
 }
-.layout-newsletter :deep(input) {
+.layout-newsletter :deep(:is(input, textarea)) {
   text-align: center;
   color: inherit;
 }

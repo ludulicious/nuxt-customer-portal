@@ -1,3 +1,5 @@
+import { templateCopies, type TemplateContent } from './letter-design'
+
 export const appointmentSamples = {
   nl: [
     {
@@ -41,3 +43,13 @@ export const appointmentStarters = starterIds.map((id, index) => ({
   revision: 1,
   copy: { en: appointmentSamples.en[index]!, nl: appointmentSamples.nl[index]!, format: 'markdown' as const }
 }))
+
+export const portalAppointmentStarterId = '5d047520-9ca4-4237-b3d4-0bdfa72ab8b3'
+export function portalAppointmentStarter(content: TemplateContent) {
+  return {
+    id: portalAppointmentStarterId,
+    kind: 'appointment' as const,
+    revision: 1,
+    copy: { ...templateCopies('appointment', content), format: 'markdown' as const }
+  }
+}

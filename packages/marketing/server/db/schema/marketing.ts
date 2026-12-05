@@ -543,6 +543,7 @@ export const emailLayout = schema.table(
     storeId: storeId(),
     kind: text('kind').notNull(),
     html: text('html'),
+    content: jsonb('content').$type<import('../../../shared/letter-design').TemplateContent>().notNull().default({}),
     revision: integer('revision').notNull()
   },
   (t) => [
