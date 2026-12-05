@@ -24,21 +24,27 @@ const sections = computed(() => {
   const groups = [
     {
       kind: 'guide',
-      title: 'downloadSequences',
-      description: 'guideStart',
-      action: 'createDownload',
+      title: t('marketing.studio.downloadSequences'),
+      description: t('marketing.studio.guideStart'),
+      action: t('marketing.studio.createDownload'),
       icon: 'i-lucide-book-open',
       to: '/admin/marketing/downloads/new'
     },
     {
       kind: 'appointment',
-      title: 'appointmentSeries',
-      description: 'appointmentStart',
-      action: 'createAppointment',
+      title: t('marketing.studio.appointmentSeries'),
+      description: t('marketing.studio.appointmentStart'),
+      action: t('marketing.studio.createAppointment'),
       icon: 'i-lucide-calendar-heart',
       to: { ...newFlow, query: { ...newFlow.query, start: 'appointment' } }
     },
-    { kind: 'checkout', title: 'subscriptionSeries', action: 'createSubscription', icon: 'i-lucide-mail', to: newFlow }
+    {
+      kind: 'checkout',
+      title: t('marketing.studio.subscriptionSeries'),
+      action: t('marketing.studio.createSubscription'),
+      icon: 'i-lucide-mail',
+      to: newFlow
+    }
   ] as const
   return groups
     .map((group) => ({ ...group, items: (data.value?.items ?? []).filter((item) => item.section === group.kind) }))
@@ -91,14 +97,14 @@ function clearFilters() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 :id="'sequences-' + group.kind" class="flex items-center gap-2 text-lg font-semibold">
           <UIcon :name="group.icon" class="size-5 text-primary" aria-hidden="true" />
-          {{ t('marketing.studio.' + group.title) }}
+          {{ group.title }}
         </h2>
         <UButton v-if="!archived" icon="i-lucide-plus" variant="outline" color="neutral" size="sm" :to="group.to">
-          {{ t('marketing.studio.' + group.action) }}
+          {{ group.action }}
         </UButton>
       </div>
       <p v-if="'description' in group && !group.items.length" class="text-sm text-muted">
-        {{ t('marketing.studio.' + group.description) }}
+        {{ group.description }}
       </p>
       <MarketingRecordCard
         v-for="item in group.items"
