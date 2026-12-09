@@ -36,6 +36,17 @@ export const clientApprovalListQuerySchema = z.object({
   sortBy: z.enum(['weekStartsOn', 'supplierName', 'person', 'status', 'totalMinutes']).default('weekStartsOn'),
   sortDir: z.enum(['asc', 'desc']).default('desc')
 })
+export const clientApprovalFeedQuerySchema = z.object({
+  ...listBase,
+  userId: id.optional(),
+  workspaceClientId: id.optional(),
+  status: z.enum(['PENDING', 'APPROVED', 'DISPUTED', 'WITHDRAWN']).optional(),
+  sortBy: z
+    .enum(['actionable', 'periodStartsOn', 'supplierName', 'person', 'status', 'totalMinutes'])
+    .default('actionable'),
+  sortDir: z.enum(['asc', 'desc']).default('desc')
+})
+export type ClientApprovalFeedQuery = z.infer<typeof clientApprovalFeedQuerySchema>
 export const internalApprovalListQuerySchema = z.object({
   ...listBase,
   userId: id.optional(),

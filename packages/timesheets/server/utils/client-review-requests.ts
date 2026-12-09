@@ -449,23 +449,27 @@ export const listReviewRequestSummaries = async (
     id: string
     totalMinutes: number
     people: string[]
+    personIds: string[]
     submissions: ClientReviewRequestSummaryDto['submissions']
     reviewerUserId: string | null
+    reviewerName: string | null
     reviewedAt: string | null
   }>(
     db,
     sql`
     select r.id, coalesce(sum((e.snapshot->>'minutes')::integer),0)::integer as "totalMinutes",
       coalesce(jsonb_agg(distinct e.snapshot->>'person') filter (where e.entry_id is not null), '[]'::jsonb) as people,
+      coalesce(jsonb_agg(distinct e.snapshot->>'personId') filter (where e.entry_id is not null), '[]'::jsonb) as "personIds",
       case when r.status = 'WITHDRAWN' and ${!clientSide} then
         coalesce(jsonb_agg(distinct jsonb_build_object('submissionId', e.snapshot->>'submissionId', 'person', e.snapshot->>'person')) filter (where e.entry_id is not null), '[]'::jsonb)
         else '[]'::jsonb end as submissions,
-      decision.actor_id as "reviewerUserId", decision.created_at::text as "reviewedAt"
+      decision.actor_id as "reviewerUserId", reviewer.name as "reviewerName", decision.created_at::text as "reviewedAt"
     from timesheets.client_review_request r
     left join timesheets.client_review_request_entry e on e.request_id = r.id
     left join (select distinct on (request_id) request_id, actor_id, created_at from timesheets.client_review_request_event
-      where request_id in (${ids}) and action = 'APPROVED' order by request_id, created_at desc, id desc) decision on decision.request_id = r.id
-    where r.id in (${ids}) group by r.id, decision.actor_id, decision.created_at`
+      where request_id in (${ids}) and action in ('APPROVED', 'DISPUTED') order by request_id, created_at desc, id desc) decision on decision.request_id = r.id
+    left join public."user" reviewer on reviewer.id = decision.actor_id
+    where r.id in (${ids}) group by r.id, decision.actor_id, reviewer.name, decision.created_at`
   )
   const byId = new Map(totals.map((row) => [row.id, row]))
   const summaries = requests.map((request) => ({ ...request, ...byId.get(request.id)! }))

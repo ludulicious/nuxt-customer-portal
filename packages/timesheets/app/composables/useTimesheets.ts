@@ -13,6 +13,8 @@ import type {
   ClientWorkspaceDto,
   ClientReviewerDto,
   ClientReviewerSupplierDto,
+  ClientApprovalFeedDetailDto,
+  ClientApprovalFilterOptionsDto,
   ClientApprovalSupplierOptionDto,
   TimesheetsDashboardDto,
   TimesheetsSetupStatusDto,
@@ -149,6 +151,10 @@ export const useTimesheets = () => {
   const clientWorkspaces = () => $fetch<ClientWorkspaceDto[], string>('/api/timesheets/client/workspaces')
   const clientApprovalMembers = () =>
     $fetch<Array<{ id: string; name: string }>, string>('/api/timesheets/client/approval-members')
+  const clientApprovalFilters = () =>
+    $fetch<ClientApprovalFilterOptionsDto, string>('/api/timesheets/client/approvals/filters')
+  const clientApprovalDetail = (id: string) =>
+    $fetch<ClientApprovalFeedDetailDto, string>(`/api/timesheets/client/approvals/${encodeURIComponent(id)}`)
   const clientApprovalSuppliers = () =>
     $fetch<ClientApprovalSupplierOptionDto[], string>('/api/timesheets/client/approval-suppliers')
   const clientSupplierOptions = () =>
@@ -169,6 +175,17 @@ export const useTimesheets = () => {
         body: input
       }
     )
+    await refreshApprovalState()
+    return result
+  }
+  const reviewClientRequest = async (
+    id: string,
+    input: { action: 'APPROVE' | 'DISPUTE'; version: number; comment?: string }
+  ) => {
+    const result = await $fetch<unknown, string>(`/api/timesheets/client/review-requests/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: input
+    })
     await refreshApprovalState()
     return result
   }
@@ -262,10 +279,13 @@ export const useTimesheets = () => {
     clientWorkspaces,
     clientApprovalSuppliers,
     clientApprovalMembers,
+    clientApprovalFilters,
+    clientApprovalDetail,
     clientSupplierOptions,
     clientReviewerSuppliers,
     clientTimesheets,
     reviewClientSlice,
+    reviewClientRequest,
     clientReviewers,
     setClientReviewer,
     createActivity,

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Client timesheet approvals layout and unified review flow
+
+- Replace the split period-request and historical-archive sections on `/timesheets/approvals` with a single unified, auto-paginated list matching the Invoices master-detail pattern, surfacing items awaiting review first and fixing the page padding and vertical scrolling.
+- Move client timesheet approval details to a dedicated `/timesheets/approvals/[id]` page (preserving list filters and scroll position on back navigation and redirecting legacy `?request=` and `?review=` links).
+- Share one `TimesheetsClientTimesheetDetail` component across period review requests (client and provider views) and historical/supplier timesheet details so all detail views use the same grouped daily layout and approval timeline.
+
 ## 0.13.3 - 2026-11-16
 
 ### Approval and startup performance

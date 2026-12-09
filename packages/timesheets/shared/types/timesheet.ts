@@ -150,6 +150,40 @@ export interface ClientApprovalsDto {
   pendingCount: number
   items: ClientApprovalItemDto[]
 }
+export type ClientApprovalFeedStatus = ClientReviewStatus | 'WITHDRAWN' | 'AUTO_APPROVED'
+export interface ClientApprovalFeedItemDto {
+  id: string
+  kind: 'period_request' | 'submission'
+  workspaceClientId: string
+  supplierName: string
+  supplierAvatar?: string | null
+  periodStartsOn: string
+  periodEndsOn: string
+  people: string[]
+  personIds: string[]
+  personLabel: string
+  totalMinutes: number
+  status: ClientApprovalFeedStatus
+  canAct: boolean
+  canManageReviewers: boolean
+  hasReviewers: boolean
+  reviewerName: string | null
+  revision: number | null
+  supplementary: boolean
+  replacesId: string | null
+  message: string | null
+}
+export interface ClientApprovalFeedDetailDto extends ClientApprovalFeedItemDto {
+  version: number
+  submissionId: string | null
+  replacesIds: string[]
+  entries: ClientTimesheetEntryDto[]
+  timeline: SubmissionHistoryEventDto[]
+}
+export interface ClientApprovalFilterOptionsDto {
+  members: Array<{ id: string; name: string }>
+  suppliers: ClientApprovalSupplierOptionDto[]
+}
 export interface ClientSupplierTimesheetItemDto extends ClientTimesheetSliceDto {
   id: string
   workspaceClientId: string

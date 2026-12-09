@@ -11,6 +11,8 @@ import type {
   ClientReviewRequestDto,
   ClientReviewRequestSummaryDto
 } from '../../shared/types/client-review-request'
+import type { SubmissionHistoryEventDto } from '../../shared/types/timesheet'
+import type { ClientTimesheetDetailBadge } from './TimesheetsClientTimesheetDetail.vue'
 
 const props = defineProps<{ clientSide?: boolean }>()
 const { t, locale } = useI18n()
@@ -190,7 +192,7 @@ const filtered = computed(() =>
 )
 const visible = computed(() => filtered.value.slice((page.value - 1) * 10, page.value * 10))
 const selected = ref<ClientReviewRequestDto | null>(null)
-const actionRequest = ref<ClientReviewRequestSummaryDto | null>(null)
+const actionRequest = ref<Pick<ClientReviewRequestDto, 'id' | 'version'> | null>(null)
 const detailPending = ref(false)
 const detailError = ref(false)
 let detailGeneration = 0
@@ -204,13 +206,14 @@ const schema = computed(() =>
 )
 const begin = (
   nextAction: typeof action.value,
-  request: ClientReviewRequestSummaryDto | null = null,
+  request: Pick<ClientReviewRequestDto, 'id' | 'version'> | null = null,
   period: ClientReviewPeriodDto | null = null
 ) => {
   action.value = nextAction
   actionRequest.value = request
   selectedPeriod.value = period
   state.comment = ''
+  detailsOpen.value = false
   open.value = true
 }
 const submit = async () => {
@@ -257,13 +260,13 @@ const reopen = async (submissionId: string) => {
     busy.value = false
   }
 }
-const detail = async (request: ClientReviewRequestSummaryDto) => {
+const detailById = async (requestId: string) => {
   const generation = ++detailGeneration
   detailsOpen.value = true
   detailPending.value = true
   detailError.value = false
   try {
-    const result = await $fetch<ClientReviewRequestDto, string>(`${endpoint.value}/${encodeURIComponent(request.id)}`)
+    const result = await $fetch<ClientReviewRequestDto, string>(`${endpoint.value}/${encodeURIComponent(requestId)}`)
     if (generation === detailGeneration) {
       selected.value = result
     }
@@ -277,17 +280,33 @@ const detail = async (request: ClientReviewRequestSummaryDto) => {
     }
   }
 }
-const grouped = computed(() => {
-  const groups = new Map<string, { person: string; project: string; week: string; minutes: number }>()
-  for (const entry of selected.value?.entries ?? []) {
-    const week = entry.weekStartsOn
-    const key = `${entry.personId}/${entry.project}/${week}`
-    const group = groups.get(key) ?? { person: entry.person, project: entry.project, week, minutes: 0 }
-    group.minutes += entry.minutes
-    groups.set(key, group)
-  }
-  return [...groups.values()]
-})
+const detail = (request: ClientReviewRequestSummaryDto) => detailById(request.id)
+const openReplacement = async (requestId: string) => {
+  await router.replace({ query: { ...route.query, request: requestId } })
+  await detailById(requestId)
+}
+const selectedPeople = computed(() =>
+  [...new Set((selected.value?.entries ?? []).map((entry) => entry.person).filter(Boolean))].join(', ')
+)
+const selectedTotalMinutes = computed(() =>
+  (selected.value?.entries ?? []).reduce((sum, entry) => sum + entry.minutes, 0)
+)
+const selectedExtraBadges = computed<ClientTimesheetDetailBadge[]>(() => [
+  ...(selected.value?.supplementary ? [{ label: t(prefix + 'supplementary'), variant: 'outline' as const }] : []),
+  ...(selected.value?.replacesId ? [{ label: t(prefix + 'replacement'), variant: 'outline' as const }] : [])
+])
+const selectedTimeline = computed<SubmissionHistoryEventDto[]>(() =>
+  (selected.value?.history ?? []).map((event, index) => ({
+    id: `${selected.value?.id ?? 'request'}-${index}`,
+    action: event.action === 'SENT' ? 'CLIENT_SUBMITTED' : event.action,
+    actorUserId: event.actorId,
+    actorName: event.actor,
+    actorImage: null,
+    clientName: null,
+    comment: event.comment,
+    createdAt: event.createdAt
+  }))
+)
 if (linkedRequest) {
   selected.value = linkedRequest
   detailsOpen.value = true
@@ -451,8 +470,8 @@ if (linkedRequest) {
         </UCard>
       </div>
     </section>
-    <div :class="!clientSide ? 'space-y-2 border-t border-default pt-6' : 'space-y-2'">
-      <h3 v-if="!clientSide" class="flex items-center gap-2 text-lg font-semibold">
+    <div v-if="!clientSide" class="space-y-2 border-t border-default pt-6">
+      <h3 class="flex items-center gap-2 text-lg font-semibold">
         <UIcon name="i-lucide-clipboard-check" class="size-5 shrink-0 text-primary" aria-hidden="true" />
         {{ t(prefix + 'sentTitle') }}
       </h3>
@@ -561,73 +580,70 @@ if (linkedRequest) {
         </UForm>
       </template>
     </UModal>
-    <UModal v-if="detailsOpen" v-model:open="detailsOpen" :title="t(prefix + 'entries')" :ui="{ content: 'max-w-5xl' }">
+    <UModal
+      v-if="detailsOpen"
+      v-model:open="detailsOpen"
+      :title="t(prefix + 'entries')"
+      :ui="{ content: 'max-w-4xl', body: 'p-0 sm:p-0' }"
+    >
       <template #body>
-        <div v-if="detailPending" class="flex justify-center py-8" role="status" :aria-label="t('common.loading')">
+        <div v-if="detailPending" class="flex justify-center p-8" role="status" :aria-label="t('common.loading')">
           <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin" />
         </div>
-        <UAlert v-else-if="detailError" color="error" :title="t(prefix + 'error')" />
-        <div v-else class="space-y-4 overflow-x-auto">
-          <p>{{ selected?.startsOn }} – {{ selected?.endsOn }}</p>
-          <table class="w-full text-left text-sm">
-            <thead>
-              <tr>
-                <th>{{ t(prefix + 'person') }}</th>
-                <th>{{ t(prefix + 'project') }}</th>
-                <th>{{ t(prefix + 'period') }}</th>
-                <th>{{ t('features.timesheets.approvals.sortHours') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="group in grouped" :key="`${group.person}/${group.project}/${group.week}`">
-                <td class="py-2">{{ group.person }}</td>
-                <td>{{ group.project }}</td>
-                <td>{{ group.week }}</td>
-                <td>{{ (group.minutes / 60).toFixed(2) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <table class="w-full text-left text-sm">
-            <thead>
-              <tr>
-                <th>{{ t(prefix + 'date') }}</th>
-                <th>{{ t(prefix + 'person') }}</th>
-                <th>{{ t(prefix + 'project') }}</th>
-                <th>{{ t(prefix + 'activity') }}</th>
-                <th>{{ t('features.timesheets.approvals.sortHours') }}</th>
-                <th>{{ t(prefix + 'note') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="entry in selected?.entries" :key="entry.id">
-                <td class="py-2">{{ entry.date }}</td>
-                <td>{{ entry.person }}</td>
-                <td>{{ entry.project }}</td>
-                <td>{{ entry.activity }}</td>
-                <td>{{ (entry.minutes / 60).toFixed(2) }}</td>
-                <td class="whitespace-pre-wrap">{{ entry.note }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="selected?.replacesIds.length">
-            {{ t(prefix + 'replacement') }}:
-            <NuxtLink
-              v-for="id in selected.replacesIds"
-              :key="id"
-              :to="{ query: { ...route.query, request: id } }"
-              class="mr-2 underline"
-              >{{ t(prefix + 'revision', { number: requests?.find((r) => r.id === id)?.revision ?? id }) }}</NuxtLink
-            >
-          </p>
-          <h3 v-if="selected?.history.length" class="font-semibold">{{ t(prefix + 'history') }}</h3>
-          <div v-for="(event, index) in selected?.history" :key="index" class="border-t border-default pt-2">
-            <p>
-              {{ event.createdAt }} · {{ event.actor }} ·
-              {{ event.action === 'SENT' ? t(prefix + 'send') : t(prefix + 'statuses.' + event.action) }}
-            </p>
-            <p class="whitespace-pre-wrap text-sm">{{ event.comment }}</p>
-          </div>
+        <div v-else-if="detailError" class="p-5">
+          <UAlert color="error" :title="t(prefix + 'error')" />
         </div>
+        <TimesheetsClientTimesheetDetail
+          v-else-if="selected"
+          flat
+          :entity-name="clientSide ? selected.supplierName : selected.clientName"
+          :entity-avatar="clientSide ? selected.supplierAvatar : selected.clientAvatar"
+          :period-starts-on="selected.startsOn"
+          :period-ends-on="selected.endsOn"
+          :person-label="selectedPeople"
+          :total-minutes="selectedTotalMinutes"
+          :subtitle-suffix="!selected.legacySubmissionId ? t(prefix + 'revision', { number: selected.revision }) : ''"
+          :status-label="t(prefix + 'statuses.' + selected.status)"
+          :status-color="statusColors[selected.status]"
+          :extra-badges="selectedExtraBadges"
+          :message="selected.message"
+          :entries="selected.entries"
+          :timeline="selectedTimeline"
+        >
+          <template v-if="selected.replacesIds.length" #extra>
+            <div class="border-t border-default px-5 py-3 text-sm text-muted">
+              {{ t(prefix + 'replacement') }}:
+              <button
+                v-for="id in selected.replacesIds"
+                :key="id"
+                type="button"
+                class="mr-2 cursor-pointer text-primary underline"
+                @click="openReplacement(id)"
+              >
+                {{ t(prefix + 'revision', { number: requests?.find((r) => r.id === id)?.revision ?? id }) }}
+              </button>
+            </div>
+          </template>
+          <template
+            v-if="
+              (clientSide && selected.status === 'PENDING') ||
+              (!clientSide && !selected.legacySubmissionId && selected.status !== 'WITHDRAWN')
+            "
+            #footer
+          >
+            <template v-if="clientSide">
+              <UButton color="neutral" variant="outline" :disabled="busy" @click="begin('DISPUTE', selected)">
+                {{ t('features.timesheets.clientPortal.dispute') }}
+              </UButton>
+              <UButton icon="i-lucide-check" :loading="busy" @click="begin('APPROVE', selected)">
+                {{ t('features.timesheets.clientPortal.approve') }}
+              </UButton>
+            </template>
+            <UButton v-else color="warning" variant="outline" :disabled="busy" @click="begin('WITHDRAW', selected)">
+              {{ t(prefix + 'withdraw') }}
+            </UButton>
+          </template>
+        </TimesheetsClientTimesheetDetail>
       </template>
     </UModal>
   </section>
