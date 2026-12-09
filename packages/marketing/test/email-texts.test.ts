@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defaultTemplateFileIds, pruneTemplateFiles, type TemplateContent } from '../shared/letter-design'
+import {
+  applyTemplateHtml,
+  defaultTemplateFileIds,
+  pruneTemplateFiles,
+  stripCopyHtml,
+  templateStarterId,
+  templateStarterRole,
+  type TemplateContent
+} from '../shared/letter-design'
+import { buildStarterTemplate, marketingTemplateSchema } from '../shared/email-templates'
 import { marketingEmailExamples } from '../shared/email-placeholders'
 import {
   broadcastSchema,
@@ -173,4 +182,48 @@ test('template content prunes deleted storage files and falls back across locale
   assert.deepEqual(defaultTemplateFileIds(pruned, 'nl', available), [keptId])
   assert.deepEqual(defaultTemplateFileIds(content, 'nl', available), [keptId])
   assert.deepEqual(defaultTemplateFileIds(content, 'nl', new Set()), [])
+})
+
+test('unified marketing templates validate defaults, starter IDs, and custom HTML snapshots', () => {
+  const starter = buildStarterTemplate('newsletter')
+  assert.equal(templateStarterRole(starter.id), 'newsletter')
+  assert.equal(templateStarterRole(templateStarterId('appointment')), 'appointment')
+  assert.equal(templateStarterRole('not-a-starter'), null)
+  assert.equal(
+    marketingTemplateSchema.safeParse({
+      name: 'Monthly reflection',
+      kind: 'marketing',
+      copy,
+      defaultFor: 'newsletter',
+      html: '<main>{{body}}{{footer}}</main>'
+    }).success,
+    true
+  )
+  assert.equal(
+    marketingTemplateSchema.safeParse({
+      name: 'Wrong default',
+      kind: 'marketing',
+      copy,
+      defaultFor: 'appointment'
+    }).success,
+    false
+  )
+  assert.equal(
+    marketingTemplateSchema.safeParse({
+      name: 'Appointment banner',
+      kind: 'appointment',
+      copy: {
+        en: { subject: 'Prep', body: 'Hi {{first_name}}', design: { template: 'newsletter' } },
+        nl: { subject: 'Voorbereiding', body: 'Hoi {{first_name}}', design: { template: 'newsletter' } }
+      },
+      defaultFor: 'appointment'
+    }).success,
+    true
+  )
+  const merged = applyTemplateHtml(copy, '<section>{{body}}</section>', 'download')
+  assert.equal(merged.en.design?.html, '<section>{{body}}</section>')
+  assert.equal(merged.en.design?.template, 'download')
+  const stripped = stripCopyHtml(merged)
+  assert.equal(stripped.en.design?.html, undefined)
+  assert.equal(stripped.en.design?.template, 'download')
 })

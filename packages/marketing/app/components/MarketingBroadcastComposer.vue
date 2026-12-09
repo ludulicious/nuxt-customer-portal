@@ -102,8 +102,8 @@ async function queue() {
       :title="t('marketing.emailRequired')"
     >
       <template #actions>
-        <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/emails">{{
-          t('marketing.emails')
+        <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/templates">{{
+          t('marketing.letters.templates')
         }}</UButton>
       </template>
     </MarketingAlert>

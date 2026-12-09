@@ -16,6 +16,7 @@ const props = defineProps<{
   defaults?: Partial<Record<LetterTemplate, TemplateContent>>
   layoutEditor?: boolean
   context?: LetterTemplate
+  appointment?: boolean
   files?: DownloadFile[]
   newsletter?: string
   fieldPrefix?: string
@@ -30,9 +31,8 @@ const { data: appearance } = await useAsyncData('marketing:template-style:' + ac
   )
 )
 const mode = ref<'write' | 'preview'>(useRoute().query.view === 'preview' ? 'preview' : 'write')
-const template = computed<LetterTemplate>(
-  () => props.context || (copy.value.design?.template === 'download' ? 'download' : 'newsletter')
-)
+const isAppointment = computed(() => props.appointment ?? props.context === 'appointment')
+const template = computed<LetterTemplate>(() => copy.value.design?.template ?? props.context ?? 'newsletter')
 function setDesign(part: Partial<LetterDesign>) {
   const merged: LetterDesign = { ...copy.value.design, template: template.value, ...part }
   const design = Object.fromEntries(
@@ -98,17 +98,23 @@ const inlineField = {
   base: 'w-full rounded-none border-0 bg-transparent! p-0 text-inherit! placeholder:text-inherit shadow-none'
 }
 const sectionLabel = computed(() =>
-  template.value === 'newsletter'
-    ? t('marketing.letters.newsletter', {}, { locale: props.language })
+  isAppointment.value
+    ? nl.value
+      ? 'Voorbereiding op afspraak'
+      : 'Appointment preparation'
     : template.value === 'download'
-      ? t('marketing.letters.download', {}, { locale: props.language })
-      : t('marketing.letters.appointment', {}, { locale: props.language })
+      ? nl.value
+        ? 'Je downloads'
+        : 'Your downloads'
+      : nl.value
+        ? 'Nieuwsbrief'
+        : 'Newsletter'
 )
 </script>
 
 <template>
   <div
-    class="letter-studio mx-auto max-w-[680px] space-y-4"
+    class="letter-studio w-full space-y-4"
     :style="{ '--letter-accent': accent, '--letter-ink': palette.onAccent, '--letter-text': palette.text }"
   >
     <div v-if="!layoutEditor" class="flex flex-wrap items-center justify-between gap-2">
@@ -128,10 +134,12 @@ const sectionLabel = computed(() =>
       <USelect
         v-if="!context"
         :model-value="template"
-        :aria-label="t('marketing.letters.template')"
+        :aria-label="t('marketing.templates.visualStyle')"
+        class="w-44 shrink-0"
         :items="[
-          { value: 'newsletter', label: t('marketing.letters.newsletter') },
-          { value: 'download', label: t('marketing.letters.download') }
+          { value: 'newsletter', label: t('marketing.templates.styleBanner') },
+          { value: 'download', label: t('marketing.templates.styleCover') },
+          { value: 'appointment', label: t('marketing.templates.styleSimple') }
         ]"
         @update:model-value="selectTemplate($event as LetterTemplate)"
       />
@@ -202,11 +210,7 @@ const sectionLabel = computed(() =>
         </div>
         <div class="letter-copy">
           <UFormField :name="fieldPrefix ? fieldPrefix + '.body' : 'body'" :aria-label="t('marketing.message')"
-            ><MarketingMessageEditor
-              v-model="copy.body"
-              :language="language"
-              :appointment="context === 'appointment'"
-              :rows="4"
+            ><MarketingMessageEditor v-model="copy.body" :language="language" :appointment="isAppointment" :rows="4"
           /></UFormField>
           <div v-if="selected.length" class="mt-4 space-y-2">
             <label v-for="f in selected" :key="f.id" class="letter-download"
@@ -221,7 +225,7 @@ const sectionLabel = computed(() =>
             /></label>
           </div>
           <MarketingFiles class="my-3" :ids="selected.map((f) => f.id)" @select="choose" />
-          <UFormField v-if="context === 'appointment'" :label="t('marketing.letters.appointmentButton')"
+          <UFormField v-if="isAppointment" :label="t('marketing.letters.appointmentButton')"
             ><UInput v-model="appointmentButton" :placeholder="t('marketing.letters.appointmentLink')"
           /></UFormField>
           <div class="letter-sign">
@@ -243,38 +247,52 @@ const sectionLabel = computed(() =>
           </div>
         </div>
       </div>
-      <UButton
-        v-if="!layoutEditor && template !== 'appointment'"
-        type="button"
-        icon="i-lucide-image"
-        variant="link"
-        :aria-expanded="styleOpen"
-        @click="styleOpen = !styleOpen"
-        >{{ t(template === 'download' ? 'marketing.letters.cover' : 'marketing.letters.banner') }}</UButton
+      <div
+        v-if="template !== 'appointment'"
+        class="rounded-lg border border-default px-3.5 py-2.5"
+        :class="styleOpen || layoutEditor ? 'space-y-3' : ''"
       >
-      <UButton
-        v-if="(styleOpen || layoutEditor) && template !== 'appointment' && imageId !== undefined"
-        type="button"
-        variant="link"
-        @click="imageId = undefined"
-        >{{ t('marketing.visual.portalImage') }}</UButton
-      >
-      <MarketingArtwork
-        v-if="(styleOpen || layoutEditor) && template !== 'appointment'"
-        v-model="imageId"
-        :fallback="defaultImage"
-        :label="
-          layoutEditor
-            ? t(template === 'download' ? 'marketing.visual.chooseCover' : 'marketing.visual.chooseBanner')
-            : t('marketing.letters.chooseImage')
-        "
-      />
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <UButton
+            v-if="!layoutEditor"
+            type="button"
+            icon="i-lucide-image"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            :aria-expanded="styleOpen"
+            @click="styleOpen = !styleOpen"
+            >{{ t(template === 'download' ? 'marketing.letters.cover' : 'marketing.letters.banner') }}</UButton
+          >
+          <span v-else class="text-sm font-medium">{{
+            t(template === 'download' ? 'marketing.letters.cover' : 'marketing.letters.banner')
+          }}</span>
+          <UButton
+            v-if="(styleOpen || layoutEditor) && imageId !== undefined"
+            type="button"
+            variant="link"
+            size="sm"
+            @click="imageId = undefined"
+            >{{ t('marketing.visual.portalImage') }}</UButton
+          >
+        </div>
+        <MarketingArtwork
+          v-if="styleOpen || layoutEditor"
+          v-model="imageId"
+          :fallback="defaultImage"
+          :label="
+            layoutEditor
+              ? t(template === 'download' ? 'marketing.visual.chooseCover' : 'marketing.visual.chooseBanner')
+              : t('marketing.letters.chooseImage')
+          "
+        />
+      </div>
     </template>
     <MarketingLetter
       v-else
       :copy="copy"
       :language="language"
-      :appointment="context === 'appointment'"
+      :appointment="isAppointment"
       :file-ids="files?.map((f) => f.id)"
       :newsletter="newsletter"
     />
@@ -283,8 +301,7 @@ const sectionLabel = computed(() =>
 
 <style scoped>
 .letter-sheet {
-  max-width: 680px;
-  margin: auto;
+  width: 100%;
   background: #fff;
   color: #302b35;
   border: 1px solid #e4dfe5;

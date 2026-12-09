@@ -109,6 +109,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(await readFile(new URL('../migrations/0014_marketing_templates.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0015_email_layouts.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0016_template_content.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0017_email_templates.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -2105,6 +2106,36 @@ async function checkMarketingWorkspace(db: Client) {
   assert.deepEqual(cleared.content, {})
   assert.equal(await emailLayout('store', 'download'), defaultLayout('download'))
   await assert.rejects(saveEmailLayout('store', 'download', custom, firstSave.revision), { statusCode: 409 })
+  const { listEmailTemplates, getEmailTemplate, saveEmailTemplate, deleteEmailTemplate } =
+    await import('../server/utils/email-templates')
+  const initialTemplates = await listEmailTemplates('store')
+  assert.ok(initialTemplates.some((item) => item.builtInStarter === 'newsletter'))
+  const monthly = await saveEmailTemplate('store', {
+    name: 'Monthly reflection',
+    kind: 'marketing',
+    defaultFor: 'newsletter',
+    html: '<article data-template="monthly">{{body}}{{footer}}</article>',
+    copy: {
+      en: { subject: 'Monthly note', body: 'Hello {{first_name}}', design: { template: 'newsletter' } },
+      nl: { subject: 'Maandbrief', body: 'Hoi {{first_name}}', design: { template: 'newsletter' } }
+    }
+  })
+  assert.equal(monthly.defaultFor, 'newsletter')
+  const loadedMonthly = await getEmailTemplate('store', monthly.id)
+  assert.equal(loadedMonthly.html, '<article data-template="monthly">{{body}}{{footer}}</article>')
+  const resolvedDefault = await emailTemplateContent('store', 'newsletter')
+  assert.equal(resolvedDefault.en?.subject, 'Monthly note')
+  assert.equal(resolvedDefault.en?.design?.html, '<article data-template="monthly">{{body}}{{footer}}</article>')
+  const monthlyProof = await proofLetter('store', {
+    kind: 'marketing',
+    locale: 'en',
+    ...resolvedDefault.en!
+  })
+  assert.match(monthlyProof.html, /data-template="monthly"/)
+  const afterMonthly = await listEmailTemplates('store', 'marketing')
+  assert.ok(!afterMonthly.some((item) => item.builtInStarter === 'newsletter'))
+  await deleteEmailTemplate('store', monthly.id)
+  assert.ok((await listEmailTemplates('store', 'marketing')).some((item) => item.builtInStarter === 'newsletter'))
   const id = randomUUID(),
     content = { name: 'Readers', purposeId: topic.id, segmentId: null, copy: localized }
   const saved = await saveMailingDraft('store', id, content, 0)

@@ -8,16 +8,26 @@ const props = defineProps<{ workflow: Workflow | null; editing: boolean; refresh
 const emit = defineEmits<{ saved: [id: string]; cancel: [] }>()
 const { t, locale } = useI18n()
 const api = useMarketing()
-const [emailData, triggerData, optionsData, signupData, productData, templateData] = await Promise.all([
-  useAsyncData('marketing:email-options', api.emailOptions),
-  useAsyncData('marketing:checkout-trigger-forms', api.checkoutTriggerForms),
-  useAsyncData('marketing:options', api.options),
-  useAsyncData('marketing:signup-form-options', api.signupFormOptions),
-  useAsyncData('marketing:appointment-products', api.appointmentProducts),
-  useAsyncData('marketing:appointment-template:' + usePortalSession().activeOrganizationId.value, () =>
-    api.templateContent('appointment')
+const [emailData, triggerData, optionsData, signupData, productData, templateData, appointmentTemplates] =
+  await Promise.all([
+    useAsyncData('marketing:email-options', api.emailOptions),
+    useAsyncData('marketing:checkout-trigger-forms', api.checkoutTriggerForms),
+    useAsyncData('marketing:options', api.options),
+    useAsyncData('marketing:signup-form-options', api.signupFormOptions),
+    useAsyncData('marketing:appointment-products', api.appointmentProducts),
+    useAsyncData('marketing:appointment-template:' + usePortalSession().activeOrganizationId.value, () =>
+      api.templateContent('appointment')
+    ),
+    useAsyncData('marketing:appointment-templates:' + usePortalSession().activeOrganizationId.value, () =>
+      api.templates('appointment')
+    )
+  ])
+const defaultAppointmentEmailId = computed(() => {
+  const saved = (appointmentTemplates.data.value ?? []).find(
+    (item) => item.defaultFor === 'appointment' && !item.builtInStarter
   )
-])
+  return saved?.id
+})
 const emails = computed(() => [
   ...(emailData.data.value ?? []),
   ...[...appointmentStarters, portalAppointmentStarter(templateData.data.value ?? {})].map(({ id, kind, copy }) => ({
@@ -136,6 +146,7 @@ async function moveSection() {
       :appointment-products="appointmentProducts?.products ?? null"
       :busy="busy"
       :custom-appointment-template="!!Object.keys(templateData.data.value ?? {}).length"
+      :default-appointment-email-id="defaultAppointmentEmailId"
       @save="change"
       @cancel="emit('cancel')"
     />

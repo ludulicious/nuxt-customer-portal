@@ -113,7 +113,7 @@ onMounted(async () => {
         >
           <USelect v-model="invitationEmail" :items="invitationEmailItems" class="w-full sm:w-96" />
           <template v-if="!invitationEmails.length" #help>
-            <NuxtLink to="/admin/marketing/emails" class="text-primary underline">
+            <NuxtLink to="/admin/marketing/templates/new?kind=topic-invitation" class="text-primary underline">
               {{ t('marketing.createInvitationEmail') }}
             </NuxtLink>
           </template>

@@ -44,26 +44,25 @@ export async function renderMarketingLetter(input: LetterBody, previewHtml?: str
   const { copy, locale } = input,
     nl = locale === 'nl',
     design = copy.design
-  const template =
-    input.fallback === 'newsletter' ? (design?.template === 'download' ? 'download' : 'newsletter') : input.fallback
+  const template = design?.template ?? input.fallback
   const [brand, style, source] = await Promise.all([
     resolvePortalEmailBranding(),
     marketingStyle(input.storeId),
-    previewHtml ?? emailLayout(input.storeId, template)
+    previewHtml ?? design?.html ?? emailLayout(input.storeId, template)
   ])
   const { accent, pale, onAccent: dark, text: accentText, edge } = letterPalette(style.accent || brand.primaryColor)
   const title = design?.title?.trim() || input.subject
   const eyebrow =
     design?.eyebrow ??
-    (template === 'appointment'
-      ? input.context?.title
-      : template === 'newsletter'
+    (input.context
+      ? input.context.title
+      : template === 'download'
         ? nl
-          ? 'Nieuwsbrief'
-          : 'Newsletter'
-        : nl
           ? 'Je downloads'
-          : 'Your downloads')
+          : 'Your downloads'
+        : nl
+          ? 'Nieuwsbrief'
+          : 'Newsletter')
   const imageId =
     design?.imageId === undefined
       ? template === 'newsletter'

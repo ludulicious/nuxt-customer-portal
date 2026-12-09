@@ -1,6 +1,7 @@
 import { createError } from 'h3'
 import type { PoolClient } from 'pg'
 import { existingFileIds, selectedFiles } from './files'
+import { resolveDefaultTemplateContent } from './email-templates'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
 import { pruneTemplateFiles, type LetterTemplate, type TemplateContent } from '../../shared/letter-design'
 import { defaultLayout, type StoredLayout } from '../../shared/template-html'
@@ -33,6 +34,10 @@ export async function emailTemplateContent(
   kind: LetterTemplate,
   tx?: PoolClient
 ): Promise<TemplateContent> {
+  const fromTemplate = await resolveDefaultTemplateContent(storeId, kind, tx)
+  if (fromTemplate) {
+    return fromTemplate
+  }
   const [row] = await rows<{ content: TemplateContent }>(
     'SELECT content FROM marketing.email_layout WHERE store_id=$1 AND kind=$2',
     [storeId, kind],

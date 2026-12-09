@@ -1,4 +1,5 @@
 import { emailTemplateContent } from './email-layouts'
+import { applyTemplateHtml } from '../../shared/letter-design'
 import {
   appointmentStarters,
   portalAppointmentStarterId,
@@ -91,6 +92,7 @@ export async function previewAppointmentSchedule(
 
 interface PreviewEmailSource {
   copy: EmailSnapshot
+  html?: string | null
   content: ProductData['content'] | null
 }
 
@@ -120,7 +122,7 @@ async function scheduleEmailSource(storeId: string, source: ScheduleEmailPreview
           [storeId, source.workflowId, source.revision, source.index]
         )
       : await rows<PreviewEmailSource>(
-          `SELECT e.copy,p.data->'content' AS content FROM marketing.email_definition e
+          `SELECT e.copy,e.html,p.data->'content' AS content FROM marketing.email_definition e
            LEFT JOIN products.product p ON p.store_id=e.store_id AND p.id=$3
            WHERE e.store_id=$1 AND e.id=$2 AND e.kind='appointment' AND ($3::text IS NULL OR p.id IS NOT NULL)`,
           [storeId, source.emailId, source.productId ?? null]
@@ -128,7 +130,7 @@ async function scheduleEmailSource(storeId: string, source: ScheduleEmailPreview
   if (!email?.copy) {
     throw createError({ statusCode: 404, message: 'Appointment email not found' })
   }
-  return email
+  return { ...email, copy: applyTemplateHtml(email.copy, email.html, 'appointment') }
 }
 
 export async function previewScheduledEmail(

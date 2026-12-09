@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { newLetterCopy } from '../../../../../shared/letter-design'
+import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
+import { applyTemplateHtml } from '../../../../../shared/letter-design'
+import {
+  starterTemplateDefaults,
+  templateVisualStyle,
+  type MarketingTemplate
+} from '../../../../../shared/email-templates'
 import { z } from 'zod'
 import { marketingEmailSchema } from '../../../../../shared/validation'
 import { draftSchema, type MailingDraft, type MailingContent } from '../../../../../shared/workspace'
@@ -11,28 +17,45 @@ const api = useMarketing(),
   { t, locale } = useI18n()
 const initialId = String(route.params.id)
 const id = ref(initialId === 'new' ? '' : initialId)
-const requestedTemplate = route.query.template === 'download' ? 'download' : 'newsletter'
+const requestedTemplate = typeof route.query.template === 'string' ? route.query.template : ''
 const { activeOrganizationId } = usePortalSession()
 const { data: initial, error: loadError } = await useAsyncData(
   'marketing:draft:' + activeOrganizationId.value + ':' + initialId + ':' + requestedTemplate,
   async () =>
     initialId === 'new'
-      ? {
-          draft: null,
-          defaults: await Promise.all([api.templateContent('download'), api.templateContent('newsletter')]).then(
-            ([download, newsletter]) => ({ download, newsletter })
-          )
+      ? { draft: null, templates: await api.templates('marketing') }
+      : {
+          draft: await $fetch<MailingDraft, string>('/api/marketing/admin/drafts/' + id.value),
+          templates: [] as MarketingTemplate[]
         }
-      : { draft: await $fetch<MailingDraft, string>('/api/marketing/admin/drafts/' + id.value) }
 )
-const [lists, library, settings] = await Promise.all([
-  useAsyncData('marketing:options', api.options),
-  useAsyncData('marketing:email-options', api.emailOptions),
-  useAsyncData('marketing:sender', api.settings)
+const [lists, settings] = await Promise.all([
+  useAsyncData('marketing:options:' + activeOrganizationId.value, api.options),
+  useAsyncData('marketing:sender:' + activeOrganizationId.value, api.settings)
 ])
 const options = lists.data,
-  emails = library.data,
   sender = settings.data
+const templates = computed(() => initial.value?.templates ?? [])
+const preferredLanguage: Locale = locale.value === 'nl' ? 'nl' : 'en'
+const templateLabel = (item: MarketingTemplate) =>
+  item.builtInStarter ? starterTemplateDefaults[item.builtInStarter].name[preferredLanguage] : item.name
+function templateCopy(item: MarketingTemplate) {
+  const merged = applyTemplateHtml(structuredClone(toRaw(item.copy)), item.html, templateVisualStyle(item))
+  return { en: merged.en, nl: merged.nl }
+}
+const initialTemplate = computed(() => {
+  if (!templates.value.length) {
+    return undefined
+  }
+  if (requestedTemplate) {
+    return (
+      templates.value.find((item) => item.id === requestedTemplate || item.defaultFor === requestedTemplate) ??
+      templates.value.find((item) => item.defaultFor === 'newsletter') ??
+      templates.value[0]
+    )
+  }
+  return templates.value.find((item) => item.defaultFor === 'newsletter') ?? templates.value[0]
+})
 const state = reactive<MailingContent>(
   structuredClone(
     toRaw(
@@ -40,21 +63,14 @@ const state = reactive<MailingContent>(
         name: '',
         purposeId: null,
         segmentId: null,
-        copy: { en: { subject: '', body: '' }, nl: { subject: '', body: '' } }
+        copy: initialTemplate.value
+          ? templateCopy(initialTemplate.value)
+          : { en: { subject: '', body: '' }, nl: { subject: '', body: '' } }
       }
     )
   )
 )
-const defaults = initial.value?.defaults
-if (initialId === 'new' && defaults) {
-  const language = locale.value === 'nl' ? 'nl' : 'en'
-  Object.assign(state.copy, structuredClone(toRaw(defaults[requestedTemplate])))
-  if (!state.copy[language].subject && ['newsletter', 'download'].includes(String(route.query.template))) {
-    state.copy[language] = newLetterCopy(requestedTemplate, language)
-  }
-}
 const revision = ref(initial.value?.draft?.revision ?? 0)
-const preferredLanguage = locale.value === 'nl' ? 'nl' : 'en'
 const alternateLanguage = preferredLanguage === 'nl' ? 'en' : 'nl'
 const step = ref(route.query.step === '2' && revision.value ? 2 : 1),
   lang = ref<Locale>(
@@ -66,7 +82,7 @@ const preview = shallowRef<BroadcastPreview>(),
   busy = ref(false),
   failure = ref(''),
   saved = ref(false)
-const template = ref(''),
+const selectedTemplateId = ref(initialTemplate.value?.id ?? ''),
   form = useTemplateRef('form')
 const schema = computed(() =>
   step.value === 1
@@ -173,24 +189,15 @@ async function send() {
     busy.value = false
   }
 }
-async function importTemplate(v: string) {
-  if (!v) {
+function applySelectedTemplate(templateId: string) {
+  const found = templates.value.find((item) => item.id === templateId)
+  if (!found) {
     return
   }
-  busy.value = true
-  try {
-    const r = await api.record('emails', v)
-    if (r.resource === 'emails') {
-      for (const l of ['en', 'nl'] as const) {
-        state.copy[l] = structuredClone(toRaw(r.record.copy[l]))
-      }
-      template.value = v
-    }
-  } catch (e) {
-    problem(e)
-  } finally {
-    busy.value = false
-  }
+  const next = templateCopy(found)
+  state.copy.en = next.en
+  state.copy.nl = next.nl
+  selectedTemplateId.value = found.id
 }
 </script>
 
@@ -207,7 +214,7 @@ async function importTemplate(v: string) {
       }}</UButton></template
     >
     <MarketingAlert
-      v-if="loadError || lists.error.value || library.error.value || settings.error.value"
+      v-if="loadError || lists.error.value || settings.error.value"
       color="error"
       :title="t('marketing.loadFailed')" />
     <template v-else
@@ -225,39 +232,36 @@ async function importTemplate(v: string) {
       </ol>
       <MarketingAlert v-if="failure" color="error" class="mb-4" :title="failure" />
       <UForm v-if="step < 3" ref="form" novalidate :schema="schema" :state="state" @submit="advance">
-        <div v-if="step === 1" class="mx-auto max-w-4xl">
-          <div class="mk-box space-y-4">
-            <div class="mk-bar">
-              <h2>{{ t('marketing.studio.message') }}</h2>
-              <USelect
-                v-model="lang"
-                :items="[
-                  { label: 'Nederlands', value: 'nl' },
-                  { label: 'English', value: 'en' }
-                ]"
-                :aria-label="t('marketing.studio.language')"
-              />
-            </div>
-            <MarketingLetterStudio
-              :key="lang"
-              v-model="state.copy[lang]"
-              :defaults="defaults"
-              :language="lang"
-              :field-prefix="'copy.' + lang"
+        <div v-if="step === 1" class="mk-box space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2>{{ t('marketing.studio.message') }}</h2>
+            <USelect
+              v-if="initialId === 'new' && templates.length"
+              :model-value="selectedTemplateId || undefined"
+              :aria-label="t('marketing.templates.pickTemplate')"
+              class="w-56 shrink-0"
+              :items="templates.map((item) => ({ value: item.id, label: templateLabel(item) }))"
+              @update:model-value="applySelectedTemplate(String($event))"
             />
-            <UFormField name="name" :label="t('marketing.studio.internalName')"
-              ><UInput v-model="state.name" :placeholder="state.copy[lang].subject" class="w-full"
-            /></UFormField>
-            <UFormField
-              v-if="!state.copy.en.body && !state.copy.nl.body && emails?.some((e) => e.kind === 'marketing')"
-              :label="t('marketing.studio.useTemplate')"
-              ><USelect
-                :model-value="template || undefined"
-                :items="emails.filter((e) => e.kind === 'marketing').map((e) => ({ label: e.name, value: e.id }))"
-                :placeholder="t('marketing.choose')"
-                @update:model-value="importTemplate"
-            /></UFormField>
           </div>
+          <UTabs
+            v-model="lang"
+            :items="portalLanguages"
+            :aria-label="t('marketing.studio.language')"
+            variant="link"
+            :content="false"
+            :ui="{ list: 'justify-start', trigger: 'grow-0' }"
+          />
+          <MarketingLetterStudio
+            :key="lang + selectedTemplateId"
+            v-model="state.copy[lang]"
+            :language="lang"
+            :field-prefix="'copy.' + lang"
+          />
+          <USeparator />
+          <UFormField name="name" :label="t('marketing.studio.internalName')"
+            ><UInput v-model="state.name" :placeholder="state.copy[lang].subject" class="w-full"
+          /></UFormField>
         </div>
         <div v-else class="mk-box max-w-2xl space-y-5">
           <h2>{{ t('marketing.studio.audienceTitle') }}</h2>
@@ -283,7 +287,7 @@ async function importTemplate(v: string) {
               class="w-full"
           /></UFormField>
         </div>
-        <div class="mt-5 flex justify-end">
+        <div class="mt-5 flex justify-end" :class="step === 1 ? '' : 'max-w-2xl'">
           <UButton type="submit" :loading="busy" trailing-icon="i-lucide-arrow-right">{{
             t(step === 1 ? 'marketing.studio.toAudience' : 'marketing.studio.review')
           }}</UButton>

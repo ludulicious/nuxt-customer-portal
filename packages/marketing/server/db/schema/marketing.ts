@@ -69,12 +69,21 @@ export const emailDefinition = schema.table(
     name: text('name').notNull(),
     revision: integer('revision').notNull().default(1),
     kind: text('kind').$type<EmailKind>().notNull().default('marketing'),
-    copy: jsonb('copy').$type<EmailSnapshot>().notNull()
+    copy: jsonb('copy').$type<EmailSnapshot>().notNull(),
+    html: text('html'),
+    defaultFor: text('default_for').$type<import('../../../shared/letter-design').LetterTemplate | null>()
   },
   (t) => [
     unique().on(t.storeId, t.id),
     uniqueIndex('marketing_email_definition_name').on(t.storeId, sql`lower(${t.name})`),
-    check('email_definition_kind_check', sql`${t.kind} IN ('marketing','appointment','topic-invitation')`)
+    uniqueIndex('marketing_email_definition_default')
+      .on(t.storeId, t.defaultFor)
+      .where(sql`${t.defaultFor} IS NOT NULL`),
+    check('email_definition_kind_check', sql`${t.kind} IN ('marketing','appointment','topic-invitation')`),
+    check(
+      'email_definition_default_for_check',
+      sql`${t.defaultFor} IS NULL OR (${t.defaultFor} IN ('download','newsletter') AND ${t.kind}='marketing') OR (${t.defaultFor}='appointment' AND ${t.kind}='appointment')`
+    )
   ]
 )
 export const purpose = schema.table(

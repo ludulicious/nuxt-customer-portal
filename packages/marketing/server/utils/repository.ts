@@ -1,4 +1,5 @@
 import { emailTemplateContent } from './email-layouts'
+import { applyTemplateHtml } from '../../shared/letter-design'
 import {
   appointmentStarters,
   portalAppointmentStarterId,
@@ -419,12 +420,15 @@ export async function saveWorkflow(storeId: string, input: WorkflowInput & { pub
               return offset(b) - offset(a)
             })
           : input.steps
-      const definitions = await rows<Pick<MarketingEmail, 'id' | 'copy'>>(
-        'SELECT id,copy FROM marketing.email_definition WHERE store_id=$1 AND id=ANY($2::text[]) AND kind=$3',
+      const definitions = await rows<Pick<MarketingEmail, 'id' | 'copy'> & { html: string | null }>(
+        'SELECT id,copy,html FROM marketing.email_definition WHERE store_id=$1 AND id=ANY($2::text[]) AND kind=$3',
         [storeId, orderedSteps.flatMap(({ action }) => (action.type === 'email' ? [action.emailId] : [])), emailKind],
         tx
       )
-      const copies = new Map(definitions.map((email) => [email.id, email.copy]))
+      const fallbackTemplate = kind === 'appointment' ? 'appointment' : 'newsletter'
+      const copies = new Map(
+        definitions.map((email) => [email.id, applyTemplateHtml(email.copy, email.html, fallbackTemplate)])
+      )
       if (kind === 'appointment') {
         if (
           orderedSteps.some(({ action }) => action.type === 'email' && action.emailId === portalAppointmentStarterId)
@@ -834,15 +838,15 @@ async function getBroadcastEmail(storeId: string, input: BroadcastInput, tx?: Po
     return { revision, copy: { ...email.copy, format: 'markdown' as const } }
   }
   const emailId = input.emailId
-  const [email] = await rows<MarketingEmail>(
-    `SELECT id,name,kind,revision,copy FROM marketing.email_definition WHERE store_id=$1 AND id=$2 AND kind='marketing'`,
+  const [email] = await rows<MarketingEmail & { html: string | null }>(
+    `SELECT id,name,kind,revision,copy,html FROM marketing.email_definition WHERE store_id=$1 AND id=$2 AND kind='marketing'`,
     [storeId, emailId],
     tx
   )
   if (!email) {
     throw notFound()
   }
-  return email
+  return { ...email, copy: applyTemplateHtml(email.copy, email.html, 'newsletter') }
 }
 
 export async function previewBroadcast(storeId: string, input: BroadcastInput): Promise<BroadcastPreview> {

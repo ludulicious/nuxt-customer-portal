@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { layoutHtmlSchema } from './template-html'
 
 export const letterTemplateSchema = z.enum(['download', 'newsletter', 'appointment'])
 export type LetterTemplate = z.infer<typeof letterTemplateSchema>
@@ -17,6 +18,7 @@ export const letterDesignSchema = z.object({
   closing: z.string().trim().max(100).optional(),
   signature: z.string().trim().max(100).optional(),
   appointmentButton: z.string().trim().max(90).optional(),
+  html: layoutHtmlSchema.optional(),
   files: z
     .array(letterFileSchema)
     .max(100)
@@ -96,4 +98,40 @@ export function defaultTemplateFileIds(
     (content?.[lang]?.design?.files ?? []).map((file) => file.id).filter((id) => availableIds.has(id))
   const current = available(locale)
   return current.length ? current : available(locale === 'nl' ? 'en' : 'nl')
+}
+
+export const templateStarterPrefix = 'starter:'
+export function templateStarterId(role: LetterTemplate) {
+  return `${templateStarterPrefix}${role}` as const
+}
+export function templateStarterRole(id: string): LetterTemplate | null {
+  if (!id.startsWith(templateStarterPrefix)) {
+    return null
+  }
+  const parsed = letterTemplateSchema.safeParse(id.slice(templateStarterPrefix.length))
+  return parsed.success ? parsed.data : null
+}
+export function applyTemplateHtml<T extends { en: LetterCopy; nl: LetterCopy }>(
+  copy: T,
+  html?: string | null,
+  fallbackTemplate: LetterTemplate = 'newsletter'
+): T {
+  const cleanHtml = html?.trim() || undefined
+  const withHtml = (letter: LetterCopy): LetterCopy => {
+    if (!cleanHtml) {
+      if (!letter.design?.html) {
+        return letter
+      }
+      const { html: _removed, ...rest } = letter.design
+      return { ...letter, design: rest }
+    }
+    return {
+      ...letter,
+      design: { template: letter.design?.template ?? fallbackTemplate, ...letter.design, html: cleanHtml }
+    }
+  }
+  return { ...copy, en: withHtml(copy.en), nl: withHtml(copy.nl) }
+}
+export function stripCopyHtml<T extends { en: LetterCopy; nl: LetterCopy }>(copy: T): T {
+  return applyTemplateHtml(copy, null)
 }

@@ -41,6 +41,7 @@ const props = defineProps<{
   checkoutForms: CheckoutTriggerForm[]
   signupForms: SignupFormOption[]
   customAppointmentTemplate?: boolean
+  defaultAppointmentEmailId?: string
   appointmentProducts: AppointmentProduct[] | null
   busy: boolean
 }>()
@@ -128,14 +129,22 @@ function useLetter(email: MarketingEmailOption) {
   }
 }
 function presetSteps() {
+  const requested = typeof route.query.template === 'string' ? route.query.template : ''
+  const matchedRequested =
+    requested && requested !== 'appointment'
+      ? props.emails.find((email) => email.kind === 'appointment' && email.id === requested)?.id
+      : undefined
+  const firstEmailId =
+    matchedRequested ??
+    props.defaultAppointmentEmailId ??
+    (props.customAppointmentTemplate || requested === 'appointment'
+      ? portalAppointmentStarterId
+      : appointmentStarters[0]!.id)
   return [7, 3, 1].map((days, index) => ({
     ...makeAction(),
     action: {
       type: 'email' as const,
-      emailId:
-        index === 0 && (props.customAppointmentTemplate || route.query.template === 'appointment')
-          ? portalAppointmentStarterId
-          : appointmentStarters[index]!.id
+      emailId: index === 0 ? firstEmailId : appointmentStarters[index]!.id
     },
     timing: { reference: 'before-start' as const, duration: { days, hours: 0, minutes: 0 } }
   }))
@@ -418,8 +427,8 @@ function submit(workflow: WorkflowDraftInput) {
         :title="t(appointment ? 'marketing.appointmentEmailRequired' : 'marketing.emailRequired')"
       >
         <template #actions>
-          <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/emails">{{
-            t('marketing.emails')
+          <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/templates">{{
+            t('marketing.letters.templates')
           }}</UButton>
         </template>
       </MarketingAlert>
@@ -602,7 +611,7 @@ function submit(workflow: WorkflowDraftInput) {
                         :model-value="step.action.type"
                         :items="actionOptions"
                         :disabled="busy"
-                        class="w-full sm:w-auto"
+                        class="w-full sm:w-52"
                         @update:model-value="
                           step.action =
                             $event === 'email'
@@ -654,6 +663,7 @@ function submit(workflow: WorkflowDraftInput) {
                             { value: 'before-start', label: t('marketing.beforeAppointment') }
                           ]"
                           :disabled="busy"
+                          class="w-full sm:w-52"
                           @update:model-value="
                             step.timing = $event === 'booking' ? { reference: 'booking' } : beforeStart()
                           "

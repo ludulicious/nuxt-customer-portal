@@ -4,6 +4,8 @@
 
 ### Marketing workspace
 
+- Manage unlimited named marketing templates from one unified **Email templates** gallery (combining built-in starters, reusable email copy, decoupled Banner/Cover/Simple header styles, optional per-template HTML, and optional defaults for new mailings, download sequences, and appointment sequences). Legacy `/admin/marketing/emails` links redirect to `/admin/marketing/templates`. Apply Marketing migration `0017_email_templates.sql`.
+
 - Edit the starting text, artwork and download buttons for each portal’s marketing templates in the shared Markdown editor. Switch to HTML source when changing the layout. Apply Marketing migration `0016_template_content.sql`.
 
 - Edit the HTML of each marketing email template per portal with a live preview. Save a custom layout or restore the default. Apply Marketing migration `0015_email_layouts.sql`.

@@ -33,6 +33,9 @@ const isNew = id === 'new'
 if (resource === 'broadcasts' && isNew) {
   await navigateTo('/admin/marketing/mailings/new', { replace: true })
 }
+if (resource === 'emails') {
+  await navigateTo('/admin/marketing/templates/' + (isNew ? 'new' : encodeURIComponent(id)), { replace: true })
+}
 const config = routes[resource]
 const listPath = `/admin/marketing/${resource}`
 const backTo = computed(() => {
@@ -404,7 +407,10 @@ async function applyWorkflowAction() {
             <div v-if="purpose.invitationEmailId">
               <dt class="text-sm font-semibold">{{ t('marketing.invitationEmail') }}</dt>
               <dd>
-                <NuxtLink :to="`/admin/marketing/emails/${purpose.invitationEmailId}`" class="text-primary underline">
+                <NuxtLink
+                  :to="`/admin/marketing/templates/${purpose.invitationEmailId}`"
+                  class="text-primary underline"
+                >
                   {{
                     invitationEmails.find(({ id }) => id === purpose?.invitationEmailId)?.name ||
                     t('marketing.emailDefinition')

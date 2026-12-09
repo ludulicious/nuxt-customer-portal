@@ -1,4 +1,18 @@
 import type { LetterTemplate, TemplateContent } from '../../shared/letter-design'
+import type { MarketingTemplate, MarketingTemplateInput } from '../../shared/email-templates'
+import type {
+  EmailKind,
+  BroadcastInput,
+  EditContactInput,
+  EmailCopy,
+  MarketingEmailInput,
+  PurposeInput,
+  PurposeListQuery,
+  SendBroadcastInput,
+  SenderInput,
+  SignupFormInput,
+  WorkflowDraftInput
+} from '../../shared/validation'
 import type {
   AppointmentSchedulePreview,
   AppointmentSchedulePreviewInput,
@@ -28,19 +42,6 @@ import type {
   Sender,
   Workflow
 } from '../../shared/types'
-import type {
-  BroadcastInput,
-  EditContactInput,
-  EmailCopy,
-  EmailKind,
-  MarketingEmailInput,
-  PurposeInput,
-  PurposeListQuery,
-  SendBroadcastInput,
-  SenderInput,
-  SignupFormInput,
-  WorkflowDraftInput
-} from '../../shared/validation'
 import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
 import type { MarketingDetail, MarketingResource } from '../../shared/records'
 
@@ -56,6 +57,15 @@ type Resource = {
 }
 const path = '/api/marketing/admin'
 export const useMarketing = () => ({
+  templates: (kind?: EmailKind) =>
+    $fetch<MarketingTemplate[], string>(path + '/templates', { query: kind ? { kind } : undefined }),
+  template: (id: string) => $fetch<MarketingTemplate, string>(`${path}/templates/${encodeURIComponent(id)}`),
+  createTemplate: (body: MarketingTemplateInput) =>
+    $fetch<MarketingTemplate, string>(path + '/templates', { method: 'POST', body }),
+  updateTemplate: (id: string, body: MarketingTemplateInput) =>
+    $fetch<MarketingTemplate, string>(`${path}/templates/${encodeURIComponent(id)}`, { method: 'PUT', body }),
+  deleteTemplate: (id: string) =>
+    $fetch<{ id: string }, string>(`${path}/templates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   templateContent: (kind: LetterTemplate) =>
     $fetch<TemplateContent, string>(path + '/template-content', { query: { kind } }),
   record: (resource: MarketingResource, id: string) =>

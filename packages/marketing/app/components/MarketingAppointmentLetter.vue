@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
 import {
   appointmentSamples,
   appointmentStarters,
@@ -77,13 +78,13 @@ async function useLetter() {
           <div class="space-y-4">
             <UFormField name="name" :label="t('marketing.name')"
               ><UInput v-model="state.name" class="w-full" /></UFormField
-            ><USelect
+            ><UTabs
               v-model="language"
+              :items="portalLanguages"
               :aria-label="t('marketing.studio.language')"
-              :items="[
-                { value: 'nl', label: 'Nederlands' },
-                { value: 'en', label: 'English' }
-              ]"
+              variant="link"
+              :content="false"
+              :ui="{ list: 'justify-start', trigger: 'grow-0' }"
             /><MarketingLetterStudio
               :key="language"
               v-model="state.copy[language]"

@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { defaultTemplateFileIds } from '../../../../../shared/letter-design'
+import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
+import { applyTemplateHtml, defaultTemplateFileIds } from '../../../../../shared/letter-design'
+import {
+  starterTemplateDefaults,
+  templateVisualStyle,
+  type MarketingTemplate
+} from '../../../../../shared/email-templates'
 import { guideSchema, type Guide, type GuideInput } from '../../../../../shared/workspace'
 import type { PublicSignupForm, Locale } from '../../../../../shared/types'
 
@@ -9,12 +15,16 @@ const api = useMarketing(),
   { activeOrganizationId } = usePortalSession()
 const id = String(route.params.id),
   isNew = id === 'new'
+const requestedTemplate = typeof route.query.template === 'string' ? route.query.template : ''
 const { data, error, refresh } = await useAsyncData(
-  'marketing:guide:' + activeOrganizationId.value + ':' + id,
+  'marketing:guide:' + activeOrganizationId.value + ':' + id + ':' + requestedTemplate,
   async () =>
     isNew
-      ? { guide: null, defaults: await api.templateContent('download') }
-      : { guide: (await $fetch<Guide[], string>('/api/marketing/admin/guides')).find((g) => g.id === id) ?? null }
+      ? { guide: null, templates: await api.templates('marketing') }
+      : {
+          guide: (await $fetch<Guide[], string>('/api/marketing/admin/guides')).find((g) => g.id === id) ?? null,
+          templates: [] as MarketingTemplate[]
+        }
 )
 const { data: files } = await useAsyncData('marketing:guide-files:' + activeOrganizationId.value, () =>
   $fetch<import('../../../../../shared/workspace').DownloadFile[], string>('/api/marketing/admin/files')
@@ -30,24 +40,47 @@ const lang = ref<Locale>(locale.value === 'nl' ? 'nl' : 'en'),
   busy = ref(false),
   failure = ref(''),
   copied = ref(false)
-const defaults = data.value && 'defaults' in data.value ? data.value.defaults : undefined
+const templates = computed(() => data.value?.templates ?? [])
+const templateLabel = (item: MarketingTemplate) =>
+  item.builtInStarter ? starterTemplateDefaults[item.builtInStarter].name[lang.value] : item.name
+const initialTemplate = computed(() => {
+  if (!templates.value.length) {
+    return undefined
+  }
+  if (requestedTemplate) {
+    return (
+      templates.value.find((item) => item.id === requestedTemplate || item.defaultFor === requestedTemplate) ??
+      templates.value.find((item) => item.defaultFor === 'download') ??
+      templates.value[0]
+    )
+  }
+  return templates.value.find((item) => item.defaultFor === 'download') ?? templates.value[0]
+})
+const selectedTemplateId = ref(initialTemplate.value?.id ?? '')
 const availableFileIds = new Set((files.value ?? []).map((f) => f.id))
+const initialMessage = initialTemplate.value
+  ? applyTemplateHtml(
+      structuredClone(toRaw(initialTemplate.value.copy)),
+      initialTemplate.value.html,
+      templateVisualStyle(initialTemplate.value)
+    )
+  : undefined
 const state = reactive<GuideInput>(
   structuredClone(
     toRaw(
       initial ?? {
         name: '',
         copy: { nl: { title: '', description: '' }, en: { title: '', description: '' } },
-        fileIds: defaultTemplateFileIds(defaults, lang.value, availableFileIds),
+        fileIds: defaultTemplateFileIds(initialMessage, lang.value, availableFileIds),
         newsletterId: null,
         askPhone: false,
         published: false,
         message: {
-          nl: toRaw(defaults?.nl) ?? {
+          nl: initialMessage?.nl ?? {
             subject: 'Je download',
             body: '{{#if first_name}}Hoi {{first_name}},{{else}}Hoi,{{/if}}\n\nHier vind je de bestanden die je hebt aangevraagd.'
           },
-          en: toRaw(defaults?.en) ?? {
+          en: initialMessage?.en ?? {
             subject: 'Your download',
             body: '{{#if first_name}}Hi {{first_name}},{{else}}Hi,{{/if}}\n\nHere are the files you requested.'
           }
@@ -60,6 +93,20 @@ const selectedFiles = ref(state.fileIds.flatMap((id) => (files.value ?? []).filt
 function chooseFiles(next: typeof selectedFiles.value) {
   selectedFiles.value = next
   state.fileIds = next.map((file) => file.id)
+}
+function applySelectedTemplate(templateId: string) {
+  const found = templates.value.find((item) => item.id === templateId)
+  if (!found) {
+    return
+  }
+  const merged = applyTemplateHtml(structuredClone(toRaw(found.copy)), found.html, templateVisualStyle(found))
+  state.message.en = merged.en
+  state.message.nl = merged.nl
+  const nextIds = defaultTemplateFileIds(merged, lang.value, new Set((files.value ?? []).map((f) => f.id)))
+  if (nextIds.length) {
+    chooseFiles(nextIds.flatMap((fileId) => (files.value ?? []).filter((f) => f.id === fileId)))
+  }
+  selectedTemplateId.value = found.id
 }
 
 const topic = computed(() => options.value?.purposes.find((p) => p.id === state.newsletterId))
@@ -137,7 +184,7 @@ async function copyLink() {
       :title="t('marketing.loadFailed')" />
     <template v-else
       ><MarketingAlert v-if="failure" color="error" :title="failure" class="mb-4" />
-      <div :class="editing && step === 1 ? 'mx-auto max-w-4xl' : 'mk-grid'">
+      <div :class="editing && step === 1 ? '' : 'mk-grid'">
         <section>
           <h2 class="mb-5">{{ t('marketing.studio.sequence') }}</h2>
           <div v-for="(key, i) in ['signupPage', 'downloadMail']" :key="key" class="flex items-start gap-3 pb-3">
@@ -191,14 +238,14 @@ async function copyLink() {
                   class="w-full"
               /></UFormField>
               <UCheckbox v-model="state.askPhone" :label="t('marketing.studio.askPhone')" /> </template
-            ><USeparator /><UFormField :label="t('marketing.studio.language')"
-              ><USelect
-                v-model="lang"
-                :items="[
-                  { value: 'nl', label: 'Nederlands' },
-                  { value: 'en', label: 'English' }
-                ]"
-            /></UFormField>
+            ><USeparator /><UTabs
+              v-model="lang"
+              :items="portalLanguages"
+              :aria-label="t('marketing.studio.language')"
+              variant="link"
+              :content="false"
+              :ui="{ list: 'justify-start', trigger: 'grow-0' }"
+            />
             <template v-if="step === 0"
               ><UFormField name="copy" :label="t('marketing.studio.pageTitle')"
                 ><UFormField :name="'copy.' + lang + '.title'"
@@ -212,17 +259,25 @@ async function copyLink() {
                   :placeholder="t('marketing.signup.guideButton', {}, { locale: lang })"
                   class="w-full"
               /></UFormField> </template
-            ><UFormField v-else name="fileIds"
-              ><MarketingLetterStudio
-                :key="lang"
-                v-model="state.message[lang]"
-                context="download"
-                :language="lang"
-                :files="selectedFiles"
-                :newsletter="label ?? undefined"
-                :field-prefix="'message.' + lang"
-                @select="chooseFiles"
-            /></UFormField>
+            ><template v-else
+              ><UFormField v-if="isNew && templates.length" :label="t('marketing.templates.pickTemplate')"
+                ><USelect
+                  :model-value="selectedTemplateId || undefined"
+                  class="w-full sm:w-64"
+                  :items="templates.map((item) => ({ value: item.id, label: templateLabel(item) }))"
+                  @update:model-value="applySelectedTemplate(String($event))"
+              /></UFormField>
+              <UFormField name="fileIds"
+                ><MarketingLetterStudio
+                  :key="lang + selectedTemplateId"
+                  v-model="state.message[lang]"
+                  context="download"
+                  :language="lang"
+                  :files="selectedFiles"
+                  :newsletter="label ?? undefined"
+                  :field-prefix="'message.' + lang"
+                  @select="chooseFiles" /></UFormField
+            ></template>
             <UCheckbox v-model="state.published" :label="t('marketing.studio.publishGuide')" />
             <UButton type="submit" :loading="busy">{{ t('marketing.save') }}</UButton></UForm
           >
@@ -230,14 +285,14 @@ async function copyLink() {
         <section v-if="!editing || step === 0">
           <div class="mk-bar">
             <h2>{{ t('marketing.studio.visitorView') }}</h2>
-            <USelect
+            <UTabs
               v-if="!editing"
               v-model="lang"
-              :items="[
-                { value: 'nl', label: 'Nederlands' },
-                { value: 'en', label: 'English' }
-              ]"
+              :items="portalLanguages"
               :aria-label="t('marketing.studio.language')"
+              variant="link"
+              :content="false"
+              :ui="{ list: 'justify-start', trigger: 'grow-0' }"
             />
           </div>
           <div v-if="step === 0" class="mk-box">
