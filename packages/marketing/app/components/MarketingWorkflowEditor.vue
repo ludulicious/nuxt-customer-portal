@@ -125,7 +125,7 @@ function editLetter(step: DraftAction, index: number) {
 function useLetter(email: MarketingEmailOption) {
   if (selectedStep.value) {
     selectedStep.value.action = { type: 'email', emailId: email.id }
-    localEmails.value.push(email)
+    localEmails.value = [...localEmails.value.filter((item) => item.id !== email.id), email]
   }
 }
 function presetSteps() {
@@ -273,7 +273,6 @@ const actionOptions = computed(() => [
   { value: 'email' as const, label: t('marketing.emailAction') },
   { value: 'add-to-segment' as const, label: t('marketing.segmentAction') }
 ])
-const needsEmail = computed(() => actions.value.some(({ action }) => action.type === 'email'))
 const blockName = (step: DraftBlock) =>
   t(
     step.type === 'wait'
@@ -418,17 +417,6 @@ function submit(workflow: WorkflowDraftInput) {
         <template #actions>
           <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/purposes">{{
             t('marketing.purposes')
-          }}</UButton>
-        </template>
-      </MarketingAlert>
-      <MarketingAlert
-        v-if="!appointment && needsEmail && !options.length"
-        color="warning"
-        :title="t(appointment ? 'marketing.appointmentEmailRequired' : 'marketing.emailRequired')"
-      >
-        <template #actions>
-          <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/templates">{{
-            t('marketing.letters.templates')
           }}</UButton>
         </template>
       </MarketingAlert>
@@ -626,7 +614,35 @@ function submit(workflow: WorkflowDraftInput) {
                       :label="t('marketing.emailDefinition')"
                       :required="requireCompleteWorkflow"
                     >
+                      <div
+                        v-if="!appointment"
+                        class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-default px-3.5 py-2.5"
+                      >
+                        <button
+                          type="button"
+                          class="min-w-0 flex-1 truncate text-left text-sm font-medium"
+                          :class="step.action.emailId ? 'text-highlighted hover:text-primary' : 'text-muted'"
+                          @click="editLetter(step, index)"
+                        >
+                          {{
+                            options.find((e) => e.value === (step.action.type === 'email' ? step.action.emailId : ''))
+                              ?.label || t('marketing.studio.noEmailYet')
+                          }}
+                        </button>
+                        <UButton
+                          type="button"
+                          size="sm"
+                          variant="soft"
+                          icon="i-lucide-pencil"
+                          :disabled="busy"
+                          @click="editLetter(step, index)"
+                          >{{
+                            t(step.action.emailId ? 'marketing.studio.editLetter' : 'marketing.studio.writeEmail')
+                          }}</UButton
+                        >
+                      </div>
                       <USelectMenu
+                        v-else
                         v-model="step.action.emailId"
                         :items="options"
                         value-key="value"
@@ -759,6 +775,7 @@ function submit(workflow: WorkflowDraftInput) {
     v-model:open="letterOpen"
     :email-id="selectedStep.action.emailId"
     :position="selectedPosition"
+    :kind="appointment ? 'appointment' : 'marketing'"
     @use="useLetter"
   />
 </template>

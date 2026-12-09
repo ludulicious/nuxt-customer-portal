@@ -17,6 +17,7 @@ export interface MarketingTemplate {
   copy: EmailSnapshot
   html: string | null
   defaultFor: LetterTemplate | null
+  isTemplate: boolean
   revision: number
   builtInStarter?: LetterTemplate
 }
@@ -25,11 +26,16 @@ export const marketingTemplateSchema = marketingEmailSchema
   .safeExtend({
     html: layoutHtmlSchema.nullable().optional(),
     defaultFor: letterTemplateSchema.nullable().optional(),
+    isTemplate: z.boolean().optional(),
     revision: z.int().nonnegative().optional()
   })
   .superRefine((value, ctx) => {
     const kind = value.kind ?? 'marketing'
     if (!value.defaultFor) {
+      return
+    }
+    if (value.isTemplate === false) {
+      ctx.addIssue({ code: 'custom', path: ['defaultFor'], message: 'invalidTemplateDefault' })
       return
     }
     const valid =
@@ -59,6 +65,7 @@ export function buildStarterTemplate(
     copy: { ...templateCopies(role, legacy?.content), format: 'markdown' },
     html: legacy?.html ?? null,
     defaultFor: role,
+    isTemplate: true,
     revision: 0,
     builtInStarter: role
   }

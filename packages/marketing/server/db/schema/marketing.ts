@@ -71,11 +71,14 @@ export const emailDefinition = schema.table(
     kind: text('kind').$type<EmailKind>().notNull().default('marketing'),
     copy: jsonb('copy').$type<EmailSnapshot>().notNull(),
     html: text('html'),
-    defaultFor: text('default_for').$type<import('../../../shared/letter-design').LetterTemplate | null>()
+    defaultFor: text('default_for').$type<import('../../../shared/letter-design').LetterTemplate | null>(),
+    isTemplate: boolean('is_template').notNull().default(true)
   },
   (t) => [
     unique().on(t.storeId, t.id),
-    uniqueIndex('marketing_email_definition_name').on(t.storeId, sql`lower(${t.name})`),
+    uniqueIndex('marketing_email_definition_name')
+      .on(t.storeId, sql`lower(${t.name})`)
+      .where(sql`${t.isTemplate}`),
     uniqueIndex('marketing_email_definition_default')
       .on(t.storeId, t.defaultFor)
       .where(sql`${t.defaultFor} IS NOT NULL`),
@@ -83,7 +86,8 @@ export const emailDefinition = schema.table(
     check(
       'email_definition_default_for_check',
       sql`${t.defaultFor} IS NULL OR (${t.defaultFor} IN ('download','newsletter') AND ${t.kind}='marketing') OR (${t.defaultFor}='appointment' AND ${t.kind}='appointment')`
-    )
+    ),
+    check('email_definition_default_template_check', sql`${t.defaultFor} IS NULL OR ${t.isTemplate}`)
   ]
 )
 export const purpose = schema.table(

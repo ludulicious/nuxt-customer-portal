@@ -25,10 +25,11 @@ interface TemplateRow {
   copy: EmailSnapshot
   html: string | null
   defaultFor: LetterTemplate | null
+  isTemplate: boolean
   revision: number
 }
 
-const selectColumns = 'id,name,kind,revision,copy,html,default_for AS "defaultFor"'
+const selectColumns = 'id,name,kind,revision,copy,html,default_for AS "defaultFor",is_template AS "isTemplate"'
 
 function collectFileIds(copies: EmailSnapshot[]) {
   return [
@@ -53,7 +54,8 @@ function toTemplate(row: TemplateRow, available?: ReadonlySet<string>): Marketin
     revision: row.revision,
     copy: available ? pruneCopyFiles(row.copy, available) : row.copy,
     html: row.html,
-    defaultFor: row.defaultFor
+    defaultFor: row.defaultFor,
+    isTemplate: row.isTemplate
   }
 }
 
@@ -61,7 +63,7 @@ export async function listEmailTemplates(storeId: string, kind?: EmailKind): Pro
   const [saved, legacyLayouts] = await Promise.all([
     rows<TemplateRow>(
       `SELECT ${selectColumns} FROM marketing.email_definition
-       WHERE store_id=$1 AND ($2::text IS NULL OR kind=$2)
+       WHERE store_id=$1 AND is_template AND ($2::text IS NULL OR kind=$2)
        ORDER BY (default_for IS NULL), lower(name), id`,
       [storeId, kind ?? null]
     ),
@@ -142,7 +144,8 @@ export async function saveEmailTemplate(
     (kind === 'appointment' ? 'appointment' : 'newsletter')
   const rawHtml = kind === 'topic-invitation' ? null : input.html?.trim() || null
   const html = rawHtml && rawHtml !== defaultLayout(visualStyle) ? rawHtml : null
-  const defaultFor = kind === 'topic-invitation' ? null : (input.defaultFor ?? null)
+  const isTemplate = input.isTemplate ?? true
+  const defaultFor = kind === 'topic-invitation' || !isTemplate ? null : (input.defaultFor ?? null)
   const starterRole = id ? templateStarterRole(id) : null
   const targetId = starterRole ? undefined : id
 
@@ -173,17 +176,27 @@ export async function saveEmailTemplate(
       const [saved] = targetId
         ? await rows<TemplateRow>(
             `UPDATE marketing.email_definition
-             SET name=$3, copy=$4, html=$5, default_for=$6, revision=revision+1
+             SET name=$3, copy=$4, html=$5, default_for=$6, is_template=$9, revision=revision+1
              WHERE store_id=$1 AND id=$2 AND kind=$7 AND ($8::int IS NULL OR revision=$8)
              RETURNING ${selectColumns}`,
-            [storeId, targetId, input.name.trim(), cleanCopy, html, defaultFor, kind, input.revision ?? null],
+            [
+              storeId,
+              targetId,
+              input.name.trim(),
+              cleanCopy,
+              html,
+              defaultFor,
+              kind,
+              input.revision ?? null,
+              isTemplate
+            ],
             tx
           )
         : await rows<TemplateRow>(
-            `INSERT INTO marketing.email_definition(id,store_id,name,kind,copy,html,default_for)
-             VALUES($1,$2,$3,$4,$5,$6,$7)
+            `INSERT INTO marketing.email_definition(id,store_id,name,kind,copy,html,default_for,is_template)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8)
              RETURNING ${selectColumns}`,
-            [randomUUID(), storeId, input.name.trim(), kind, cleanCopy, html, defaultFor],
+            [randomUUID(), storeId, input.name.trim(), kind, cleanCopy, html, defaultFor, isTemplate],
             tx
           )
       if (!saved) {

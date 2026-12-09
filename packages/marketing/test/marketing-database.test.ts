@@ -110,6 +110,7 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(await readFile(new URL('../migrations/0015_email_layouts.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0016_template_content.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0017_email_templates.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0018_sequence_step_emails.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')
@@ -2134,6 +2135,19 @@ async function checkMarketingWorkspace(db: Client) {
   assert.match(monthlyProof.html, /data-template="monthly"/)
   const afterMonthly = await listEmailTemplates('store', 'marketing')
   assert.ok(!afterMonthly.some((item) => item.builtInStarter === 'newsletter'))
+  const sequenceStep = await saveEmailTemplate('store', {
+    name: 'Monthly reflection',
+    kind: 'marketing',
+    isTemplate: false,
+    copy: {
+      en: { subject: 'Sequence step', body: 'Hello {{first_name}}', design: { template: 'newsletter' } },
+      nl: { subject: 'Reeksstap', body: 'Hoi {{first_name}}', design: { template: 'newsletter' } }
+    }
+  })
+  assert.equal(sequenceStep.isTemplate, false)
+  assert.ok(!(await listEmailTemplates('store', 'marketing')).some((item) => item.id === sequenceStep.id))
+  assert.equal((await getEmailTemplate('store', sequenceStep.id)).name, 'Monthly reflection')
+  await deleteEmailTemplate('store', sequenceStep.id)
   await deleteEmailTemplate('store', monthly.id)
   assert.ok((await listEmailTemplates('store', 'marketing')).some((item) => item.builtInStarter === 'newsletter'))
   const id = randomUUID(),

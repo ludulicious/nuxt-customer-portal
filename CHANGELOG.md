@@ -4,6 +4,8 @@
 
 ### Marketing workspace
 
+- Edit sequence emails directly inside both subscription and appointment automated sequences (with a **Start from template** picker and optional **Also save to Email templates** toggle), keeping sequence-owned step emails out of the **Email templates** gallery and keeping **Mailings** strictly for one-off broadcasts. Apply Marketing migration `0018_sequence_step_emails.sql`.
+
 - Manage unlimited named marketing templates from one unified **Email templates** gallery (combining built-in starters, reusable email copy, decoupled Banner/Cover/Simple header styles, optional per-template HTML, and optional defaults for new mailings, download sequences, and appointment sequences). Legacy `/admin/marketing/emails` links redirect to `/admin/marketing/templates`. Apply Marketing migration `0017_email_templates.sql`.
 
 - Edit the starting text, artwork and download buttons for each portal’s marketing templates in the shared Markdown editor. Switch to HTML source when changing the layout. Apply Marketing migration `0016_template_content.sql`.

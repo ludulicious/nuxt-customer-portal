@@ -226,4 +226,23 @@ test('unified marketing templates validate defaults, starter IDs, and custom HTM
   const stripped = stripCopyHtml(merged)
   assert.equal(stripped.en.design?.html, undefined)
   assert.equal(stripped.en.design?.template, 'download')
+  assert.equal(
+    marketingTemplateSchema.safeParse({
+      name: 'Sequence step email',
+      kind: 'marketing',
+      copy,
+      isTemplate: false
+    }).success,
+    true
+  )
+  assert.equal(
+    marketingTemplateSchema.safeParse({
+      name: 'Sequence step cannot be default',
+      kind: 'marketing',
+      copy,
+      isTemplate: false,
+      defaultFor: 'newsletter'
+    }).success,
+    false
+  )
 })
