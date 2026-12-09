@@ -50,7 +50,7 @@
         "action": "Maak je eerste inschrijfonderwerp aan"
       }
     },
-    "records": "{count} resultaten",
+    "records": "{count} resultaat | {count} resultaten",
     "loadFailed": "Marketinggegevens konden niet worden geladen",
     "saveFailed": "Je wijzigingen konden niet worden opgeslagen",
     "name": "Naam",
@@ -171,7 +171,7 @@
     "reorderHelp": "Sleep de handgreep of gebruik de pijltjestoetsen omhoog en omlaag wanneer deze de focus heeft.",
     "blockMoved": "Blok verplaatst naar positie {position} van {count}.",
     "remove": "Verwijderen",
-    "workflowDetails": "Versie {revision} · {enrolled} aanmeldingen",
+    "workflowDetails": "Versie {revision} · {enrolled} aanmelding | Versie {revision} · {enrolled} aanmeldingen",
     "paused": "Gepauzeerd",
     "workflowPublished": "Gepubliceerd",
     "pause": "Pauzeren",

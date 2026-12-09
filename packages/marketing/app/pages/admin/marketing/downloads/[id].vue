@@ -121,7 +121,7 @@ async function copyLink() {
     :back-label="t('marketing.workflows')"
   >
     <template #actions
-      ><UBadge v-if="initial || data?.guide" :color="data?.guide?.published ? 'success' : 'neutral'">{{
+      ><UBadge v-if="initial || data?.guide" :color="data?.guide?.published ? 'success' : 'neutral'" variant="subtle">{{
         t(data?.guide?.published ? 'marketing.studio.active' : 'marketing.workflowDraft')
       }}</UBadge
       ><UButton v-if="data?.guide?.published" icon="i-lucide-link" variant="outline" @click="copyLink">{{

@@ -25,6 +25,7 @@ const detailTo = useMarketingRecordLink('broadcasts')
     :create-label="t('marketing.newBroadcast')"
     create-to="/admin/marketing/mailings/new"
     :has-extra-items="!!matchingDrafts.length"
+    :extra-count="matchingDrafts.length"
     :load-error="error ? t('marketing.loadFailed') : undefined"
     @page="setPage"
   >
@@ -50,7 +51,7 @@ const detailTo = useMarketingRecordLink('broadcasts')
         {{ t('marketing.studio.edited', { date: new Date(d.updatedAt).toLocaleDateString(locale) }) }}
       </p>
       <template #status
-        ><UBadge color="neutral">{{ t('marketing.workflowDraft') }}</UBadge></template
+        ><UBadge color="neutral" variant="subtle">{{ t('marketing.workflowDraft') }}</UBadge></template
       ></MarketingRecordCard
     >
     <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">

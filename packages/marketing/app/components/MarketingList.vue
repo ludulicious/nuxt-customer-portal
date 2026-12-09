@@ -3,6 +3,7 @@ import type { RouteLocationRaw } from 'vue-router'
 
 defineProps<{
   hasExtraItems?: boolean
+  extraCount?: number
   title: string
   description?: string
   icon: string
@@ -99,7 +100,7 @@ const management = computed(() =>
       </UEmpty>
     </div>
     <template #footer>
-      <span>{{ t('marketing.records', total) }}</span>
+      <span>{{ t('marketing.records', total + (extraCount ?? 0)) }}</span>
       <UPagination
         v-if="total > 20"
         :page="page"

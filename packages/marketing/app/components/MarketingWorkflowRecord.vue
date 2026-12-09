@@ -147,7 +147,13 @@ async function moveSection() {
           </p>
           <p v-if="triggerName" class="text-sm text-muted">{{ triggerName }}</p>
           <p v-if="!workflow.draft" class="text-sm text-muted">
-            {{ t('marketing.workflowDetails', { revision: workflow.revision, enrolled: workflow.enrolled }) }}
+            {{
+              t(
+                'marketing.workflowDetails',
+                { revision: workflow.revision, enrolled: workflow.enrolled },
+                workflow.enrolled
+              )
+            }}
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">

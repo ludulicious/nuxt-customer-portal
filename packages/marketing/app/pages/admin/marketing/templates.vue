@@ -46,6 +46,8 @@ watch(state, () => (saved.value = false))
             ><div class="flex items-center gap-2">
               <UInput
                 type="color"
+                class="w-16"
+                :ui="{ base: 'h-9 cursor-pointer p-1' }"
                 :model-value="state.accent || data.brand.accent"
                 @update:model-value="state.accent = String($event)"
               /><UButton type="button" variant="link" @click="state.accent = null">{{

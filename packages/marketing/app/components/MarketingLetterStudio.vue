@@ -108,7 +108,7 @@ const sectionLabel = computed(() =>
 
 <template>
   <div
-    class="letter-studio space-y-4"
+    class="letter-studio mx-auto max-w-[680px] space-y-4"
     :style="{ '--letter-accent': accent, '--letter-ink': palette.onAccent, '--letter-text': palette.text }"
   >
     <div v-if="!layoutEditor" class="flex flex-wrap items-center justify-between gap-2">
@@ -399,6 +399,29 @@ const sectionLabel = computed(() =>
   padding: 18px 5.5% 25px;
   color: #332c37;
   color-scheme: light;
+  --portal-surface: #ffffff;
+  --portal-surface-ink: #18181b;
+  --portal-surface-text: #27272a;
+  --portal-surface-muted: #52525b;
+  --portal-surface-border: #e4e4e7;
+  --portal-control-border: #d4d4d8;
+  --portal-surface-hover: #f4f4f5;
+  --portal-surface-active: #e4e4e7;
+  --ui-primary: var(--letter-text);
+  --ui-bg: #ffffff;
+  --ui-bg-muted: #f4f4f5;
+  --ui-bg-elevated: #f4f4f5;
+  --ui-bg-accented: #e4e4e7;
+  --ui-bg-inverted: #18181b;
+  --ui-text: #27272a;
+  --ui-text-highlighted: #18181b;
+  --ui-text-toned: #3f3f46;
+  --ui-text-muted: #52525b;
+  --ui-text-dimmed: #71717a;
+  --ui-text-inverted: #ffffff;
+  --ui-border: #e4e4e7;
+  --ui-border-muted: #e4e4e7;
+  --ui-border-accented: #d4d4d8;
 }
 .letter-copy :deep([role='textbox']) {
   min-height: 84px;

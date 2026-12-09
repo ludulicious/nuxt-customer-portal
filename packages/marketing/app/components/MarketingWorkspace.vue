@@ -188,7 +188,7 @@ a.mk-row:hover,
   gap: 1rem;
 }
 .mk-soft {
-  background: color-mix(in srgb, var(--ui-success) 6%, var(--ui-bg));
+  background: color-mix(in srgb, var(--ui-primary) 9%, var(--ui-bg));
 }
 @media (max-width: 780px) {
   .mk-grid {

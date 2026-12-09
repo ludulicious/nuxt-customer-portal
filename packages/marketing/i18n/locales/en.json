@@ -50,7 +50,7 @@
         "action": "Create your first subscription topic"
       }
     },
-    "records": "{count} records",
+    "records": "{count} record | {count} records",
     "loadFailed": "Could not load marketing data",
     "saveFailed": "Could not save your changes",
     "name": "Name",
@@ -171,7 +171,7 @@
     "reorderHelp": "Drag the handle or use the up and down arrow keys while it is focused.",
     "blockMoved": "Block moved to position {position} of {count}.",
     "remove": "Remove",
-    "workflowDetails": "Version {revision} · {enrolled} enrollments",
+    "workflowDetails": "Version {revision} · {enrolled} enrollment | Version {revision} · {enrolled} enrollments",
     "paused": "Paused",
     "workflowPublished": "Published",
     "pause": "Pause",

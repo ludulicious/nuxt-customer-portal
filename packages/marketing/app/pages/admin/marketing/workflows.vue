@@ -117,7 +117,7 @@ function clearFilters() {
           {{ t('marketing.studio.requests', { n: item.count }) }}
         </p>
         <p v-else-if="item.status !== 'draft'" class="text-sm text-muted">
-          {{ t('marketing.workflowDetails', { revision: item.revision, enrolled: item.count }) }}
+          {{ t('marketing.workflowDetails', { revision: item.revision, enrolled: item.count }, item.count) }}
         </p>
         <p v-if="item.kind === 'checkout'" class="text-sm text-muted">
           {{ item.purpose ?? t('marketing.purposeUnassigned') }}
