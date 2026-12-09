@@ -23,7 +23,8 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [files: DownloadFile[]] }>()
 const copy = defineModel<LetterCopy>({ required: true })
 const { t } = useI18n()
-const { data: appearance } = await useAsyncData('marketing:template-style', () =>
+const { activeOrganizationId } = usePortalSession()
+const { data: appearance } = await useAsyncData('marketing:template-style:' + activeOrganizationId.value, () =>
   $fetch<{ style: TemplateStyle; brand: { name: string; accent: string; logo: string } }, string>(
     '/api/marketing/admin/template-style'
   )
@@ -33,7 +34,13 @@ const template = computed<LetterTemplate>(
   () => props.context || (copy.value.design?.template === 'download' ? 'download' : 'newsletter')
 )
 function setDesign(part: Partial<LetterDesign>) {
-  copy.value = { ...copy.value, design: { ...copy.value.design, template: template.value, ...part } }
+  const merged: LetterDesign = { ...copy.value.design, template: template.value, ...part }
+  const design = Object.fromEntries(
+    Object.entries(merged).filter(
+      ([, value]) => value !== undefined && value !== '' && !(Array.isArray(value) && !value.length)
+    )
+  ) as LetterDesign
+  copy.value = { ...copy.value, design }
 }
 function selectTemplate(kind: LetterTemplate) {
   const saved = props.defaults?.[template.value]?.[props.language] ?? newLetterCopy(template.value, props.language)
@@ -67,11 +74,10 @@ function choose(files: DownloadFile[]) {
 }
 function labelFile(id: string, label: string) {
   setDesign({
-    files: selected.value.map((f) => ({
-      id: f.id,
-      name: f.name,
-      label: f.id === id ? label : copy.value.design?.files?.find((x) => x.id === f.id)?.label
-    }))
+    files: selected.value.map((f) => {
+      const next = f.id === id ? label : copy.value.design?.files?.find((x) => x.id === f.id)?.label
+      return next ? { id: f.id, name: f.name, label: next } : { id: f.id, name: f.name }
+    })
   })
 }
 const imageId = computed({ get: () => copy.value.design?.imageId, set: (v) => setDesign({ imageId: v }) })

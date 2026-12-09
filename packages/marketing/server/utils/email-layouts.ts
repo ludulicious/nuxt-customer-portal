@@ -1,18 +1,32 @@
 import { createError } from 'h3'
 import type { PoolClient } from 'pg'
-import { selectedFiles } from './files'
+import { existingFileIds, selectedFiles } from './files'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
-import type { LetterTemplate, TemplateContent } from '../../shared/letter-design'
+import { pruneTemplateFiles, type LetterTemplate, type TemplateContent } from '../../shared/letter-design'
 import { defaultLayout, type StoredLayout } from '../../shared/template-html'
 
+function contentFileIds(contents: TemplateContent[]) {
+  return [
+    ...new Set(
+      contents.flatMap((content) =>
+        Object.values(content).flatMap((copy) => copy?.design?.files?.map((file) => file.id) ?? [])
+      )
+    )
+  ]
+}
 export async function emailLayouts(storeId: string) {
   const saved = await rows<StoredLayout & { kind: LetterTemplate }>(
     'SELECT kind, html, revision, content FROM marketing.email_layout WHERE store_id=$1',
     [storeId]
   )
-  return Object.fromEntries(saved.map(({ kind, ...record }) => [kind, record])) as Partial<
-    Record<LetterTemplate, StoredLayout>
-  >
+  const ids = contentFileIds(saved.map((row) => row.content))
+  const available = ids.length ? await existingFileIds(storeId, ids) : undefined
+  return Object.fromEntries(
+    saved.map(({ kind, content, ...record }) => [
+      kind,
+      { ...record, content: available ? pruneTemplateFiles(content, available) : content }
+    ])
+  ) as Partial<Record<LetterTemplate, StoredLayout>>
 }
 export async function emailTemplateContent(
   storeId: string,
@@ -24,7 +38,9 @@ export async function emailTemplateContent(
     [storeId, kind],
     tx
   )
-  return row?.content ?? {}
+  const content = row?.content ?? {}
+  const ids = contentFileIds([content])
+  return ids.length ? pruneTemplateFiles(content, await existingFileIds(storeId, ids, tx)) : content
 }
 export async function emailLayout(storeId: string, kind: LetterTemplate) {
   const [row] = await rows<{ html: string | null }>(

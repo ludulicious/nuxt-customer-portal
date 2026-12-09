@@ -2090,6 +2090,17 @@ async function checkMarketingWorkspace(db: Client) {
   const reset = await saveEmailLayout('store', 'download', null, firstSave.revision)
   assert.equal(reset.html, null)
   assert.deepEqual(reset.content, firstSave.content)
+  await db.query('UPDATE products.asset SET ready=false WHERE id=$1', [ids[1]])
+  try {
+    const prunedContent = await emailTemplateContent('store', 'download')
+    assert.deepEqual(
+      prunedContent.en?.design?.files?.map((f) => f.id),
+      [ids[0]]
+    )
+    assert.deepEqual((await emailLayouts('store')).download?.content, prunedContent)
+  } finally {
+    await db.query('UPDATE products.asset SET ready=true WHERE id=$1', [ids[1]])
+  }
   const cleared = await saveEmailLayout('store', 'download', null, reset.revision, {})
   assert.deepEqual(cleared.content, {})
   assert.equal(await emailLayout('store', 'download'), defaultLayout('download'))

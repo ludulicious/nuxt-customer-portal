@@ -3,7 +3,7 @@ import { templateStyleSchema, defaultTemplateStyle, type TemplateStyle } from '.
 
 const { activeOrganizationId } = usePortalSession()
 const { t } = useI18n()
-const { data, error, refresh } = await useAsyncData('marketing:template-style', () =>
+const { data, error, refresh } = await useAsyncData('marketing:template-style:' + activeOrganizationId.value, () =>
   $fetch<{ style: TemplateStyle; brand: { name: string; accent: string; logo: string } }, string>(
     '/api/marketing/admin/template-style'
   )

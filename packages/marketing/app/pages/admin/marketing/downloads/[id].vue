@@ -1,21 +1,28 @@
 <script setup lang="ts">
+import { defaultTemplateFileIds } from '../../../../../shared/letter-design'
 import { guideSchema, type Guide, type GuideInput } from '../../../../../shared/workspace'
 import type { PublicSignupForm, Locale } from '../../../../../shared/types'
 
 const api = useMarketing(),
   route = useRoute(),
-  { t, locale } = useI18n()
+  { t, locale } = useI18n(),
+  { activeOrganizationId } = usePortalSession()
 const id = String(route.params.id),
   isNew = id === 'new'
-const { data, error, refresh } = await useAsyncData('marketing:guide:' + id, async () =>
-  isNew
-    ? { guide: null, defaults: await api.templateContent('download') }
-    : { guide: (await $fetch<Guide[], string>('/api/marketing/admin/guides')).find((g) => g.id === id) ?? null }
+const { data, error, refresh } = await useAsyncData(
+  'marketing:guide:' + activeOrganizationId.value + ':' + id,
+  async () =>
+    isNew
+      ? { guide: null, defaults: await api.templateContent('download') }
+      : { guide: (await $fetch<Guide[], string>('/api/marketing/admin/guides')).find((g) => g.id === id) ?? null }
 )
-const { data: files } = await useAsyncData('marketing:guide-files', () =>
+const { data: files } = await useAsyncData('marketing:guide-files:' + activeOrganizationId.value, () =>
   $fetch<import('../../../../../shared/workspace').DownloadFile[], string>('/api/marketing/admin/files')
 )
-const { data: options, error: optionError } = await useAsyncData('marketing:options', api.options)
+const { data: options, error: optionError } = await useAsyncData(
+  'marketing:options:' + activeOrganizationId.value,
+  api.options
+)
 const initial = data.value?.guide
 const lang = ref<Locale>(locale.value === 'nl' ? 'nl' : 'en'),
   step = ref(0),
@@ -24,13 +31,14 @@ const lang = ref<Locale>(locale.value === 'nl' ? 'nl' : 'en'),
   failure = ref(''),
   copied = ref(false)
 const defaults = data.value && 'defaults' in data.value ? data.value.defaults : undefined
+const availableFileIds = new Set((files.value ?? []).map((f) => f.id))
 const state = reactive<GuideInput>(
   structuredClone(
     toRaw(
       initial ?? {
         name: '',
         copy: { nl: { title: '', description: '' }, en: { title: '', description: '' } },
-        fileIds: defaults?.[lang.value]?.design?.files?.map((f) => f.id) ?? [],
+        fileIds: defaultTemplateFileIds(defaults, lang.value, availableFileIds),
         newsletterId: null,
         askPhone: false,
         published: false,

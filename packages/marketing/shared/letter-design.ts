@@ -65,3 +65,35 @@ export type TemplateContent = Partial<Record<'en' | 'nl', LetterCopy>>
 export function templateCopies(kind: LetterTemplate, content: TemplateContent = {}) {
   return { en: content.en ?? newLetterCopy(kind, 'en'), nl: content.nl ?? newLetterCopy(kind, 'nl') }
 }
+export function pruneTemplateFiles(content: TemplateContent, availableIds: ReadonlySet<string>): TemplateContent {
+  const result: TemplateContent = {}
+  for (const locale of ['en', 'nl'] as const) {
+    const copy = content[locale]
+    if (!copy) {
+      continue
+    }
+    const files = copy.design?.files
+    if (!files?.length) {
+      result[locale] = copy
+      continue
+    }
+    const kept = files.filter((file) => availableIds.has(file.id))
+    if (kept.length === files.length) {
+      result[locale] = copy
+      continue
+    }
+    const { files: _removed, ...rest } = copy.design!
+    result[locale] = { ...copy, design: kept.length ? { ...rest, files: kept } : rest }
+  }
+  return result
+}
+export function defaultTemplateFileIds(
+  content: TemplateContent | undefined,
+  locale: 'en' | 'nl',
+  availableIds: ReadonlySet<string>
+) {
+  const available = (lang: 'en' | 'nl') =>
+    (content?.[lang]?.design?.files ?? []).map((file) => file.id).filter((id) => availableIds.has(id))
+  const current = available(locale)
+  return current.length ? current : available(locale === 'nl' ? 'en' : 'nl')
+}

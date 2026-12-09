@@ -13,8 +13,9 @@ const { t } = useI18n(),
   search = ref('')
 const state = reactive({ ids: [] as string[] }),
   schema = computed(() => z.object({ ids: props.ids === undefined ? fileSelectionSchema : z.array(z.uuid()).max(100) }))
+const { activeOrganizationId } = usePortalSession()
 const { data, error, refresh } = await useAsyncData(
-  'marketing:files',
+  'marketing:files:' + activeOrganizationId.value,
   () => $fetch<DownloadFile[], string>('/api/marketing/admin/files'),
   { immediate: false }
 )
@@ -27,6 +28,10 @@ async function show() {
   state.ids = [...(props.ids ?? [])]
   open.value = true
   await refresh()
+  if (!error.value && data.value) {
+    const available = new Set(data.value.map((f) => f.id))
+    state.ids = state.ids.filter((id) => available.has(id))
+  }
 }
 async function upload(file: File) {
   try {

@@ -12,6 +12,13 @@ export function availableFiles(storeId: string) {
     storeId
   ])
 }
+export async function existingFileIds(storeId: string, ids: string[], tx?: PoolClient) {
+  if (!ids.length) {
+    return new Set<string>()
+  }
+  const files = await rows<{ id: string }>(`SELECT a.id ${available} AND a.id=ANY($2::text[])`, [storeId, ids], tx)
+  return new Set(files.map((f) => f.id))
+}
 export async function selectedFiles(storeId: string, ids: string[], tx: PoolClient) {
   const files = await rows<Pick<DownloadFile, 'id' | 'name'>>(
     `SELECT a.id,a.name ${available} AND a.id=ANY($2::text[]) FOR SHARE OF a`,

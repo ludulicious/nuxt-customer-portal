@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { defaultTemplateFileIds, pruneTemplateFiles, type TemplateContent } from '../shared/letter-design'
 import { marketingEmailExamples } from '../shared/email-placeholders'
 import {
   broadcastSchema,
@@ -136,4 +137,40 @@ test('template delivery keeps language fallback, substitutes values as data, and
     /friend/
   )
   assert.deepEqual(renderMarketingEmail(copy.en, undefined), copy.en)
+})
+
+test('template content prunes deleted storage files and falls back across locales for guide defaults', () => {
+  const keptId = '049c8178-cf54-4596-9665-3e89f86c951e'
+  const deletedId = '7997beb2-3876-4bfc-a18e-ccd29f806c49'
+  const content: TemplateContent = {
+    en: {
+      subject: 'Your files',
+      body: 'Hello',
+      design: {
+        template: 'download',
+        title: 'Pack',
+        files: [
+          { id: keptId, name: 'Guide.pdf', label: 'Download guide' },
+          { id: deletedId, name: 'Old.pdf' }
+        ]
+      }
+    },
+    nl: {
+      subject: 'Je bestanden',
+      body: 'Hoi',
+      design: {
+        template: 'download',
+        files: [{ id: deletedId, name: 'Old.pdf' }]
+      }
+    }
+  }
+  const available = new Set([keptId])
+  const pruned = pruneTemplateFiles(content, available)
+  assert.deepEqual(pruned.en?.design?.files, [{ id: keptId, name: 'Guide.pdf', label: 'Download guide' }])
+  assert.equal(pruned.en?.design?.title, 'Pack')
+  assert.equal('files' in (pruned.nl?.design ?? {}), false)
+  assert.deepEqual(defaultTemplateFileIds(content, 'en', available), [keptId])
+  assert.deepEqual(defaultTemplateFileIds(pruned, 'nl', available), [keptId])
+  assert.deepEqual(defaultTemplateFileIds(content, 'nl', available), [keptId])
+  assert.deepEqual(defaultTemplateFileIds(content, 'nl', new Set()), [])
 })

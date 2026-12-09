@@ -56,7 +56,33 @@ const formState = computed<MarketingEmailInput & { html: string }>(() => ({
   html: edit.value.html,
   copy: edit.value.copy
 }))
-const schema = marketingEmailSchema.safeExtend({ html: layoutHtmlSchema })
+function formatHtmlIssue(issue: { code: string; message: string }) {
+  if (issue.code === 'too_big') {
+    return t('marketing.layouts.tooLong')
+  }
+  if (issue.message.startsWith('missing:')) {
+    return t('marketing.layouts.missing', { token: '{{' + issue.message.slice(8) + '}}' })
+  }
+  if (issue.message === 'missingActionUrl') {
+    return t('marketing.layouts.missingActionUrl', { token: '{{action_url}}' })
+  }
+  const unknown = issue.message.match(/^Unknown .* placeholder: (\w+)$/)
+  if (unknown) {
+    return t('marketing.layouts.unknown', { token: '{{' + unknown[1] + '}}' })
+  }
+  return t('marketing.layouts.invalid')
+}
+const schema = useProductFormSchema(marketingEmailSchema.safeExtend({ html: layoutHtmlSchema }), (issue) => {
+  if (issue.path[0] === 'html') {
+    return formatHtmlIssue(issue)
+  }
+  if (issue.message === 'invalidEmailTemplate') {
+    return t('marketing.invalidEmailTemplate')
+  }
+  if (issue.message === 'missingEmailCopy') {
+    return t('marketing.missingEmailCopy')
+  }
+})
 const invalidLocale = computed(() =>
   (['nl', 'en'] as const).find((lang) => !edit.value.copy[lang].subject.trim() || !edit.value.copy[lang].body.trim())
 )
@@ -73,24 +99,7 @@ function reportFormError(event: { errors: { name?: string }[] }) {
 }
 const validation = computed(() => {
   const result = layoutHtmlSchema.safeParse(edit.value.html)
-  if (result.success) {
-    return undefined
-  }
-  const issue = result.error.issues[0]!
-  if (issue.code === 'too_big') {
-    return t('marketing.layouts.tooLong')
-  }
-  if (issue.message.startsWith('missing:')) {
-    return t('marketing.layouts.missing', { token: '{{' + issue.message.slice(8) + '}}' })
-  }
-  if (issue.message === 'missingActionUrl') {
-    return t('marketing.layouts.missingActionUrl', { token: '{{action_url}}' })
-  }
-  const unknown = issue.message.match(/^Unknown .* placeholder: (\w+)$/)
-  if (unknown) {
-    return t('marketing.layouts.unknown', { token: '{{' + unknown[1] + '}}' })
-  }
-  return t('marketing.layouts.invalid')
+  return result.success ? undefined : formatHtmlIssue(result.error.issues[0]!)
 })
 const token = (field: string) => '{{' + field + '}}'
 const requiredHelp = computed(() =>
@@ -110,6 +119,18 @@ function change(source: string) {
   if (!edit.value.conflict) {
     edit.value.problem = ''
   }
+}
+for (const kind of kinds) {
+  watch(
+    () => edits[kind].copy,
+    () => {
+      edits[kind].justSaved = false
+      if (!edits[kind].conflict) {
+        edits[kind].problem = ''
+      }
+    },
+    { deep: true, flush: 'sync' }
+  )
 }
 async function save() {
   const kind = selected.value,
