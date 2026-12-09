@@ -68,7 +68,9 @@ export interface ClientTimesheetSettingsDto {
 export interface ClientReviewRequestSummaryDto extends Omit<ClientReviewRequestDto, 'entries' | 'history'> {
   totalMinutes: number
   people: string[]
+  personIds?: string[]
   submissions: Array<{ submissionId: string; person: string }>
   reviewerUserId: string | null
+  reviewerName?: string | null
   reviewedAt: string | null
 }

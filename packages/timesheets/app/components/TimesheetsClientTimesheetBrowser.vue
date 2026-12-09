@@ -53,28 +53,6 @@ const selectedId = computed(() =>
   typeof route.query[detailQueryKey.value] === 'string' ? String(route.query[detailQueryKey.value]) : ''
 )
 const selected = computed(() => listing.items.value.find((item) => item.id === selectedId.value) ?? null)
-const entryGroups = computed(() => {
-  type Entry = ReadonlyItem['entries'][number]
-  const groups = new Map<
-    string,
-    { key: string; date: string; project: string; activity: string; minutes: number; entries: Entry[] }
-  >()
-  for (const entry of selected.value?.entries ?? []) {
-    const key = JSON.stringify([entry.date, entry.project, entry.activity, entry.person])
-    const group = groups.get(key) ?? {
-      key,
-      date: entry.date,
-      project: entry.project,
-      activity: entry.activity,
-      minutes: 0,
-      entries: []
-    }
-    group.minutes += entry.minutes
-    group.entries.push(entry)
-    groups.set(key, group)
-  }
-  return [...groups.values()]
-})
 const filters = computed(() => [
   ...(isReview.value
     ? [
@@ -118,8 +96,6 @@ const sortOptions = computed(() => [
   ...(isReview.value ? [{ label: t('features.timesheets.approvals.sortStatus'), value: 'status' }] : [])
 ])
 const hours = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
-const formatDate = (value: string) =>
-  new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(new Date(`${value}T12:00:00`))
 const formatDateTime = (value: string) =>
   new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const batchPeriod = (from: string, to: string) => formatTimesheetPeriod(from, to, locale.value)
@@ -196,101 +172,79 @@ await listing.load()
           {{ t(isReview ? 'features.timesheets.approvals.back' : 'features.timesheets.suppliers.back') }}
         </UButton>
       </div>
-      <article class="overflow-hidden rounded-lg border border-default bg-default">
-        <header class="flex flex-wrap items-start justify-between gap-4 border-b border-default p-5">
-          <div>
-            <p class="text-sm font-medium text-primary">{{ selected.supplierName }}</p>
-            <h2 class="mt-1 text-xl font-semibold">
-              {{ batchPeriod(selected.periodStartsOn, selected.periodEndsOn) }}
-            </h2>
-            <p class="mt-1 text-sm text-muted">
-              {{ selected.person }} ·
-              {{ t('features.timesheets.approvals.totalHours', { hours: hours(selected.totalMinutes) }) }}
-            </p>
-          </div>
-          <UBadge :color="itemStatus(selected).color" variant="subtle">{{ itemStatus(selected).label }}</UBadge>
-        </header>
-        <UAlert
-          v-if="
-            isReview &&
-            isApprovalItem(selected) &&
-            selected.status === 'PENDING' &&
-            !selected.canAct &&
-            selected.canManageReviewers &&
-            !selected.hasReviewers
-          "
-          color="warning"
-          icon="i-lucide-triangle-alert"
-          :title="t('features.timesheets.approvals.noReviewers')"
-          :description="t('features.timesheets.approvals.noReviewersDescription')"
-          class="m-5"
-          variant="outline"
-        >
-          <template #actions>
-            <UButton
-              :to="`/timesheets/approvals/reviewers?supplier=${selected.workspaceClientId}`"
-              size="sm"
-              color="warning"
-            >
-              {{ t('features.timesheets.approvals.assignReviewers') }}
-            </UButton>
-          </template>
-        </UAlert>
-        <div class="divide-y divide-default px-5">
-          <div
-            v-for="group in entryGroups"
-            :key="group.key"
-            class="grid gap-2 py-4 sm:grid-cols-[7rem_minmax(0,1fr)_5rem]"
+      <TimesheetsClientTimesheetDetail
+        :entity-name="selected.supplierName"
+        :period-starts-on="selected.periodStartsOn"
+        :period-ends-on="selected.periodEndsOn"
+        :person-label="selected.person"
+        :total-minutes="selected.totalMinutes"
+        :status-label="itemStatus(selected).label"
+        :status-color="itemStatus(selected).color"
+        :entries="selected.entries"
+        :timeline="isApprovalItem(selected) ? (selected.timeline ?? []) : []"
+      >
+        <template #alert>
+          <UAlert
+            v-if="
+              isReview &&
+              isApprovalItem(selected) &&
+              selected.status === 'PENDING' &&
+              !selected.canAct &&
+              selected.canManageReviewers &&
+              !selected.hasReviewers
+            "
+            color="warning"
+            icon="i-lucide-triangle-alert"
+            :title="t('features.timesheets.approvals.noReviewers')"
+            :description="t('features.timesheets.approvals.noReviewersDescription')"
+            class="m-5"
+            variant="outline"
           >
-            <span class="text-sm text-muted">{{ formatDate(group.date) }}</span>
-            <p class="text-sm font-medium">{{ group.project }} · {{ group.activity }}</p>
-            <strong class="text-sm sm:text-right">{{ hours(group.minutes) }}</strong>
-            <ul
-              v-if="group.entries.length > 1 || group.entries.some((entry) => entry.note?.trim())"
-              class="space-y-2 border-l-2 border-default pl-3 sm:col-start-2 sm:col-span-2"
-            >
-              <li v-for="entry in group.entries" :key="entry.id" class="flex items-start justify-between gap-4 text-sm">
-                <p class="whitespace-pre-line break-words text-muted">{{ entry.note }}</p>
-                <span class="shrink-0 tabular-nums">{{ hours(entry.minutes) }}</span>
+            <template #actions>
+              <UButton
+                :to="`/timesheets/approvals/reviewers?supplier=${selected.workspaceClientId}`"
+                size="sm"
+                color="warning"
+              >
+                {{ t('features.timesheets.approvals.assignReviewers') }}
+              </UButton>
+            </template>
+          </UAlert>
+        </template>
+        <template v-if="!isReview && selected.history.length" #extra>
+          <section class="border-t border-default p-5">
+            <h3 class="text-sm font-semibold">{{ t('features.timesheets.clientPortal.history') }}</h3>
+            <ol class="mt-4 space-y-4">
+              <li
+                v-for="item in [...selected.history].reverse()"
+                :key="item.id"
+                class="grid grid-cols-[1rem_minmax(0,1fr)] gap-3 text-sm"
+              >
+                <UIcon name="i-lucide-history" class="mt-0.5 size-4 text-muted" />
+                <div>
+                  <p>
+                    {{
+                      t(`features.timesheets.clientPortal.historyActions.${historyKey(item.action)}`, {
+                        actor: item.actorName
+                      })
+                    }}
+                  </p>
+                  <p class="text-xs text-muted">{{ formatDateTime(item.createdAt) }}</p>
+                  <p v-if="!isReview && item.comment" class="mt-1 text-muted">{{ item.comment }}</p>
+                </div>
               </li>
-            </ul>
-          </div>
-        </div>
-        <TimesheetsSubmissionTimeline v-if="isApprovalItem(selected)" class="p-5" :events="selected.timeline ?? []" />
-        <section v-if="!isReview && selected.history.length" class="border-t border-default p-5">
-          <h3 class="text-sm font-semibold">{{ t('features.timesheets.clientPortal.history') }}</h3>
-          <ol class="mt-4 space-y-4">
-            <li
-              v-for="item in [...selected.history].reverse()"
-              :key="item.id"
-              class="grid grid-cols-[1rem_minmax(0,1fr)] gap-3 text-sm"
-            >
-              <UIcon name="i-lucide-history" class="mt-0.5 size-4 text-muted" />
-              <div>
-                <p>
-                  {{
-                    t(`features.timesheets.clientPortal.historyActions.${historyKey(item.action)}`, {
-                      actor: item.actorName
-                    })
-                  }}
-                </p>
-                <p class="text-xs text-muted">{{ formatDateTime(item.createdAt) }}</p>
-                <p v-if="!isReview && item.comment" class="mt-1 text-muted">{{ item.comment }}</p>
-              </div>
-            </li>
-          </ol>
-        </section>
-        <footer
-          v-if="isReview && isApprovalItem(selected) && selected.canAct"
-          class="flex justify-end gap-2 border-t border-default bg-elevated/40 p-5"
-        >
+            </ol>
+          </section>
+        </template>
+        <template v-if="isReview && isApprovalItem(selected) && selected.canAct" #footer>
           <UButton color="neutral" variant="outline" :disabled="saving" @click="openReview('DISPUTE')">
-            {{ t('features.timesheets.clientPortal.dispute') }} </UButton
-          ><UButton icon="i-lucide-check" :loading="saving" @click="openReview('APPROVE')">
+            {{ t('features.timesheets.clientPortal.dispute') }}
+          </UButton>
+          <UButton icon="i-lucide-check" :loading="saving" @click="openReview('APPROVE')">
             {{ t('features.timesheets.clientPortal.approve') }}
           </UButton>
-        </footer>
-      </article>
+        </template>
+      </TimesheetsClientTimesheetDetail>
       <UModal
         v-if="disputeOpen && isReview && selected && isApprovalItem(selected)"
         v-model:open="disputeOpen"
