@@ -2,11 +2,19 @@
 
 ## Unreleased
 
+## 0.13.4 - 2026-12-09
+
 ### Client timesheet approvals layout and unified review flow
 
 - Replace the split period-request and historical-archive sections on `/timesheets/approvals` with a single unified, auto-paginated list matching the Invoices master-detail pattern, surfacing items awaiting review first and fixing the page padding and vertical scrolling.
 - Move client timesheet approval details to a dedicated `/timesheets/approvals/[id]` page (preserving list filters and scroll position on back navigation and redirecting legacy `?request=` and `?review=` links).
 - Share one `TimesheetsClientTimesheetDetail` component across period review requests (client and provider views) and historical/supplier timesheet details so all detail views use the same grouped daily layout and approval timeline.
+
+### Upgrade from 0.13.3
+
+- No database migration is required. Existing `/timesheets/approvals?request=<id>` and `/timesheets/approvals?review=<id>` links automatically redirect to `/timesheets/approvals/<id>`.
+- Existing client approval and period review request API endpoints remain available alongside the new unified client approval feed, detail, and filter endpoints.
+- Use source tag `v0.13.4` or the verified `ghcr.io/ludulicious/nuxt-customer-portal:0.13.4` image. Publication does not deploy production or migrate a production database.
 
 ## 0.13.3 - 2026-11-16
 
