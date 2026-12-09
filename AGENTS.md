@@ -4,9 +4,9 @@ Do not edit, commit, or push directly on `master`. Before making changes, inspec
 
 Track changes with GitHub issues and integrate them through pull requests targeting `master`. Use a purpose-based branch prefix such as `feat/`, `fix/`, `bug/`, `chore/`, `docs/`, `refactor/`, or `test/`; never use the `codex/` prefix. Include the issue number when known, for example `fix/<issue-number>-<short-description>`. Link the issue in the pull request, describe the resulting behavior, and report the checks actually run. Include documentation and a root product changelog entry when the change needs them.
 
-Use the GitHub plugin for GitHub operations such as issues, pull requests, reviews, CI workflows, merges, and releases. Do not use the GitHub CLI or browser UI for these operations.
+Use the GitHub plugin for GitHub operations such as issues, pull requests, reviews, CI workflows, merges, and releases when connected. When no GitHub plugin is available or it does not expose the needed operation, use the authenticated GitHub CLI (`gh`) instead. Do not use the browser UI for these operations.
 
-Release-creation exception: when the user explicitly requests release publication and the connected GitHub plugin does not expose release creation, the GitHub CLI may be used to create that release. Use the plugin for the release preparation PR, merges, and workflow monitoring. Docker publication must still wait for the full source-code release verification workflow. The project ships source releases and a Docker image. Modules are private workspaces; npm distribution and installer tooling have been removed. pnpm is the only supported package manager.
+Docker publication must still wait for the full source-code release verification workflow. The project ships source releases and a Docker image. Modules are private workspaces; npm distribution and installer tooling have been removed. pnpm is the only supported package manager.
 
 Before pushing changes to a pull request, run `pnpm format` and `pnpm format:check`. Fix every failure before pushing, and report any additional checks actually run in the pull request.
 
