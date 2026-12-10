@@ -187,6 +187,7 @@ onMounted(() => {
               />
             </template>
           </ProductsPriceCard>
+          <ProductsCheckoutFormAssignment :product="product" :disabled="editing !== null" @saved="saved" />
           <ProductsOffersCard
             :product="product"
             :currencies="currencyOptions"

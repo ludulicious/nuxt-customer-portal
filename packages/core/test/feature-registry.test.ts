@@ -38,6 +38,7 @@ test('configurable features are enabled only when their modules are active', () 
     'invoice-timesheets',
     'products',
     'planning',
+    'marketing',
     'invoice-products'
   ]) {
     const configurable = { ...feature, id }

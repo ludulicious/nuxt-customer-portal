@@ -11,6 +11,7 @@ export default defineEventHandler(async (event) => {
   const input = parseInput(holdCredentialSchema, getQuery(event))
   const [hold] = await rows<{
     product_id: string
+    replaces_id: string | null
     start_at: Date
     end_at: Date
     expires_at: Date
@@ -25,6 +26,7 @@ export default defineEventHandler(async (event) => {
   }
   return {
     productId: hold.product_id,
+    isAppointmentChange: !!hold.replaces_id,
     start: hold.start_at,
     end: hold.end_at,
     expiresAt: hold.expires_at,

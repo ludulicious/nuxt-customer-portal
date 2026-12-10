@@ -77,6 +77,8 @@
         "darkOnly": "Alleen donker"
       },
       "modules": {
+        "marketing": "Marketing",
+        "marketingDescription": "Publiceer opvolgworkflows en stuur losse e-mails naar bevestigde winkelcontacten.",
         "timesheets": "Urenregistratie",
         "timesheetsDescription": "Registreer uren per medewerker, klant, project en activiteit.",
         "invoices": "Facturen",

@@ -97,9 +97,17 @@
       "id": "products",
       "kind": "business",
       "documentationPath": "/modules/products",
-      "pageCount": 16,
-      "apiHandlerCount": 45,
+      "pageCount": 17,
+      "apiHandlerCount": 52,
       "apiFamilies": ["/api/products/**", "/api/store/**"]
+    },
+    {
+      "id": "marketing",
+      "kind": "business",
+      "documentationPath": "/modules/marketing",
+      "pageCount": 10,
+      "apiHandlerCount": 8,
+      "apiFamilies": ["/api/marketing/**"]
     },
     {
       "id": "planning",

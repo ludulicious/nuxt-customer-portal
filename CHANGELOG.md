@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+### Marketing workspace
+
+- Edit sequence emails directly inside both subscription and appointment automated sequences (with a **Start from template** picker and optional **Also save to Email templates** toggle), keeping sequence-owned step emails out of the **Email templates** gallery and keeping **Mailings** strictly for one-off broadcasts. Apply Marketing migration `0018_sequence_step_emails.sql`.
+
+- Manage unlimited named marketing templates from one unified **Email templates** gallery (combining built-in starters, reusable email copy, decoupled Banner/Cover/Simple header styles, optional per-template HTML, and optional defaults for new mailings, download sequences, and appointment sequences). Legacy `/admin/marketing/emails` links redirect to `/admin/marketing/templates`. Apply Marketing migration `0017_email_templates.sql`.
+
+- Edit the starting text, artwork and download buttons for each portal’s marketing templates in the shared Markdown editor. Switch to HTML source when changing the layout. Apply Marketing migration `0016_template_content.sql`.
+
+- Edit the HTML of each marketing email template per portal with a live preview. Save a custom layout or restore the default. Apply Marketing migration `0015_email_layouts.sql`.
+
+- Design download emails, newsletters and appointment preparation messages in the visual editor. Set per-portal artwork and signatures in Marketing management, choose a button label for each storage file, and send a proof to one address. Apply Marketing migration `0014_marketing_templates.sql`.
+- Resume mailing drafts from the overview, choose a subscription topic and optional group, then review the eligible audience before sending.
+- Create download sequences with a signup page and one branded email containing one or more files. Marketing also supports choosing and uploading files directly inside an email using the portal’s S3-compatible or Bunny storage.
+- Prepare appointment follow-ups with editable emails, timing previews and booking progress. Marketing management brings together groups, subscription topics, sender settings and searchable delivery results.
+- Find existing appointment reminders under **Prepare for an appointment** in Automated sequences. Existing subscription workflows that deliver files can be moved to **Download sequences** from their detail page.
+- Apply Products migration `0030_standalone_downloads.sql` and Marketing migrations `0012_marketing_workspace.sql` and `0013_workflow_download_section.sql` before using the workspace.
+
+### Scheduled offer purchase limits
+
+- Set an optional maximum number of purchases on a scheduled offer, including free offers. New checkouts return to regular pricing when all places are used or reserved.
+- Reserve places during online checkout for 30 minutes; completed free purchases and accepted invoice orders count permanently. Refunds do not restore places. Sandbox and live allowances are separate.
+- Show purchase, reservation, and remaining counts to administrators. Counting starts when a limit is first enabled; changing or removing the limit does not reset history.
+- Apply Products migration `0028_offer_purchase_limits.sql` before deploying. Keep the existing `products:reconcile` task running every minute to close abandoned checkouts safely; uncertain or processing payments retain their places until reconciled.
+
+### Checkout forms
+
+- Add reusable bilingual checkout forms with product defaults, scheduled offer overrides, and private answers in Store order administration.
+- Edit checkout questions in Markdown and collect checkbox, slider, and multiple-select answers.
+- Preview draft checkout questions and try the answer fields in each enabled Store language before saving.
+- Apply the Products checkout forms migration before deploying the editor.
+
+### Marketing
+
+- Add an optional Marketing layer for confirmed checkout opt-ins, reusable segments, timed workflows, and one-off emails. Configure a dedicated Resend sender before enabling checkout sign-ups.
+- Show Marketing navigation only when the module is enabled in Portal settings.
+- Align Marketing empty states and alerts with the portal and move Sender settings to a tab under Marketing Workspace settings.
+- Create reusable multilingual Marketing email texts with placeholders. Select one for a one-off segment email or for each email action in a visual workflow.
+- Apply Marketing migration `0001_email_definitions.sql`. Existing workflow messages become reusable email texts and previously published copy is preserved.
+- Configure multiple checkout start triggers on a workflow and let buyers choose Yes or No on individual marketing signup questions.
+- Apply Marketing migration `0002_workflow_checkout_triggers.sql` to migrate existing form-to-workflow links and preserve consent records.
+- Define bilingual consent purposes and match checkout opt-ins, workflow enrollment, and one-off sends to the same topic. Confirm several new topics together and unsubscribe from individual topics or all marketing.
+- Link individual clients to Marketing contacts by email. A client link grants no subscriptions.
+- Apply Marketing migration `0003_consent_purposes.sql`. Earlier consent history is preserved and queued messages without a topic are skipped. Assign purposes to existing signup questions and republish workflows before accepting new enrollments.
+- Invite an existing contact to confirm a marketing topic from Contacts. Invitations expire after 48 hours and use the Marketing delivery queue. Apply migration `0005_topic_invitations.sql`.
+- Select a reusable bilingual invitation email text for each consent purpose. The portal adds the confirmation link and keeps a copy for each queued invitation. Apply migration `0006_topic_invitation_email_texts.sql`.
+- Use the portal email template for topic invitations and their previews. Edit the confirmation link or button directly in the email text with `{{confirmation_url}}` and use friendlier default copy.
+- Manage segment membership, consent, and workflow enrollment from a contact’s Actions dialog. Select multiple segments and save the changes together.
+- Filter Marketing contacts by segment and opt-in status.
+- Add the public unsubscribe and email preferences links to every marketing email footer, including checkout confirmations. Clarify the opt-out choices on the public page.
+- Use an invoice-style Contacts action menu with a dedicated edit form, self-edit protection, consent history, and per-email workflow progress. Apply migration `0007_contact_history.sql`.
+- Keep validation prompts out of unselected contact topic and workflow pickers until a selection changes or the form is submitted.
+- Create and preview standalone Marketing signup forms for a name and email address. Confirmed signups can start matching workflows. Apply migration `0008_signup_forms.sql`.
+- Share the bilingual question editor, Markdown rendering, and answer validation between signup and checkout forms. Match signup workflow triggers to field answers and add contacts to a segment as a timed workflow action. Apply Marketing migration `0009_signup_questions_and_segment_actions.sql`.
+- Add appointment workflows with booking-time emails and reminders scheduled before the appointment. Pending reminders follow rescheduling and stop when a booking is cancelled. Appointment emails use the portal sender.
+- Preview appointment workflow send times using an example date, time, and time zone. Simulate a late booking to see which reminders would be skipped. Open any scheduled email to preview the branded English or Dutch message with the example appointment details.
+- Edit workflow timings in days, hours, and minutes. Apply Marketing migration `0004_appointment_workflows.sql` before using appointment triggers.
+- Reorder Marketing signup workflow actions and standalone waits with the Store media library’s drag preview. Place waits before, between, or after actions, with an action separating each pair of waits.
+- Open contacts, workflows, signup forms, segments, email texts, consent purposes, and one-off emails on dedicated detail pages. Edit records or preview and compose emails from their own pages.
+- Choose a consent purpose directly from the workflow start triggers panel to find matching forms. Save workflows as drafts before choosing a consent purpose or email text, and complete the setup before publishing. Saving edits to published or paused workflows preserves their status. Apply Marketing migration `0010_workflow_drafts.sql`.
+- Delete empty workflows or archive workflows with actions from the detail action menu. Archived workflows stop processing, retain their history, and are available through the Archived filter. Apply Marketing migration `0011_workflow_archive.sql`.
+- Show one language at a time for Marketing email texts, signup forms, consent purposes, and previews. Lists and detail pages follow the portal language.
+- Offer optional yes/no marketing questions on signup forms. Each selected topic has its own confirmation, consent history, and workflow triggers.
+
 ## 0.13.4 - 2026-12-09
 
 ### Client timesheet approvals layout and unified review flow
