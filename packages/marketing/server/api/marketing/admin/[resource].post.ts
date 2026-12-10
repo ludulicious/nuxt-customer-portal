@@ -24,7 +24,7 @@ import {
   marketingEmailPreviewSchema,
   marketingEmailSchema,
   purposeSchema,
-  namedSchema,
+  segmentSchema,
   sendBroadcastSchema,
   signupFormSchema,
   workflowSaveSchema,
@@ -62,7 +62,7 @@ export default defineEventHandler(async (event) => {
     case 'appointment-schedule-email-preview':
       return previewScheduledEmail(organizationId, parseInput(scheduleEmailPreviewSchema, body))
     case 'segments':
-      return saveSegment(organizationId, parseInput(namedSchema, body).name)
+      return saveSegment(organizationId, parseInput(segmentSchema, body))
     case 'workflows':
       return body?.draft === true
         ? saveWorkflowDraft(organizationId, parseInput(workflowDraftSchema, body))

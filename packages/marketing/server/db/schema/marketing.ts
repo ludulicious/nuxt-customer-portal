@@ -111,12 +111,14 @@ export const purpose = schema.table(
     storeId: storeId(),
     name: text('name').notNull(),
     label: jsonb('label').$type<Purpose['label']>().notNull(),
+    color: text('color'),
     invitationEmailId: text('invitation_email_id'),
     createdAt: createdAt()
   },
   (t) => [
     unique().on(t.storeId, t.id),
     uniqueIndex('marketing_purpose_name').on(t.storeId, sql`lower(${t.name})`),
+    check('purpose_color_check', sql`${t.color} IS NULL OR ${t.color} ~ '^#[0-9a-fA-F]{6}$'`),
     foreignKey({
       columns: [t.storeId, t.invitationEmailId],
       foreignColumns: [emailDefinition.storeId, emailDefinition.id]
@@ -239,9 +241,14 @@ export const segment = schema.table(
   {
     id: id(),
     storeId: storeId(),
-    name: text('name').notNull()
+    name: text('name').notNull(),
+    color: text('color')
   },
-  (t) => [unique().on(t.storeId, t.id), uniqueIndex('marketing_segment_name').on(t.storeId, sql`lower(${t.name})`)]
+  (t) => [
+    unique().on(t.storeId, t.id),
+    uniqueIndex('marketing_segment_name').on(t.storeId, sql`lower(${t.name})`),
+    check('segment_color_check', sql`${t.color} IS NULL OR ${t.color} ~ '^#[0-9a-fA-F]{6}$'`)
+  ]
 )
 export const membership = schema.table(
   'membership',

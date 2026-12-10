@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { z } from 'zod'
-import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
-import type { Contact, ContactAction } from '../../shared/types'
+import type { Contact, ContactAction, MarketingOptions } from '../../shared/types'
 import { idSchema, topicInvitationSchema } from '../../shared/validation'
 
 const props = defineProps<{
   contact: Contact
   action: Extract<ContactAction, 'invite' | 'enroll'>
-  options?: CheckoutMarketingOptions
+  options?: MarketingOptions
   optionsError: boolean
   refresh: () => Promise<void>
 }>()
@@ -36,12 +35,14 @@ const errors: Record<string, string> = {
 const purposes = computed(() => props.options?.purposes ?? [])
 const pendingTopics = computed(() => purposes.value.filter(({ id }) => props.contact.pendingInvitations.includes(id)))
 const inviteOptions = computed(() =>
-  purposes.value.filter(
-    ({ id }) =>
-      !props.contact.purposes.includes(id) &&
-      !props.contact.withdrawnPurposes.includes(id) &&
-      !props.contact.pendingInvitations.includes(id)
-  )
+  purposes.value
+    .filter(
+      ({ id }) =>
+        !props.contact.purposes.includes(id) &&
+        !props.contact.withdrawnPurposes.includes(id) &&
+        !props.contact.pendingInvitations.includes(id)
+    )
+    .map(({ id, name }) => ({ id, name }))
 )
 const workflowOptions = computed(() =>
   (props.options?.workflows ?? []).filter(
@@ -106,9 +107,13 @@ const enroll = ({ workflowId }: z.infer<typeof workflowForm>) =>
           <div v-if="pendingTopics.length" class="space-y-2">
             <h3 class="text-sm font-medium">{{ t('marketing.invitation.pendingTopics') }}</h3>
             <div class="flex flex-wrap gap-2">
-              <UBadge v-for="topic in pendingTopics" :key="topic.id" color="neutral" variant="subtle">{{
-                topic.name
-              }}</UBadge>
+              <MarketingColorBadge
+                v-for="topic in pendingTopics"
+                :key="topic.id"
+                :label="topic.name"
+                :color="topic.color"
+                fallback="warning"
+              />
             </div>
           </div>
           <p v-if="contact.invitationBlocked" class="text-sm text-muted">{{ t('marketing.invitation.unavailable') }}</p>

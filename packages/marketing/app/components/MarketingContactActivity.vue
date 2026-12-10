@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { deliveryStatusBadgeColor, workflowRunStateBadgeColor } from '../../shared/badge-colors'
 import type { ContactWorkflowProgress } from '../../shared/types'
 
 const props = defineProps<{ contactId: string; mode: 'history' | 'progress' }>()
@@ -33,15 +34,7 @@ const stepLabel = (run: ContactWorkflowProgress, step: ContactWorkflowProgress['
   }
   return t(`marketing.status.${step.status}`)
 }
-const stepColor = (status: ContactWorkflowProgress['steps'][number]['status']) => {
-  if (status === 'failed' || status === 'bounced' || status === 'complained') {
-    return 'error'
-  }
-  if (status === 'delivered' || status === 'accepted') {
-    return 'success'
-  }
-  return 'neutral'
-}
+const stepColor = (status: ContactWorkflowProgress['steps'][number]['status']) => deliveryStatusBadgeColor(status)
 </script>
 
 <template>
@@ -101,7 +94,9 @@ const stepColor = (status: ContactWorkflowProgress['steps'][number]['status']) =
                   <template v-if="run.kind === 'appointment'"> · {{ copy('appointmentRun') }}</template>
                 </p>
               </div>
-              <UBadge color="neutral" variant="subtle">{{ copy(`state.${run.state}`) }}</UBadge>
+              <UBadge :color="workflowRunStateBadgeColor(run.state)" variant="subtle">{{
+                copy(`state.${run.state}`)
+              }}</UBadge>
             </div>
             <p v-if="run.nextStep" class="mt-2 text-sm text-muted">
               {{ t('marketing.contactActivity.nextStep', { step: run.nextStep, count: run.steps.length }) }}

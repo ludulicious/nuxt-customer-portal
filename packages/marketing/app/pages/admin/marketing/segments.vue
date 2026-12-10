@@ -22,7 +22,9 @@ const detailTo = useMarketingRecordLink('segments')
     @page="setPage"
   >
     <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">
-      <p class="text-sm text-muted">{{ t('marketing.memberCount', item.members) }}</p>
+      <template #status>
+        <MarketingColorBadge :label="t('marketing.memberCount', item.members)" :color="item.color" fallback="info" />
+      </template>
     </MarketingRecordCard>
   </MarketingList>
 </template>

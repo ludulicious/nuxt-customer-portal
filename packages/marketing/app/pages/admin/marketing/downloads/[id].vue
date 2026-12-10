@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
+import { publishedBadgeColor } from '../../../../../shared/badge-colors'
 import { applyTemplateHtml, defaultTemplateFileIds } from '../../../../../shared/letter-design'
 import {
   starterTemplateDefaults,
@@ -168,9 +169,9 @@ async function copyLink() {
     :back-label="t('marketing.workflows')"
   >
     <template #actions
-      ><UBadge v-if="initial || data?.guide" :color="data?.guide?.published ? 'success' : 'neutral'" variant="subtle">{{
+      ><UBadge v-if="initial || data?.guide" :color="publishedBadgeColor(!!data?.guide?.published)" variant="subtle">{{
         t(data?.guide?.published ? 'marketing.studio.active' : 'marketing.workflowDraft')
-      }}</UBadge
+      }}</UBadge>
       ><UButton v-if="data?.guide?.published" icon="i-lucide-link" variant="outline" @click="copyLink">{{
         t(copied ? 'marketing.studio.copied' : 'marketing.studio.copyLink')
       }}</UButton

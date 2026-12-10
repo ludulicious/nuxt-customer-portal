@@ -12,9 +12,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ save: [input: PurposeInput]; cancel: [] }>()
 const { t, locale } = useI18n()
-const state = reactive<PurposeInput>({
+const state = reactive({
   name: props.purpose?.name ?? '',
   label: { en: '', nl: '', ...props.purpose?.label },
+  color: props.purpose?.color ?? null,
   invitationEmailId: props.purpose?.invitationEmailId ?? null
 })
 const invitationEmail = computed({
@@ -38,9 +39,14 @@ const languages = computed(() =>
 const selectedLanguage = ref(
   languages.value.find(({ value }) => value === locale.value)?.value ?? props.settings.defaultLocale
 )
-const schema = useProductFormSchema(purposeSchema, (issue) =>
-  issue.path[0] === 'label' && issue.message === 'required' ? t('marketing.purposeLabelRequired') : undefined
-)
+const schema = useProductFormSchema(purposeSchema, (issue) => {
+  if (issue.path[0] === 'label' && issue.message === 'required') {
+    return t('marketing.purposeLabelRequired')
+  }
+  if (issue.path[0] === 'color') {
+    return t('marketing.badgeColor.invalid')
+  }
+})
 const root = useTemplateRef<HTMLElement>('root')
 const form = useTemplateRef('form')
 
@@ -105,6 +111,14 @@ onMounted(async () => {
           <UFormField :name="`label.${selectedLanguage}`">
             <UInput v-model="state.label[selectedLanguage]" :aria-label="t('marketing.purposeLabel')" class="w-full" />
           </UFormField>
+        </UFormField>
+        <UFormField name="color" :label="t('marketing.badgeColor.label')" :description="t('marketing.badgeColor.help')">
+          <MarketingColorPicker
+            v-model="state.color"
+            :preview-label="state.name.trim() || t('marketing.purpose')"
+            fallback="primary"
+            :disabled="busy"
+          />
         </UFormField>
         <UFormField
           name="invitationEmailId"

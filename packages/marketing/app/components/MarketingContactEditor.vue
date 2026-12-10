@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { z } from 'zod'
-import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
-import type { Contact } from '../../shared/types'
+import { contactStatusBadgeColor } from '../../shared/badge-colors'
+import type { Contact, MarketingOptions } from '../../shared/types'
 import { idSchema } from '../../shared/validation'
 
-const props = defineProps<{ contact: Contact; options: CheckoutMarketingOptions; busy: boolean }>()
+const props = defineProps<{ contact: Contact; options: MarketingOptions; busy: boolean }>()
 const emit = defineEmits<{
   cancel: []
   save: [input: { segments: { add: string[]; remove: string[] }; removeOptIn: boolean }]
@@ -50,9 +50,13 @@ function save({ removeOptIn }: z.infer<typeof editForm>) {
         >
           <template v-if="segmentLabels.length" #default>
             <span class="flex min-w-0 flex-wrap gap-1">
-              <UBadge v-for="segment in segmentLabels" :key="segment.id" color="neutral" variant="subtle">
-                {{ segment.name }}
-              </UBadge>
+              <MarketingColorBadge
+                v-for="segment in segmentLabels"
+                :key="segment.id"
+                :label="segment.name"
+                :color="segment.color"
+                fallback="info"
+              />
             </span>
           </template>
         </USelectMenu>
@@ -61,10 +65,17 @@ function save({ removeOptIn }: z.infer<typeof editForm>) {
       <section class="space-y-3 border-t border-default pt-4">
         <h3 class="text-sm font-medium">{{ t('marketing.contactFilters.optIn') }}</h3>
         <div class="flex flex-wrap gap-2">
-          <UBadge color="neutral" variant="subtle">{{ t(`marketing.status.${contact.status}`) }}</UBadge>
-          <UBadge v-for="topic in confirmedTopics" :key="topic.id" color="neutral" variant="outline">{{
-            topic.name
+          <UBadge :color="contactStatusBadgeColor(contact.status)" variant="subtle">{{
+            t(`marketing.status.${contact.status}`)
           }}</UBadge>
+          <MarketingColorBadge
+            v-for="topic in confirmedTopics"
+            :key="topic.id"
+            :label="topic.name"
+            :color="topic.color"
+            fallback="primary"
+            variant="outline"
+          />
         </div>
         <UFormField v-if="mayRemoveOptIn" name="removeOptIn">
           <UCheckbox

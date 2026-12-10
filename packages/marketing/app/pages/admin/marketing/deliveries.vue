@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { deliveryStatusBadgeColor } from '../../../../shared/badge-colors'
+
 const { t, locale } = useI18n()
 const route = useRoute(),
   router = useRouter()
@@ -16,7 +18,8 @@ const filters = computed(() => [
     placeholder: t('marketing.studio.allStatuses'),
     items: ['all', 'queued', 'accepted', 'delivered', 'failed', 'skipped'].map((value) => ({
       value,
-      label: t(value === 'all' ? 'marketing.studio.allStatuses' : 'marketing.status.' + value)
+      label: t(value === 'all' ? 'marketing.studio.allStatuses' : 'marketing.status.' + value),
+      color: value === 'all' ? undefined : deliveryStatusBadgeColor(value)
     }))
   },
   {
@@ -74,7 +77,7 @@ const { data, search, pending, error, query, setPage } = useMarketingCollection(
             }}
           </p>
         </div>
-        <UBadge :color="delivery.status === 'failed' ? 'error' : 'neutral'" variant="subtle">{{
+        <UBadge :color="deliveryStatusBadgeColor(delivery.status)" variant="subtle">{{
           t(
             (delivery.kind === 'segment' || delivery.kind === 'wait') && delivery.status === 'delivered'
               ? 'marketing.contactActivity.state.completed'

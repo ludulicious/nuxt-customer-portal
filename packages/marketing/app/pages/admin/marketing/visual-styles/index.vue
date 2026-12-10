@@ -22,8 +22,8 @@ const filters = computed(() => [
     key: 'status',
     placeholder: t('marketing.templates.statusFilter'),
     items: [
-      { value: 'active', label: t('marketing.templates.statusActive') },
-      { value: 'archived', label: t('marketing.templates.statusArchived') }
+      { value: 'active', label: t('marketing.templates.statusActive'), color: 'success' },
+      { value: 'archived', label: t('marketing.templates.statusArchived'), color: 'warning' }
     ]
   }
 ])
@@ -136,10 +136,10 @@ function detailLocation(id: string) {
                 :style="{ backgroundColor: item.accent }"
                 :title="item.accent"
               />
-              <UBadge v-if="item.archivedAt" color="neutral" variant="outline">{{
+              <UBadge v-if="item.archivedAt" color="warning" variant="outline">{{
                 t('marketing.templates.archivedBadge')
               }}</UBadge>
-              <UBadge color="neutral" variant="subtle">{{
+              <UBadge color="primary" variant="subtle">{{
                 t('marketing.visualStyles.fieldCount', item.fields.length)
               }}</UBadge>
             </div>

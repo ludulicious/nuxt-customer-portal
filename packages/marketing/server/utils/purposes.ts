@@ -20,18 +20,29 @@ export async function savePurpose(storeId: string, input: PurposeInput, id?: str
     }
   }
   const emailId = input.invitationEmailId ?? null
+  const color = input.color ?? null
   try {
     const [saved] = id
       ? await rows<Purpose>(
           `UPDATE marketing.purpose SET name=$3,label=$4,
-             invitation_email_id=CASE WHEN $6 THEN $5 ELSE invitation_email_id END
-           WHERE store_id=$1 AND id=$2 RETURNING id,name,label,invitation_email_id AS "invitationEmailId"`,
-          [storeId, id, input.name, input.label, emailId, input.invitationEmailId !== undefined]
+             invitation_email_id=CASE WHEN $6 THEN $5 ELSE invitation_email_id END,
+             color=CASE WHEN $8 THEN $7 ELSE color END
+           WHERE store_id=$1 AND id=$2 RETURNING id,name,label,color,invitation_email_id AS "invitationEmailId"`,
+          [
+            storeId,
+            id,
+            input.name,
+            input.label,
+            emailId,
+            input.invitationEmailId !== undefined,
+            color,
+            input.color !== undefined
+          ]
         )
       : await rows<Purpose>(
-          `INSERT INTO marketing.purpose(id,store_id,name,label,invitation_email_id) VALUES($1,$2,$3,$4,$5)
-           RETURNING id,name,label,invitation_email_id AS "invitationEmailId"`,
-          [randomUUID(), storeId, input.name, input.label, emailId]
+          `INSERT INTO marketing.purpose(id,store_id,name,label,color,invitation_email_id) VALUES($1,$2,$3,$4,$5,$6)
+           RETURNING id,name,label,color,invitation_email_id AS "invitationEmailId"`,
+          [randomUUID(), storeId, input.name, input.label, color, emailId]
         )
     if (!saved) {
       throw createError({ statusCode: 404, message: 'Consent purpose not found' })
@@ -51,7 +62,7 @@ export async function savePurpose(storeId: string, input: PurposeInput, id?: str
 
 export async function requirePurpose(storeId: string, purposeId: string, tx?: PoolClient) {
   const [purpose] = await rows<Purpose>(
-    'SELECT id,name,label,invitation_email_id AS "invitationEmailId" FROM marketing.purpose WHERE store_id=$1 AND id=$2',
+    'SELECT id,name,label,color,invitation_email_id AS "invitationEmailId" FROM marketing.purpose WHERE store_id=$1 AND id=$2',
     [storeId, purposeId],
     tx
   )

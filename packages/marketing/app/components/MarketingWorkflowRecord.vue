@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { appointmentStarters, portalAppointmentStarter } from '../../shared/appointment-samples'
+import { workflowStatusBadgeColor } from '../../shared/badge-colors'
 import type { Workflow, WorkflowStep } from '../../shared/types'
 import type { WorkflowDraftInput } from '../../shared/validation'
 import { workflowDuration } from '../../shared/workflow-timing'
@@ -168,17 +169,25 @@ async function moveSection() {
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <UBadge color="neutral" variant="subtle">{{
-            t(
-              workflow.archived
-                ? 'marketing.workflowLifecycle.archived'
-                : workflow.draft
-                  ? 'marketing.workflowDraft'
-                  : workflow.paused
-                    ? 'marketing.paused'
-                    : 'marketing.workflowPublished'
-            )
-          }}</UBadge>
+          <UBadge
+            :color="
+              workflowStatusBadgeColor(
+                workflow.archived ? 'archived' : workflow.draft ? 'draft' : workflow.paused ? 'paused' : 'published'
+              )
+            "
+            :variant="workflow.archived ? 'outline' : 'subtle'"
+            >{{
+              t(
+                workflow.archived
+                  ? 'marketing.workflowLifecycle.archived'
+                  : workflow.draft
+                    ? 'marketing.workflowDraft'
+                    : workflow.paused
+                      ? 'marketing.paused'
+                      : 'marketing.workflowPublished'
+              )
+            }}</UBadge
+          >
           <UButton
             v-if="workflow.kind === 'checkout' && !workflow.archived"
             color="neutral"

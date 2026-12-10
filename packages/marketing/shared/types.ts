@@ -88,6 +88,7 @@ export interface ContactWorkflowProgress {
 export interface Segment {
   id: string
   name: string
+  color: string | null
   members: number
 }
 export interface Purpose extends PurposeInput {
@@ -95,7 +96,13 @@ export interface Purpose extends PurposeInput {
   pending?: number
   uses?: string[]
   id: string
+  color: string | null
   invitationEmailId: string | null
+}
+export interface MarketingOptions {
+  segments: Pick<Segment, 'id' | 'name' | 'color'>[]
+  purposes: Pick<Purpose, 'id' | 'name' | 'label' | 'color'>[]
+  workflows: { id: string; name: string; purposeId: string | null }[]
 }
 interface WorkflowRecord {
   inDownloadSection: boolean
@@ -115,6 +122,7 @@ export interface SequenceSummary {
   status: 'draft' | 'paused' | 'published' | 'archived'
   count: number
   purpose: string | null
+  purposeColor: string | null
 }
 export type Workflow = WorkflowRecord &
   (
@@ -134,9 +142,11 @@ export interface Broadcast {
   id: string
   name: string
   segment: string | null
+  segmentColor: string | null
   delivered?: number
   failed?: number
   purpose: string | null
+  purposeColor: string | null
   recipients: number
   createdAt: string
 }

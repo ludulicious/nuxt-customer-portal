@@ -7,7 +7,7 @@ import {
   idSchema,
   marketingEmailSchema,
   purposeSchema,
-  namedSchema,
+  segmentSchema,
   signupFormSchema,
   workflowSaveSchema,
   workflowDraftSchema
@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
     case 'emails':
       return saveMarketingEmail(organizationId, parseInput(marketingEmailSchema, body), id)
     case 'segments':
-      return saveSegment(organizationId, parseInput(namedSchema, body).name, id)
+      return saveSegment(organizationId, parseInput(segmentSchema, body), id)
     case 'workflows':
       return body?.draft === true
         ? saveWorkflowDraft(organizationId, parseInput(workflowDraftSchema, body), id)

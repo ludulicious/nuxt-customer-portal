@@ -9,6 +9,7 @@ import type {
   MarketingEmailInput,
   PurposeInput,
   PurposeListQuery,
+  SegmentInput,
   SendBroadcastInput,
   SenderInput,
   SignupFormInput,
@@ -34,6 +35,7 @@ import type {
   MarketingEmailOption,
   MarketingEmailPreview,
   MarketingEmailSettings,
+  MarketingOptions,
   MarketingPage,
   Purpose,
   SequenceSummary,
@@ -43,7 +45,6 @@ import type {
   Sender,
   Workflow
 } from '../../shared/types'
-import type { CheckoutMarketingOptions } from '@nuxt-customer-portal/products/shared/checkout-forms'
 import type { MarketingDetail, MarketingResource } from '../../shared/records'
 
 type Resource = {
@@ -94,10 +95,7 @@ export const useMarketing = () => ({
     $fetch<MarketingDetail, string>(`${path}/${resource}/${encodeURIComponent(id)}`),
   list: <Key extends keyof Resource>(resource: Key, query: { search: string; page: number }) =>
     $fetch<MarketingPage<Resource[Key]>, string>(`${path}/${resource}`, { query }),
-  options: () =>
-    $fetch<Omit<CheckoutMarketingOptions, 'purposes'> & { purposes: Pick<Purpose, 'id' | 'name' | 'label'>[] }, string>(
-      `${path}/options`
-    ),
+  options: () => $fetch<MarketingOptions, string>(`${path}/options`),
   emailOptions: () => $fetch<MarketingEmailOption[], string>(`${path}/email-options`),
   appointmentProducts: () => $fetch<{ products: AppointmentProduct[] | null }, string>(`${path}/appointment-products`),
   checkoutTriggerForms: () => $fetch<CheckoutTriggerForm[], string>(`${path}/checkout-trigger-forms`),
@@ -121,10 +119,10 @@ export const useMarketing = () => ({
     $fetch<MarketingEmailPreview, string>(`${path}/email-preview`, { method: 'POST', body }),
   settings: () => $fetch<Sender, string>(`${path}/settings`),
   saveSettings: (body: SenderInput) => $fetch<Sender, string>(`${path}/settings`, { method: 'PUT', body }),
-  saveSegment: (name: string, id?: string) =>
+  saveSegment: (body: SegmentInput, id?: string) =>
     $fetch<Segment, string>(id ? `${path}/segments/${id}` : `${path}/segments`, {
       method: id ? 'PUT' : 'POST',
-      body: { name }
+      body
     }),
   editContact: (contactId: string, body: EditContactInput) =>
     $fetch<{ segmentIds: string[] }, string>(`${path}/contacts/${contactId}/edit`, { method: 'POST', body }),

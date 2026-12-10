@@ -17,7 +17,11 @@ defineProps<{
   firstCreateLabel?: string
   createTo?: RouteLocationRaw
   loadError?: string
-  filters?: Array<{ key: string; placeholder: string; items: { label: string; value: string }[] }>
+  filters?: Array<{
+    key: string
+    placeholder: string
+    items: { label: string; value: string; color?: string | null }[]
+  }>
   filterValues?: Record<string, string | undefined>
   sortOptions?: { label: string; value: string }[]
   sortBy?: string

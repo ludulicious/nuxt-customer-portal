@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
+import { visualStyleFieldBadgeColor } from '../../../../../shared/badge-colors'
 import { newLetterCopy, type LetterTemplate } from '../../../../../shared/letter-design'
 import { defaultLayout, layoutFields, validateLayoutHtml } from '../../../../../shared/template-html'
 import {
@@ -546,7 +547,7 @@ const detailMenuItems = computed<DropdownMenuItem[][]>(() => [
           <UBadge
             v-for="field in cleanFields"
             :key="field.key"
-            color="neutral"
+            :color="visualStyleFieldBadgeColor(field.type)"
             variant="subtle"
             :icon="fieldTypeIcon(field.type)"
           >

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { contactRoleBadgeColor, contactStatusBadgeColor } from '../../../../shared/badge-colors'
 import { contactListSchema } from '../../../../shared/validation'
 
 const { t } = useI18n()
@@ -19,7 +20,11 @@ const filterOptions = computed(() => [
     placeholder: t('marketing.segment'),
     items: [
       { value: 'all', label: t('marketing.contactFilters.allSegments') },
-      ...(options.value?.segments ?? []).map(({ id, name }) => ({ value: id, label: name }))
+      ...(options.value?.segments ?? []).map(({ id, name, color }) => ({
+        value: id,
+        label: name,
+        color: color || 'info'
+      }))
     ]
   },
   {
@@ -29,7 +34,8 @@ const filterOptions = computed(() => [
       { value: 'all', label: t('marketing.contactFilters.allOptIns') },
       ...contactListSchema.shape.optIn.unwrap().options.map((value) => ({
         value,
-        label: t(`marketing.status.${value}`)
+        label: t(`marketing.status.${value}`),
+        color: contactStatusBadgeColor(value)
       }))
     ]
   }
@@ -75,11 +81,13 @@ function clearFilters() {
           <p v-if="item.name" class="text-sm text-muted">{{ item.email }}</p>
         </NuxtLink>
         <div class="flex flex-wrap items-center gap-2">
-          <UBadge color="neutral" variant="subtle">{{
+          <UBadge :color="contactRoleBadgeColor(item)" variant="subtle">{{
             t(item.customer ? 'marketing.customer' : item.client ? 'marketing.client' : 'marketing.prospect')
           }}</UBadge>
-          <UBadge color="neutral" variant="subtle">{{ t(`marketing.status.${item.status}`) }}</UBadge>
-          <UBadge v-if="item.isSelf" color="neutral" variant="subtle">{{ t('marketing.contactActions.you') }}</UBadge>
+          <UBadge :color="contactStatusBadgeColor(item.status)" variant="subtle">{{
+            t(`marketing.status.${item.status}`)
+          }}</UBadge>
+          <UBadge v-if="item.isSelf" color="primary" variant="outline">{{ t('marketing.contactActions.you') }}</UBadge>
           <UDropdownMenu
             :items="[
               { label: t('marketing.openDetails'), icon: 'i-lucide-external-link', to: detailTo(item.id) },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { LetterTemplate } from '../../../../../shared/letter-design'
+import { emailKindBadgeColor } from '../../../../../shared/badge-colors'
 import {
   starterTemplateDefaults,
   templateVisualStyle,
@@ -43,17 +44,25 @@ const filters = computed(() => [
     placeholder: t('marketing.templates.usedFor'),
     items: [
       { value: undefined, label: t('marketing.templates.all') },
-      { value: 'marketing', label: t('marketing.templates.usedForMarketing') },
-      { value: 'appointment', label: t('marketing.templates.usedForAppointment') },
-      { value: 'topic-invitation', label: t('marketing.templates.usedForInvitation') }
+      { value: 'marketing', label: t('marketing.templates.usedForMarketing'), color: emailKindBadgeColor('marketing') },
+      {
+        value: 'appointment',
+        label: t('marketing.templates.usedForAppointment'),
+        color: emailKindBadgeColor('appointment')
+      },
+      {
+        value: 'topic-invitation',
+        label: t('marketing.templates.usedForInvitation'),
+        color: emailKindBadgeColor('topic-invitation')
+      }
     ]
   },
   {
     key: 'status',
     placeholder: t('marketing.templates.statusFilter'),
     items: [
-      { value: 'active', label: t('marketing.templates.statusActive') },
-      { value: 'archived', label: t('marketing.templates.statusArchived') }
+      { value: 'active', label: t('marketing.templates.statusActive'), color: 'success' },
+      { value: 'archived', label: t('marketing.templates.statusArchived'), color: 'warning' }
     ]
   }
 ])
@@ -212,14 +221,14 @@ function detailLocation(id: string) {
           <p class="mt-0.5 truncate text-sm text-muted">{{ subtitleFor(item) }}</p>
           <template #status>
             <div class="flex flex-wrap items-center justify-end gap-1.5">
-              <UBadge v-if="item.archivedAt" color="neutral" variant="outline">{{
+              <UBadge v-if="item.archivedAt" color="warning" variant="outline">{{
                 t('marketing.templates.archivedBadge')
               }}</UBadge>
               <UBadge v-if="item.defaultFor" color="primary" variant="subtle">{{
                 defaultLabel(item.defaultFor)
               }}</UBadge>
-              <UBadge color="neutral" variant="subtle">{{ kindLabel(item.kind) }}</UBadge>
-              <UBadge v-if="item.html" color="neutral" variant="outline">{{
+              <UBadge :color="emailKindBadgeColor(item.kind)" variant="subtle">{{ kindLabel(item.kind) }}</UBadge>
+              <UBadge v-if="item.html" color="secondary" variant="outline">{{
                 t('marketing.templates.customHtml')
               }}</UBadge>
             </div>

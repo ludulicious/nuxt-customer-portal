@@ -51,15 +51,19 @@ const detailTo = useMarketingRecordLink('broadcasts')
         {{ t('marketing.studio.edited', { date: new Date(d.updatedAt).toLocaleDateString(locale) }) }}
       </p>
       <template #status
-        ><UBadge color="neutral" variant="subtle">{{ t('marketing.workflowDraft') }}</UBadge></template
+        ><UBadge color="info" variant="subtle">{{ t('marketing.workflowDraft') }}</UBadge></template
       ></MarketingRecordCard
     >
     <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">
-      <p class="text-sm text-muted">
-        {{ item.segment || t('marketing.studio.allSubscribed') }} ·
-        <template v-if="item.purpose">{{ item.purpose }} · </template>
-        {{ t('marketing.recipientCount', item.recipients) }} · {{ new Date(item.createdAt).toLocaleDateString(locale) }}
-      </p>
+      <div class="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+        <MarketingColorBadge v-if="item.segment" :label="item.segment" :color="item.segmentColor" fallback="info" />
+        <span v-else>{{ t('marketing.studio.allSubscribed') }}</span>
+        <MarketingColorBadge v-if="item.purpose" :label="item.purpose" :color="item.purposeColor" fallback="primary" />
+        <span
+          >{{ t('marketing.recipientCount', item.recipients) }} ·
+          {{ new Date(item.createdAt).toLocaleDateString(locale) }}</span
+        >
+      </div>
     </MarketingRecordCard>
   </MarketingList>
 </template>
