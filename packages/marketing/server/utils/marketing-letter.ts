@@ -1,4 +1,3 @@
-import { emailLayout } from './email-layouts'
 import { renderLayout } from '../../shared/template-html'
 import { letterPalette } from '../../shared/letter-palette'
 import {
@@ -7,9 +6,11 @@ import {
   type PortalEmailAttachment
 } from '@nuxt-customer-portal/core/server/utils/portal-email'
 import type { LetterCopy, LetterTemplate } from '../../shared/letter-design'
+import type { VisualStyle, VisualStyleField } from '../../shared/visual-styles'
 import type { Locale } from '../../shared/types'
 import type { DownloadLink } from '../../shared/workspace'
-import { marketingStyle, marketingArtwork } from './template-style'
+import { marketingArtwork } from './template-style'
+import { resolveVisualStyle } from './visual-styles'
 import { fileLinks } from './files'
 import { baseUrl } from '@nuxt-customer-portal/products/server/utils/access'
 
@@ -40,20 +41,88 @@ export interface LetterBody {
   files?: DownloadLink[]
   context?: { title: string; date: string; url: string }
 }
-export async function renderMarketingLetter(input: LetterBody, previewHtml?: string) {
+
+export type VisualStyleOverride = Pick<VisualStyle, 'html' | 'accent' | 'signature' | 'fields' | 'baseLayout'>
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const HEX_RE = /^#[0-9a-f]{6}$/i
+
+export async function renderMarketingLetter(
+  input: LetterBody,
+  previewHtml?: string,
+  previewVisualStyle?: VisualStyleOverride
+) {
   const { copy, locale } = input,
     nl = locale === 'nl',
     design = copy.design
-  const template = design?.template ?? input.fallback
-  const [brand, style, source] = await Promise.all([
+  const template = previewVisualStyle?.baseLayout ?? design?.template ?? input.fallback
+  const [brand, visualStyle] = await Promise.all([
     resolvePortalEmailBranding(),
-    marketingStyle(input.storeId),
-    previewHtml ?? design?.html ?? emailLayout(input.storeId, template)
+    previewVisualStyle
+      ? Promise.resolve(previewVisualStyle)
+      : resolveVisualStyle(input.storeId, design?.visualStyleId, template)
   ])
-  const { accent, pale, onAccent: dark, text: accentText, edge } = letterPalette(style.accent || brand.primaryColor)
-  const title = design?.title?.trim() || input.subject
+  const source = previewHtml ?? design?.html ?? visualStyle.html
+  const fieldByKey = new Map<string, VisualStyleField>(visualStyle.fields.map((field) => [field.key, field]))
+  const fieldOverride = (key: string) => {
+    const custom = design?.fields?.[key]
+    if (custom !== undefined) {
+      return custom
+    }
+    if (key === 'artwork_url') {
+      return design?.imageId
+    }
+    if (key === 'eyebrow' || key === 'title' || key === 'subtitle' || key === 'closing' || key === 'signature') {
+      return design?.[key]
+    }
+    return undefined
+  }
+  const resolvedValue = (key: string) => {
+    const override = fieldOverride(key)
+    if (override !== undefined) {
+      return override
+    }
+    return fieldByKey.get(key)?.defaultValue ?? undefined
+  }
+
+  const imageFieldValues = new Map<string, string>()
+  const artworkCache = new Map<string, string>()
+  const loadArtwork = async (id: string | null | undefined) => {
+    if (!id || !UUID_RE.test(id)) {
+      return ''
+    }
+    if (artworkCache.has(id)) {
+      return artworkCache.get(id)!
+    }
+    try {
+      const dataUrl = (await marketingArtwork(input.storeId, id)).image
+      artworkCache.set(id, dataUrl)
+      return dataUrl
+    } catch {
+      artworkCache.set(id, '')
+      return ''
+    }
+  }
+
+  for (const field of visualStyle.fields) {
+    if (field.type === 'image') {
+      const raw = resolvedValue(field.key)
+      imageFieldValues.set(field.key, await loadArtwork(raw))
+    }
+  }
+  const art = imageFieldValues.has('artwork_url')
+    ? imageFieldValues.get('artwork_url')!
+    : await loadArtwork(design?.imageId)
+
+  const customAccentRaw = fieldByKey.get('accent')?.type === 'color' ? resolvedValue('accent') : undefined
+  const activeAccent =
+    (customAccentRaw && HEX_RE.test(customAccentRaw) ? customAccentRaw : null) ||
+    visualStyle.accent ||
+    brand.primaryColor
+  const { accent, pale, onAccent: dark, text: accentText, edge } = letterPalette(activeAccent)
+  const title = resolvedValue('title')?.trim() || input.subject
   const eyebrow =
-    design?.eyebrow ??
+    resolvedValue('eyebrow') ??
     (input.context
       ? input.context.title
       : template === 'download'
@@ -63,18 +132,10 @@ export async function renderMarketingLetter(input: LetterBody, previewHtml?: str
         : nl
           ? 'Nieuwsbrief'
           : 'Newsletter')
-  const imageId =
-    design?.imageId === undefined
-      ? template === 'newsletter'
-        ? style.bannerId
-        : template === 'download'
-          ? style.coverId
-          : null
-      : design.imageId
-  const art = imageId ? (await marketingArtwork(input.storeId, imageId)).image : ''
   const logo = brand.brandLogoLight || brand.brandLogoDark
-  const signature = design?.signature ?? (style.signature || brand.brandName)
-  const closing = design?.closing ?? (nl ? 'Hartelijks,' : 'Warm regards,')
+  const signature = resolvedValue('signature') || visualStyle.signature || brand.brandName
+  const closing = resolvedValue('closing') ?? (nl ? 'Hartelijks,' : 'Warm regards,')
+  const subtitle = resolvedValue('subtitle') || ''
   const files =
     input.files ??
     (design?.files?.length
@@ -96,9 +157,23 @@ export async function renderMarketingLetter(input: LetterBody, previewHtml?: str
     actions.push({ url: input.context.url, label: design.appointmentButton })
   }
   const details = input.context ? [input.context.title, input.context.date].filter(Boolean).join(' · ') : ''
+
+  const extraSlots: Record<string, string> = {}
+  for (const field of visualStyle.fields) {
+    if (field.type === 'image') {
+      extraSlots[field.key] = esc(imageFieldValues.get(field.key) ?? '')
+    } else if (field.type === 'color') {
+      const hex = resolvedValue(field.key)
+      extraSlots[field.key] = hex && HEX_RE.test(hex) ? hex : accent
+    } else {
+      extraSlots[field.key] = esc(resolvedValue(field.key) ?? '')
+    }
+  }
+
   const html = renderLayout(
     source,
     {
+      ...extraSlots,
       locale,
       subject: esc(input.subject),
       preheader: esc(design?.preheader || ''),
@@ -122,7 +197,7 @@ export async function renderMarketingLetter(input: LetterBody, previewHtml?: str
       artwork_url: esc(art),
       eyebrow: esc(eyebrow || ''),
       title: esc(title),
-      subtitle: esc(design?.subtitle || ''),
+      subtitle: esc(subtitle),
       body: input.bodyHtml,
       closing: esc(closing),
       signature: esc(signature),
@@ -132,7 +207,8 @@ export async function renderMarketingLetter(input: LetterBody, previewHtml?: str
     actions.flatMap((action) => {
       const url = http(action.url)
       return url ? [{ action_url: esc(url), action_label: esc(action.label) }] : []
-    })
+    }),
+    visualStyle.fields.map((field) => field.key)
   )
   const body = [
     input.bodyText,

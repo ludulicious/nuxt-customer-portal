@@ -10,6 +10,7 @@ export const letterFileSchema = z.object({
 })
 export const letterDesignSchema = z.object({
   template: letterTemplateSchema,
+  visualStyleId: z.string().trim().min(1).max(100).optional(),
   preheader: z.string().trim().max(180).optional(),
   eyebrow: z.string().trim().max(90).optional(),
   title: z.string().trim().max(150).optional(),
@@ -18,6 +19,17 @@ export const letterDesignSchema = z.object({
   closing: z.string().trim().max(100).optional(),
   signature: z.string().trim().max(100).optional(),
   appointmentButton: z.string().trim().max(90).optional(),
+  fields: z
+    .record(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(60)
+        .regex(/^[a-z][a-z0-9_]*$/),
+      z.string().max(500).nullable()
+    )
+    .optional(),
   html: layoutHtmlSchema.optional(),
   files: z
     .array(letterFileSchema)

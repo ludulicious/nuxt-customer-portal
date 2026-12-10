@@ -1,77 +1,105 @@
 <script setup lang="ts">
-import {
-  defaultTemplateStyle,
-  templateStyleSchema,
-  type LetterTemplate,
-  type TemplateStyle
-} from '../../../../../shared/letter-design'
+import type { LetterTemplate } from '../../../../../shared/letter-design'
 import {
   starterTemplateDefaults,
   templateVisualStyle,
   type MarketingTemplate
 } from '../../../../../shared/email-templates'
+import { builtInVisualStyleDefaults } from '../../../../../shared/visual-styles'
 import type { EmailKind } from '../../../../../shared/validation'
 
 const api = useMarketing()
+const route = useRoute()
 const { activeOrganizationId } = usePortalSession()
 const { t, locale } = useI18n()
 const language = computed<'nl' | 'en'>(() => (locale.value === 'nl' ? 'nl' : 'en'))
 
-const [styleResult, templatesResult] = await Promise.all([
-  useAsyncData('marketing:template-style:' + activeOrganizationId.value, () =>
-    $fetch<{ style: TemplateStyle; brand: { name: string; accent: string; logo: string } }, string>(
-      '/api/marketing/admin/template-style'
-    )
+const statusFilter = ref<'active' | 'archived'>(route.query.status === 'archived' ? 'archived' : 'active')
+
+const [templatesResult, stylesResult] = await Promise.all([
+  useAsyncData(
+    () => 'marketing:templates:' + activeOrganizationId.value + ':' + statusFilter.value,
+    () => api.templates(undefined, statusFilter.value),
+    { watch: [statusFilter] }
   ),
-  useAsyncData('marketing:templates:' + activeOrganizationId.value, () => api.templates())
+  useAsyncData('marketing:visual-styles:' + activeOrganizationId.value + ':active', () => api.visualStyles('active'))
 ])
 
-const styleData = styleResult.data
 const templates = computed(() => templatesResult.data.value ?? [])
-const loadError = computed(() => Boolean(styleResult.error.value || templatesResult.error.value))
+const visualStyles = computed(() => stylesResult.data.value ?? [])
+const pending = computed(() => templatesResult.pending.value)
+const loadError = computed(() => Boolean(templatesResult.error.value))
 
-const styleState = reactive({ ...defaultTemplateStyle, ...styleData.value?.style })
-const styleSaved = ref(false)
-const styleFailure = ref(false)
-const styleBusy = ref(false)
-watch(styleState, () => {
-  styleSaved.value = false
-})
-async function saveStyle() {
-  styleBusy.value = true
-  styleFailure.value = false
-  try {
-    await $fetch<TemplateStyle, string>('/api/marketing/admin/template-style', { method: 'PUT', body: styleState })
-    await styleResult.refresh()
-    styleSaved.value = true
-  } catch {
-    styleFailure.value = true
-  } finally {
-    styleBusy.value = false
+const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
+const kindFilter = ref<EmailKind | undefined>(
+  route.query.kind === 'marketing' || route.query.kind === 'appointment' || route.query.kind === 'topic-invitation'
+    ? route.query.kind
+    : undefined
+)
+
+const filters = computed(() => [
+  {
+    key: 'kind',
+    placeholder: t('marketing.templates.usedFor'),
+    items: [
+      { value: undefined, label: t('marketing.templates.all') },
+      { value: 'marketing', label: t('marketing.templates.usedForMarketing') },
+      { value: 'appointment', label: t('marketing.templates.usedForAppointment') },
+      { value: 'topic-invitation', label: t('marketing.templates.usedForInvitation') }
+    ]
+  },
+  {
+    key: 'status',
+    placeholder: t('marketing.templates.statusFilter'),
+    items: [
+      { value: 'active', label: t('marketing.templates.statusActive') },
+      { value: 'archived', label: t('marketing.templates.statusArchived') }
+    ]
+  }
+])
+
+function setFilter(key: string, value: string | undefined) {
+  if (key === 'kind') {
+    kindFilter.value =
+      value === 'marketing' || value === 'appointment' || value === 'topic-invitation' ? value : undefined
+  } else if (key === 'status') {
+    statusFilter.value = value === 'archived' ? 'archived' : 'active'
   }
 }
 
-const filter = ref<'all' | EmailKind>('all')
-const filteredTemplates = computed(() =>
-  filter.value === 'all' ? templates.value : templates.value.filter((item) => item.kind === filter.value)
-)
-const filterTabs = computed(() => [
-  { value: 'all' as const, label: t('marketing.templates.all') },
-  { value: 'marketing' as const, label: t('marketing.templates.usedForMarketing') },
-  { value: 'appointment' as const, label: t('marketing.templates.usedForAppointment') },
-  { value: 'topic-invitation' as const, label: t('marketing.templates.usedForInvitation') }
-])
+function clearFilters() {
+  search.value = ''
+  kindFilter.value = undefined
+  statusFilter.value = 'active'
+}
 
 function displayName(item: MarketingTemplate) {
   return item.builtInStarter ? starterTemplateDefaults[item.builtInStarter].name[language.value] : item.name
 }
+
 function subjectPreview(item: MarketingTemplate) {
-  return (
-    item.copy[language.value]?.subject ||
-    item.copy[language.value === 'nl' ? 'en' : 'nl']?.subject ||
-    t('marketing.translationMissing')
-  )
+  return item.copy[language.value].subject || item.copy.en.subject || item.copy.nl.subject
 }
+
+const hasFilters = computed(() => Boolean(search.value.trim() || kindFilter.value || statusFilter.value === 'archived'))
+
+const filteredTemplates = computed(() => {
+  const term = search.value.trim().toLowerCase()
+  return templates.value.filter((item) => {
+    if (kindFilter.value && item.kind !== kindFilter.value) {
+      return false
+    }
+    if (!term) {
+      return true
+    }
+    return (
+      displayName(item).toLowerCase().includes(term) ||
+      item.copy.en.subject.toLowerCase().includes(term) ||
+      item.copy.nl.subject.toLowerCase().includes(term)
+    )
+  })
+})
+
 function kindLabel(kind: EmailKind) {
   return t(
     kind === 'appointment'
@@ -81,15 +109,21 @@ function kindLabel(kind: EmailKind) {
         : 'marketing.templates.usedForMarketing'
   )
 }
-function styleLabel(style: LetterTemplate) {
-  return t(
-    style === 'download'
-      ? 'marketing.templates.styleCover'
-      : style === 'appointment'
-        ? 'marketing.templates.styleSimple'
-        : 'marketing.templates.styleBanner'
-  )
+
+function styleLabelFor(item: MarketingTemplate) {
+  const customId = item.copy.en.design?.visualStyleId ?? item.copy.nl.design?.visualStyleId
+  if (customId) {
+    const found = visualStyles.value.find((style) => style.id === customId)
+    if (found) {
+      return found.builtInRole && found.revision === 0
+        ? builtInVisualStyleDefaults[found.builtInRole].name[language.value]
+        : found.name
+    }
+  }
+  const role = templateVisualStyle(item)
+  return builtInVisualStyleDefaults[role].name[language.value]
 }
+
 function defaultLabel(role: LetterTemplate) {
   return t(
     role === 'download'
@@ -99,204 +133,121 @@ function defaultLabel(role: LetterTemplate) {
         : 'marketing.templates.defaultBadgeMailing'
   )
 }
-function useRouteFor(item: MarketingTemplate) {
-  if (item.kind === 'appointment') {
-    return item.builtInStarter
-      ? '/admin/marketing/workflows/new?start=appointment&template=appointment'
-      : '/admin/marketing/workflows/new?start=appointment&template=' + encodeURIComponent(item.id)
+
+function subtitleFor(item: MarketingTemplate) {
+  const subject = subjectPreview(item)
+  if (item.kind === 'topic-invitation') {
+    return subject
   }
-  const style = templateVisualStyle(item)
-  if (item.defaultFor === 'download' || style === 'download') {
-    return '/admin/marketing/downloads/new?template=' + encodeURIComponent(item.id)
-  }
-  return '/admin/marketing/mailings/new?template=' + encodeURIComponent(item.id)
-}
-function useActionLabel(item: MarketingTemplate) {
-  if (item.kind === 'appointment') {
-    return t('marketing.templates.useInAppointment')
-  }
-  return t(
-    item.defaultFor === 'download' || templateVisualStyle(item) === 'download'
-      ? 'marketing.templates.useInDownload'
-      : 'marketing.templates.useInMailing'
-  )
+  const style = styleLabelFor(item)
+  return subject ? `${subject} · ${style}` : style
 }
 
-const deleteOpen = ref(false)
-const pendingDelete = shallowRef<MarketingTemplate>()
-const deleteBusy = ref(false)
-const deleteError = ref('')
-function promptDelete(item: MarketingTemplate) {
-  deleteError.value = ''
-  pendingDelete.value = item
-  deleteOpen.value = true
-}
-async function confirmDelete() {
-  if (!pendingDelete.value || deleteBusy.value) {
-    return
+function detailLocation(id: string) {
+  const query: Record<string, string> = {}
+  if (search.value.trim()) {
+    query.search = search.value.trim()
   }
-  deleteBusy.value = true
-  deleteError.value = ''
-  try {
-    await api.deleteTemplate(pendingDelete.value.id)
-    deleteOpen.value = false
-    await templatesResult.refresh()
-    await refreshNuxtData('marketing:email-options')
-  } catch (error) {
-    const code = (error as { data?: { data?: { code?: string } } }).data?.data?.code
-    deleteError.value = t(code === 'TEMPLATE_IN_USE' ? 'marketing.templates.inUse' : 'marketing.saveFailed')
-    deleteOpen.value = false
-  } finally {
-    deleteBusy.value = false
+  if (kindFilter.value) {
+    query.kind = kindFilter.value
+  }
+  if (statusFilter.value === 'archived') {
+    query.status = 'archived'
+  }
+  const searchParams = new URLSearchParams(query).toString()
+  const returnTo = searchParams ? `/admin/marketing/templates?${searchParams}` : undefined
+  return {
+    path: '/admin/marketing/templates/' + encodeURIComponent(id),
+    query: returnTo ? { returnTo } : undefined
   }
 }
 </script>
 
 <template>
-  <MarketingWorkspace
+  <ProductsShell
+    class="marketing-collection"
     :title="t('marketing.letters.templates')"
-    :description="t('marketing.templates.subtitle')"
-    back="/admin/marketing/management"
-    :back-label="t('marketing.studio.management')"
+    :subtitle="t('marketing.templates.subtitle')"
+    icon="i-lucide-panels-top-left"
+    constrained
   >
-    <template #actions>
-      <UButton icon="i-lucide-plus" to="/admin/marketing/templates/new">{{ t('marketing.templates.new') }}</UButton>
+    <template #back>
+      <UButton
+        variant="link"
+        color="neutral"
+        size="sm"
+        class="self-start"
+        icon="i-lucide-arrow-left"
+        to="/admin/marketing/management"
+        >{{ t('marketing.studio.management') }}</UButton
+      >
     </template>
 
-    <MarketingAlert v-if="loadError" color="error" class="mb-4" :title="t('marketing.loadFailed')" />
-    <MarketingAlert v-if="deleteError" color="error" class="mb-4" :title="deleteError" />
+    <template #actions>
+      <UButton icon="i-lucide-plus" color="neutral" variant="outline" size="sm" to="/admin/marketing/templates/new">
+        {{ t('marketing.templates.new') }}
+      </UButton>
+    </template>
 
-    <div v-if="!loadError" class="space-y-6">
-      <div class="flex flex-wrap gap-2" role="tablist" :aria-label="t('marketing.templates.usedFor')">
-        <UButton
-          v-for="tab in filterTabs"
-          :key="tab.value"
-          type="button"
-          size="sm"
-          :variant="filter === tab.value ? 'solid' : 'outline'"
-          :color="filter === tab.value ? 'primary' : 'neutral'"
-          :aria-pressed="filter === tab.value"
-          @click="filter = tab.value"
-          >{{ tab.label }}</UButton
+    <template #controls>
+      <PortalListToolbar
+        v-model:search="search"
+        :search-placeholder="t('marketing.search')"
+        :filters="filters"
+        :filter-values="{ kind: kindFilter, status: statusFilter }"
+        @filter="setFilter"
+      />
+      <MarketingAlert v-if="loadError" class="mt-3" color="error" :title="t('marketing.loadFailed')" />
+    </template>
+
+    <div class="space-y-3">
+      <USkeleton v-if="pending" class="h-16" />
+      <template v-else-if="filteredTemplates.length">
+        <MarketingRecordCard
+          v-for="item in filteredTemplates"
+          :key="item.id"
+          :to="detailLocation(item.id)"
+          :title="displayName(item)"
         >
-      </div>
-
-      <div v-if="filteredTemplates.length" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <article v-for="item in filteredTemplates" :key="item.id" class="mk-box flex flex-col justify-between gap-4">
-          <div class="space-y-2.5">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <UBadge color="neutral" variant="subtle">{{ kindLabel(item.kind) }}</UBadge>
+          <p class="mt-0.5 truncate text-sm text-muted">{{ subtitleFor(item) }}</p>
+          <template #status>
+            <div class="flex flex-wrap items-center justify-end gap-1.5">
+              <UBadge v-if="item.archivedAt" color="neutral" variant="outline">{{
+                t('marketing.templates.archivedBadge')
+              }}</UBadge>
               <UBadge v-if="item.defaultFor" color="primary" variant="subtle">{{
                 defaultLabel(item.defaultFor)
               }}</UBadge>
-              <UBadge v-if="item.builtInStarter" color="neutral" variant="outline">{{
-                t('marketing.templates.starter')
-              }}</UBadge>
+              <UBadge color="neutral" variant="subtle">{{ kindLabel(item.kind) }}</UBadge>
               <UBadge v-if="item.html" color="neutral" variant="outline">{{
                 t('marketing.templates.customHtml')
               }}</UBadge>
             </div>
-            <div>
-              <NuxtLink
-                :to="'/admin/marketing/templates/' + encodeURIComponent(item.id)"
-                class="block font-serif text-xl font-semibold text-highlighted hover:text-primary"
-                >{{ displayName(item) }}</NuxtLink
-              >
-              <p class="mt-1 line-clamp-2 text-sm text-muted">{{ subjectPreview(item) }}</p>
-            </div>
-            <p v-if="item.kind !== 'topic-invitation'" class="text-xs text-muted">
-              {{ t('marketing.templates.visualStyle') }}: {{ styleLabel(templateVisualStyle(item)) }}
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2 border-t border-default pt-3">
-            <UButton
-              size="sm"
-              variant="soft"
-              icon="i-lucide-pencil"
-              :to="'/admin/marketing/templates/' + encodeURIComponent(item.id)"
-              >{{ t('marketing.templates.edit') }}</UButton
-            >
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-copy"
-              :to="'/admin/marketing/templates/new?duplicate=' + encodeURIComponent(item.id)"
-              >{{ t('marketing.templates.duplicate') }}</UButton
-            >
-            <UButton
-              v-if="item.kind !== 'topic-invitation'"
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              trailing-icon="i-lucide-arrow-right"
-              :to="useRouteFor(item)"
-              :title="useActionLabel(item)"
-              >{{ t('marketing.letters.useTemplate') }}</UButton
-            >
-            <UButton
-              v-if="!item.builtInStarter"
-              class="ml-auto"
-              size="sm"
-              variant="ghost"
-              color="error"
-              icon="i-lucide-trash-2"
-              :aria-label="t('marketing.templates.delete')"
-              @click="promptDelete(item)"
-            />
-          </div>
-        </article>
-      </div>
-      <p v-else class="mk-box mk-note">{{ t('marketing.templates.empty') }}</p>
-
-      <details v-if="styleData" class="mk-box">
-        <summary class="cursor-pointer font-medium">{{ t('marketing.letters.portalStyle') }}</summary>
-        <MarketingAlert v-if="styleFailure" color="error" class="mt-4" :title="t('marketing.saveFailed')" />
-        <UForm
-          novalidate
-          :schema="templateStyleSchema"
-          :state="styleState"
-          class="mt-5 max-w-lg space-y-5"
-          @submit="saveStyle"
-        >
-          <UFormField name="accent" :label="t('marketing.letters.accent')">
-            <div class="flex items-center gap-2">
-              <UInput
-                type="color"
-                class="w-16"
-                :ui="{ base: 'h-9 cursor-pointer p-1' }"
-                :model-value="styleState.accent || styleData.brand.accent"
-                @update:model-value="styleState.accent = String($event)"
-              />
-              <UButton type="button" variant="link" @click="styleState.accent = null">{{
-                t('marketing.letters.useBrand')
-              }}</UButton>
-            </div>
-          </UFormField>
-          <UFormField name="signature" :label="t('marketing.letters.signature')">
-            <UInput v-model="styleState.signature" :placeholder="styleData.brand.name" class="w-full" />
-          </UFormField>
-          <UFormField :label="t('marketing.letters.banner')">
-            <MarketingArtwork v-model="styleState.bannerId" :label="t('marketing.letters.chooseImage')" />
-          </UFormField>
-          <UFormField :label="t('marketing.letters.cover')">
-            <MarketingArtwork v-model="styleState.coverId" :label="t('marketing.letters.chooseImage')" />
-          </UFormField>
-          <UButton type="submit" :loading="styleBusy">{{ t('marketing.save') }}</UButton>
-          <span v-if="styleSaved" role="status" class="ml-2 text-sm">{{ t('marketing.studio.saved') }}</span>
-        </UForm>
-      </details>
+          </template>
+        </MarketingRecordCard>
+      </template>
+      <UEmpty
+        v-else-if="!loadError"
+        :icon="hasFilters ? 'i-lucide-search' : 'i-lucide-panels-top-left'"
+        :title="hasFilters ? t('marketing.empty') : t('marketing.templates.empty')"
+        :description="hasFilters ? t('marketing.emptyFiltersHelp') : t('marketing.templates.subtitle')"
+        variant="outline"
+        size="lg"
+        class="min-h-60"
+      >
+        <template #actions>
+          <UButton v-if="hasFilters" color="neutral" variant="outline" @click="clearFilters">
+            {{ t('marketing.clearFilters') }}
+          </UButton>
+          <UButton v-else size="lg" icon="i-lucide-plus" to="/admin/marketing/templates/new">
+            {{ t('marketing.templates.new') }}
+          </UButton>
+        </template>
+      </UEmpty>
     </div>
 
-    <ConfirmationModal
-      v-if="deleteOpen && pendingDelete"
-      v-model:open="deleteOpen"
-      title="marketing.templates.delete"
-      message="marketing.templates.deleteConfirm"
-      :message-params="{ name: displayName(pendingDelete) }"
-      confirm-text="marketing.templates.delete"
-      confirm-color="error"
-      @confirm="confirmDelete"
-    />
-  </MarketingWorkspace>
+    <template #footer>
+      <span>{{ t('marketing.records', filteredTemplates.length) }}</span>
+    </template>
+  </ProductsShell>
 </template>

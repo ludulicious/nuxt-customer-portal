@@ -18,6 +18,7 @@ export interface MarketingTemplate {
   html: string | null
   defaultFor: LetterTemplate | null
   isTemplate: boolean
+  archivedAt?: string | null
   revision: number
   builtInStarter?: LetterTemplate
 }

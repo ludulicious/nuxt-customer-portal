@@ -1,4 +1,6 @@
-import { layoutHtmlSchema } from '../../shared/template-html'
+import { validateLayoutHtml } from '../../shared/template-html'
+import { letterTemplateSchema } from '../../shared/letter-design'
+import { visualStyleFieldSchema } from '../../shared/visual-styles'
 import { baseUrl } from '@nuxt-customer-portal/products/server/utils/access'
 import { z } from 'zod'
 import type { EmailCopy } from '../../shared/validation'
@@ -14,15 +16,43 @@ import { resolvePortalEmailBranding } from '@nuxt-customer-portal/core/server/ut
 import { fileLinks } from './files'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 
+const visualStylePreviewSchema = z.object({
+  html: z.string().trim().min(1).max(100_000),
+  accent: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .nullable()
+    .optional(),
+  signature: z.string().trim().max(100).default(''),
+  baseLayout: letterTemplateSchema.default('newsletter'),
+  fields: z.array(visualStyleFieldSchema).max(20).default([])
+})
+
 export const letterProofSchema = marketingEmailPreviewSchema
   .safeExtend({
-    templateHtml: layoutHtmlSchema.optional(),
+    templateHtml: z.string().trim().min(1).max(100_000).optional(),
+    visualStyle: visualStylePreviewSchema.optional(),
     downloadFileIds: z
       .array(z.uuid())
       .max(100)
       .refine((ids) => new Set(ids).size === ids.length)
       .optional(),
     newsletter: z.string().max(120).optional()
+  })
+  .superRefine((value, ctx) => {
+    const extraKeys = value.visualStyle?.fields.map((field) => field.key)
+    if (value.templateHtml) {
+      const issue = validateLayoutHtml(value.templateHtml, extraKeys)
+      if (issue) {
+        ctx.addIssue({ code: 'custom', path: ['templateHtml'], message: issue })
+      }
+    }
+    if (value.visualStyle) {
+      const issue = validateLayoutHtml(value.visualStyle.html, extraKeys)
+      if (issue) {
+        ctx.addIssue({ code: 'custom', path: ['visualStyle', 'html'], message: issue })
+      }
+    }
   })
   .refine((value) => value.kind !== 'topic-invitation' && !!value.subject.trim() && !!value.body.trim())
 export async function proofLetter(storeId: string, input: z.infer<typeof letterProofSchema>) {
@@ -84,10 +114,19 @@ export async function proofLetter(storeId: string, input: z.infer<typeof letterP
       subject: email.subject,
       bodyText: email.body,
       bodyHtml: email.html || '',
-      fallback: 'newsletter',
+      fallback: input.visualStyle?.baseLayout ?? 'newsletter',
       footer: { text: footerText, html: renderDescription(escapeMarkdown(footerText)) }
     },
-    input.templateHtml
+    input.templateHtml,
+    input.visualStyle
+      ? {
+          html: input.visualStyle.html,
+          accent: input.visualStyle.accent ?? null,
+          signature: input.visualStyle.signature,
+          baseLayout: input.visualStyle.baseLayout,
+          fields: input.visualStyle.fields
+        }
+      : undefined
   )
 }
 

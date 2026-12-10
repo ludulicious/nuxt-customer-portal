@@ -14,6 +14,7 @@ import {
   type TemplateContent
 } from '../../shared/letter-design'
 import { defaultLayout, type StoredLayout } from '../../shared/template-html'
+import { resolveVisualStyle } from './visual-styles'
 import { buildStarterTemplate, type MarketingTemplate, type MarketingTemplateInput } from '../../shared/email-templates'
 import type { EmailKind } from '../../shared/validation'
 import type { EmailSnapshot } from '../../shared/types'
@@ -26,10 +27,13 @@ interface TemplateRow {
   html: string | null
   defaultFor: LetterTemplate | null
   isTemplate: boolean
+  archivedAt: Date | string | null
+  hiddenStarter?: LetterTemplate | null
   revision: number
 }
 
-const selectColumns = 'id,name,kind,revision,copy,html,default_for AS "defaultFor",is_template AS "isTemplate"'
+const selectColumns =
+  'id,name,kind,revision,copy,html,default_for AS "defaultFor",is_template AS "isTemplate",archived_at AS "archivedAt",hidden_starter AS "hiddenStarter"'
 
 function collectFileIds(copies: EmailSnapshot[]) {
   return [
@@ -55,17 +59,38 @@ function toTemplate(row: TemplateRow, available?: ReadonlySet<string>): Marketin
     copy: available ? pruneCopyFiles(row.copy, available) : row.copy,
     html: row.html,
     defaultFor: row.defaultFor,
-    isTemplate: row.isTemplate
+    isTemplate: row.isTemplate,
+    archivedAt: row.archivedAt ? new Date(row.archivedAt).toISOString() : null
   }
 }
 
-export async function listEmailTemplates(storeId: string, kind?: EmailKind): Promise<MarketingTemplate[]> {
-  const [saved, legacyLayouts] = await Promise.all([
+export async function listEmailTemplates(
+  storeId: string,
+  kind?: EmailKind,
+  status: 'active' | 'archived' = 'active'
+): Promise<MarketingTemplate[]> {
+  if (status === 'archived') {
+    const archived = await rows<TemplateRow>(
+      `SELECT ${selectColumns} FROM marketing.email_definition
+       WHERE store_id=$1 AND is_template AND archived_at IS NOT NULL AND ($2::text IS NULL OR kind=$2)
+       ORDER BY archived_at DESC, lower(name), id`,
+      [storeId, kind ?? null]
+    )
+    const ids = collectFileIds(archived.map((row) => row.copy))
+    const available = ids.length ? await existingFileIds(storeId, ids) : undefined
+    return archived.map((row) => toTemplate(row, available))
+  }
+
+  const [saved, hiddenRows, legacyLayouts] = await Promise.all([
     rows<TemplateRow>(
       `SELECT ${selectColumns} FROM marketing.email_definition
-       WHERE store_id=$1 AND is_template AND ($2::text IS NULL OR kind=$2)
+       WHERE store_id=$1 AND is_template AND archived_at IS NULL AND ($2::text IS NULL OR kind=$2)
        ORDER BY (default_for IS NULL), lower(name), id`,
       [storeId, kind ?? null]
+    ),
+    rows<{ hiddenStarter: LetterTemplate }>(
+      'SELECT hidden_starter AS "hiddenStarter" FROM marketing.email_definition WHERE store_id=$1 AND hidden_starter IS NOT NULL',
+      [storeId]
     ),
     kind === 'topic-invitation'
       ? Promise.resolve({} as Partial<Record<LetterTemplate, StoredLayout>>)
@@ -75,10 +100,11 @@ export async function listEmailTemplates(storeId: string, kind?: EmailKind): Pro
   const available = ids.length ? await existingFileIds(storeId, ids) : undefined
   const templates = saved.map((row) => toTemplate(row, available))
   const existingDefaults = new Set(templates.map((item) => item.defaultFor).filter(Boolean))
+  const hiddenStarters = new Set(hiddenRows.map((row) => row.hiddenStarter))
   const starters: MarketingTemplate[] = []
   for (const role of letterTemplateSchema.options) {
     const starter = buildStarterTemplate(role, legacyLayouts[role])
-    if ((kind && starter.kind !== kind) || existingDefaults.has(role)) {
+    if ((kind && starter.kind !== kind) || existingDefaults.has(role) || hiddenStarters.has(role)) {
       continue
     }
     starters.push(starter)
@@ -89,6 +115,18 @@ export async function listEmailTemplates(storeId: string, kind?: EmailKind): Pro
 export async function getEmailTemplate(storeId: string, id: string): Promise<MarketingTemplate> {
   const starterRole = templateStarterRole(id)
   if (starterRole) {
+    const [existingHidden] = await rows<TemplateRow>(
+      `SELECT ${selectColumns} FROM marketing.email_definition WHERE store_id=$1 AND hidden_starter=$2`,
+      [storeId, starterRole]
+    )
+    if (existingHidden) {
+      if (!existingHidden.isTemplate) {
+        throw createError({ statusCode: 404, message: 'Template not found' })
+      }
+      const ids = collectFileIds([existingHidden.copy])
+      const available = ids.length ? await existingFileIds(storeId, ids) : undefined
+      return toTemplate(existingHidden, available)
+    }
     const legacy = await emailLayouts(storeId)
     return buildStarterTemplate(starterRole, legacy[starterRole])
   }
@@ -142,8 +180,12 @@ export async function saveEmailTemplate(
     cleanCopy.nl.design?.template ??
     input.defaultFor ??
     (kind === 'appointment' ? 'appointment' : 'newsletter')
+  const visualStyleId = cleanCopy.en.design?.visualStyleId ?? cleanCopy.nl.design?.visualStyleId
+  const resolvedStyle =
+    kind === 'topic-invitation' ? null : await resolveVisualStyle(storeId, visualStyleId, visualStyle)
   const rawHtml = kind === 'topic-invitation' ? null : input.html?.trim() || null
-  const html = rawHtml && rawHtml !== defaultLayout(visualStyle) ? rawHtml : null
+  const inheritedHtml = resolvedStyle?.html.trim() ?? defaultLayout(visualStyle)
+  const html = rawHtml && rawHtml !== inheritedHtml ? rawHtml : null
   const isTemplate = input.isTemplate ?? true
   const defaultFor = kind === 'topic-invitation' || !isTemplate ? null : (input.defaultFor ?? null)
   const starterRole = id ? templateStarterRole(id) : null
@@ -177,7 +219,7 @@ export async function saveEmailTemplate(
         ? await rows<TemplateRow>(
             `UPDATE marketing.email_definition
              SET name=$3, copy=$4, html=$5, default_for=$6, is_template=$9, revision=revision+1
-             WHERE store_id=$1 AND id=$2 AND kind=$7 AND ($8::int IS NULL OR revision=$8)
+             WHERE store_id=$1 AND id=$2 AND kind=$7 AND archived_at IS NULL AND ($8::int IS NULL OR revision=$8)
              RETURNING ${selectColumns}`,
             [
               storeId,
@@ -193,10 +235,20 @@ export async function saveEmailTemplate(
             tx
           )
         : await rows<TemplateRow>(
-            `INSERT INTO marketing.email_definition(id,store_id,name,kind,copy,html,default_for,is_template)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+            `INSERT INTO marketing.email_definition(id,store_id,name,kind,copy,html,default_for,is_template,hidden_starter)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
              RETURNING ${selectColumns}`,
-            [randomUUID(), storeId, input.name.trim(), kind, cleanCopy, html, defaultFor, isTemplate],
+            [
+              randomUUID(),
+              storeId,
+              input.name.trim(),
+              kind,
+              cleanCopy,
+              html,
+              defaultFor,
+              isTemplate,
+              starterRole ?? null
+            ],
             tx
           )
       if (!saved) {
@@ -222,9 +274,73 @@ export async function saveEmailTemplate(
   }
 }
 
+export async function archiveEmailTemplate(storeId: string, id: string): Promise<MarketingTemplate> {
+  const starterRole = templateStarterRole(id)
+  if (starterRole) {
+    const legacy = await emailLayouts(storeId)
+    const starter = buildStarterTemplate(starterRole, legacy[starterRole])
+    const [archived] = await rows<TemplateRow>(
+      `INSERT INTO marketing.email_definition(id,store_id,name,kind,copy,html,default_for,is_template,archived_at,hidden_starter)
+       VALUES($1,$2,$3,$4,$5,$6,NULL,true,now(),$7)
+       ON CONFLICT (store_id, hidden_starter) WHERE hidden_starter IS NOT NULL
+       DO UPDATE SET is_template=true, default_for=NULL, archived_at=COALESCE(marketing.email_definition.archived_at, now()), revision=marketing.email_definition.revision+1
+       RETURNING ${selectColumns}`,
+      [randomUUID(), storeId, starter.name, starter.kind, starter.copy, starter.html, starterRole]
+    )
+    return toTemplate(archived!)
+  }
+  const [archived] = await rows<TemplateRow>(
+    `UPDATE marketing.email_definition
+     SET archived_at=COALESCE(archived_at, now()), default_for=NULL, revision=revision+1
+     WHERE store_id=$1 AND id=$2 AND is_template
+     RETURNING ${selectColumns}`,
+    [storeId, id]
+  )
+  if (!archived) {
+    throw createError({ statusCode: 404, message: 'Template not found' })
+  }
+  return toTemplate(archived)
+}
+
+export async function restoreEmailTemplate(storeId: string, id: string): Promise<MarketingTemplate> {
+  try {
+    const [restored] = await rows<TemplateRow>(
+      `UPDATE marketing.email_definition
+       SET archived_at=NULL, revision=revision+1
+       WHERE store_id=$1 AND id=$2 AND is_template
+       RETURNING ${selectColumns}`,
+      [storeId, id]
+    )
+    if (!restored) {
+      throw createError({ statusCode: 404, message: 'Template not found' })
+    }
+    return toTemplate(restored)
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505') {
+      throw createError({
+        statusCode: 409,
+        message: 'An active template with this name already exists',
+        data: { code: 'DUPLICATE_NAME' }
+      })
+    }
+    throw error
+  }
+}
+
 export async function deleteEmailTemplate(storeId: string, id: string) {
-  if (templateStarterRole(id)) {
-    throw createError({ statusCode: 400, message: 'Built-in templates cannot be deleted' })
+  const starterRole = templateStarterRole(id)
+  if (starterRole) {
+    const legacy = await emailLayouts(storeId)
+    const starter = buildStarterTemplate(starterRole, legacy[starterRole])
+    const [tombstone] = await rows<{ id: string }>(
+      `INSERT INTO marketing.email_definition(id,store_id,name,kind,copy,html,default_for,is_template,archived_at,hidden_starter)
+       VALUES($1,$2,$3,$4,$5,$6,NULL,false,now(),$7)
+       ON CONFLICT (store_id, hidden_starter) WHERE hidden_starter IS NOT NULL
+       DO UPDATE SET is_template=false, default_for=NULL, archived_at=COALESCE(marketing.email_definition.archived_at, now())
+       RETURNING id`,
+      [randomUUID(), storeId, starter.name, starter.kind, starter.copy, starter.html, starterRole]
+    )
+    return tombstone!
   }
   return transaction(async (tx) => {
     const [inUse] = await rows(
@@ -239,14 +355,26 @@ export async function deleteEmailTemplate(storeId: string, id: string) {
         data: { code: 'TEMPLATE_IN_USE' }
       })
     }
+    const [existing] = await rows<{ id: string; hiddenStarter: LetterTemplate | null }>(
+      'SELECT id, hidden_starter AS "hiddenStarter" FROM marketing.email_definition WHERE store_id=$1 AND id=$2',
+      [storeId, id],
+      tx
+    )
+    if (!existing) {
+      throw createError({ statusCode: 404, message: 'Template not found' })
+    }
+    if (existing.hiddenStarter) {
+      await tx.query(
+        'UPDATE marketing.email_definition SET is_template=false, default_for=NULL, archived_at=COALESCE(archived_at, now()) WHERE store_id=$1 AND id=$2',
+        [storeId, id]
+      )
+      return { id: existing.id }
+    }
     const [deleted] = await rows<{ id: string }>(
       'DELETE FROM marketing.email_definition WHERE store_id=$1 AND id=$2 RETURNING id',
       [storeId, id],
       tx
     )
-    if (!deleted) {
-      throw createError({ statusCode: 404, message: 'Template not found' })
-    }
-    return deleted
+    return deleted!
   })
 }

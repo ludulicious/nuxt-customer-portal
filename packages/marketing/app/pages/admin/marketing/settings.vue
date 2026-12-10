@@ -10,6 +10,17 @@ const selectTab = (value: string | number) => navigateTo(String(value))
 
 <template>
   <ProductsShell :title="t('marketing.workspaceSettings')" icon="i-lucide-settings-2">
+    <template #back>
+      <UButton
+        variant="link"
+        color="neutral"
+        size="sm"
+        class="self-start"
+        icon="i-lucide-arrow-left"
+        to="/admin/marketing/management"
+        >{{ t('marketing.studio.management') }}</UButton
+      >
+    </template>
     <UTabs
       :model-value="activeTab"
       :items="tabs"

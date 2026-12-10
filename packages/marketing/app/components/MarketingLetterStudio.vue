@@ -7,6 +7,12 @@ import {
   type LetterDesign,
   type TemplateStyle
 } from '../../shared/letter-design'
+import {
+  builtInVisualStyleDefaults,
+  defaultVisualStyleFields,
+  type VisualStyle,
+  type VisualStyleField
+} from '../../shared/visual-styles'
 import { letterPalette } from '../../shared/letter-palette'
 import type { DownloadFile } from '../../shared/workspace'
 import type { Locale } from '../../shared/types'
@@ -23,18 +29,72 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ select: [files: DownloadFile[]] }>()
 const copy = defineModel<LetterCopy>({ required: true })
+const api = useMarketing()
 const { t } = useI18n()
 const { activeOrganizationId } = usePortalSession()
-const { data: appearance } = await useAsyncData('marketing:template-style:' + activeOrganizationId.value, () =>
-  $fetch<{ style: TemplateStyle; brand: { name: string; accent: string; logo: string } }, string>(
-    '/api/marketing/admin/template-style'
-  )
-)
+const [appearanceResult, visualStylesResult] = await Promise.all([
+  useAsyncData('marketing:template-style:' + activeOrganizationId.value, () =>
+    $fetch<{ style: TemplateStyle; brand: { name: string; accent: string; logo: string } }, string>(
+      '/api/marketing/admin/template-style'
+    )
+  ),
+  useAsyncData('marketing:visual-styles:' + activeOrganizationId.value + ':active', () => api.visualStyles('active'))
+])
+const appearance = appearanceResult.data
+const visualStyles = computed(() => visualStylesResult.data.value ?? [])
 const mode = ref<'write' | 'preview'>(useRoute().query.view === 'preview' ? 'preview' : 'write')
 const isAppointment = computed(() => props.appointment ?? props.context === 'appointment')
 const template = computed<LetterTemplate>(() => copy.value.design?.template ?? props.context ?? 'newsletter')
+const activeVisualStyle = computed<VisualStyle | undefined>(() => {
+  const id = copy.value.design?.visualStyleId
+  if (id) {
+    const byId = visualStyles.value.find((style) => style.id === id)
+    if (byId) {
+      return byId
+    }
+  }
+  return (
+    visualStyles.value.find((style) => style.builtInRole === template.value) ??
+    visualStyles.value.find((style) => style.baseLayout === template.value)
+  )
+})
+const activeBaseLayout = computed<LetterTemplate>(() => activeVisualStyle.value?.baseLayout ?? template.value)
+const activeFields = computed<VisualStyleField[]>(
+  () => activeVisualStyle.value?.fields ?? defaultVisualStyleFields(activeBaseLayout.value, appearance.value?.style)
+)
+const fieldMap = computed(() => new Map(activeFields.value.map((item) => [item.key, item])))
+const hasField = (key: string) => fieldMap.value.has(key)
+
+const INLINE_SHEET_KEYS = new Set(['eyebrow', 'title', 'subtitle', 'closing', 'signature'])
+const panelFields = computed(() =>
+  activeFields.value.filter(
+    (item) => item.type === 'image' || item.type === 'color' || !INLINE_SHEET_KEYS.has(item.key)
+  )
+)
+
+const styleDisplayName = (style: VisualStyle) =>
+  style.builtInRole && style.revision === 0
+    ? builtInVisualStyleDefaults[style.builtInRole].name[props.language]
+    : style.name
+
+const styleSelectItems = computed(() =>
+  visualStyles.value.length
+    ? visualStyles.value.map((style) => ({ value: style.id, label: styleDisplayName(style) }))
+    : [
+        { value: 'builtin:newsletter', label: t('marketing.templates.styleBanner') },
+        { value: 'builtin:download', label: t('marketing.templates.styleCover') },
+        { value: 'builtin:appointment', label: t('marketing.templates.styleSimple') }
+      ]
+)
+
 function setDesign(part: Partial<LetterDesign>) {
-  const merged: LetterDesign = { ...copy.value.design, template: template.value, ...part }
+  const merged: LetterDesign = { ...copy.value.design, template: activeBaseLayout.value, ...part }
+  if (merged.fields) {
+    const cleanedFields = Object.fromEntries(
+      Object.entries(merged.fields).filter(([, value]) => value !== undefined && value !== '')
+    )
+    merged.fields = Object.keys(cleanedFields).length ? cleanedFields : undefined
+  }
   const design = Object.fromEntries(
     Object.entries(merged).filter(
       ([, value]) => value !== undefined && value !== '' && !(Array.isArray(value) && !value.length)
@@ -42,15 +102,48 @@ function setDesign(part: Partial<LetterDesign>) {
   ) as LetterDesign
   copy.value = { ...copy.value, design }
 }
-function selectTemplate(kind: LetterTemplate) {
+
+function selectVisualStyle(styleId: string) {
+  const found = visualStyles.value.find((style) => style.id === styleId)
+  const kind: LetterTemplate =
+    found?.baseLayout ??
+    (styleId === 'builtin:download' ? 'download' : styleId === 'builtin:appointment' ? 'appointment' : 'newsletter')
   const saved = props.defaults?.[template.value]?.[props.language] ?? newLetterCopy(template.value, props.language)
   const blank = !copy.value.subject && !copy.value.body && !copy.value.design
   if (props.defaults && (blank || JSON.stringify(copy.value) === JSON.stringify(saved))) {
-    copy.value = structuredClone(toRaw(props.defaults[kind]?.[props.language] ?? newLetterCopy(kind, props.language)))
+    const nextCopy = structuredClone(
+      toRaw(props.defaults[kind]?.[props.language] ?? newLetterCopy(kind, props.language))
+    )
+    copy.value = {
+      ...nextCopy,
+      design: { ...nextCopy.design, template: kind, visualStyleId: styleId }
+    }
   } else {
-    setDesign({ template: kind })
+    setDesign({ template: kind, visualStyleId: styleId })
   }
 }
+
+function customFieldValue(key: string) {
+  if (key === 'artwork_url') {
+    return copy.value.design?.imageId
+  }
+  return copy.value.design?.fields?.[key]
+}
+
+function setCustomFieldValue(key: string, value: string | null | undefined) {
+  if (key === 'artwork_url') {
+    setDesign({ imageId: value === '' ? undefined : (value as string | null | undefined) })
+    return
+  }
+  const nextFields = { ...copy.value.design?.fields }
+  if (value === undefined || value === '') {
+    Reflect.deleteProperty(nextFields, key)
+  } else {
+    nextFields[key] = value
+  }
+  setDesign({ fields: nextFields })
+}
+
 function field(key: 'title' | 'eyebrow' | 'subtitle' | 'closing' | 'signature' | 'preheader' | 'appointmentButton') {
   return computed({
     get: () => copy.value.design?.[key],
@@ -81,34 +174,54 @@ function labelFile(id: string, label: string) {
   })
 }
 const imageId = computed({ get: () => copy.value.design?.imageId, set: (v) => setDesign({ imageId: v }) })
-const defaultImage = computed(() =>
-  template.value === 'download'
+const defaultImage = computed(() => {
+  const artworkField = fieldMap.value.get('artwork_url')
+  if (artworkField) {
+    return artworkField.defaultValue ?? null
+  }
+  return activeBaseLayout.value === 'download'
     ? appearance.value?.style.coverId
-    : template.value === 'newsletter'
+    : activeBaseLayout.value === 'newsletter'
       ? appearance.value?.style.bannerId
       : null
-)
+})
 const displayImage = computed(() => (imageId.value === undefined ? defaultImage.value : imageId.value))
-const accent = computed(() => appearance.value?.style.accent || appearance.value?.brand.accent || '#534369')
+const accent = computed(() => {
+  const customAccent = fieldMap.value.get('accent')?.type === 'color' ? customFieldValue('accent') : undefined
+  if (customAccent && /^#[0-9a-f]{6}$/i.test(customAccent)) {
+    return customAccent
+  }
+  return (
+    activeVisualStyle.value?.accent || appearance.value?.style.accent || appearance.value?.brand.accent || '#534369'
+  )
+})
 const palette = computed(() => letterPalette(accent.value))
 const nl = computed(() => props.language === 'nl')
-const styleOpen = ref(false)
 const inlineField = {
   root: 'block w-full min-w-0',
   base: 'w-full rounded-none border-0 bg-transparent! p-0 text-inherit! placeholder:text-inherit shadow-none'
 }
-const sectionLabel = computed(() =>
-  isAppointment.value
-    ? nl.value
-      ? 'Voorbereiding op afspraak'
-      : 'Appointment preparation'
-    : template.value === 'download'
+const sectionLabel = computed(
+  () =>
+    fieldMap.value.get('eyebrow')?.defaultValue ||
+    (isAppointment.value
       ? nl.value
-        ? 'Je downloads'
-        : 'Your downloads'
-      : nl.value
-        ? 'Nieuwsbrief'
-        : 'Newsletter'
+        ? 'Voorbereiding op afspraak'
+        : 'Appointment preparation'
+      : activeBaseLayout.value === 'download'
+        ? nl.value
+          ? 'Je downloads'
+          : 'Your downloads'
+        : nl.value
+          ? 'Nieuwsbrief'
+          : 'Newsletter')
+)
+const defaultSignaturePlaceholder = computed(
+  () =>
+    fieldMap.value.get('signature')?.defaultValue ||
+    activeVisualStyle.value?.signature ||
+    appearance.value?.style.signature ||
+    appearance.value?.brand.name
 )
 </script>
 
@@ -133,15 +246,11 @@ const sectionLabel = computed(() =>
       </div>
       <USelect
         v-if="!context"
-        :model-value="template"
+        :model-value="activeVisualStyle?.id ?? 'builtin:' + activeBaseLayout"
         :aria-label="t('marketing.templates.visualStyle')"
-        class="w-44 shrink-0"
-        :items="[
-          { value: 'newsletter', label: t('marketing.templates.styleBanner') },
-          { value: 'download', label: t('marketing.templates.styleCover') },
-          { value: 'appointment', label: t('marketing.templates.styleSimple') }
-        ]"
-        @update:model-value="selectTemplate($event as LetterTemplate)"
+        class="w-48 shrink-0"
+        :items="styleSelectItems"
+        @update:model-value="selectVisualStyle(String($event))"
       />
     </div>
     <template v-if="layoutEditor || mode === 'write'">
@@ -152,15 +261,15 @@ const sectionLabel = computed(() =>
         <UFormField :label="t('marketing.letters.preheader')"><UInput v-model="preheader" class="w-full" /></UFormField>
       </div>
       <div class="letter-sheet">
-        <div class="letter-brand" :class="{ 'justify-center': template === 'newsletter' }">
+        <div class="letter-brand" :class="{ 'justify-center': activeBaseLayout === 'newsletter' }">
           <img v-if="appearance?.brand.logo" :src="appearance.brand.logo" :alt="appearance.brand.name" />
           <b v-else>{{ appearance?.brand.name }}</b>
         </div>
         <div
           class="letter-head"
-          :class="'layout-' + template"
+          :class="'layout-' + activeBaseLayout"
           :style="
-            template === 'newsletter' && displayImage
+            activeBaseLayout === 'newsletter' && displayImage
               ? {
                   color: '#fff',
                   backgroundImage:
@@ -171,38 +280,41 @@ const sectionLabel = computed(() =>
         >
           <div class="letter-head-copy">
             <UInput
+              v-if="hasField('eyebrow')"
               v-model="eyebrow"
               variant="none"
               :ui="inlineField"
               :placeholder="sectionLabel"
-              :aria-label="t('marketing.letters.eyebrow')"
+              :aria-label="fieldMap.get('eyebrow')?.label || t('marketing.letters.eyebrow')"
               class="letter-eyebrow"
               maxlength="90"
             />
             <UTextarea
+              v-if="hasField('title')"
               v-model="title"
               autoresize
               :rows="1"
               variant="none"
               :ui="inlineField"
-              :placeholder="copy.subject || t('marketing.letters.title')"
-              :aria-label="t('marketing.letters.title')"
+              :placeholder="fieldMap.get('title')?.defaultValue || copy.subject || t('marketing.letters.title')"
+              :aria-label="fieldMap.get('title')?.label || t('marketing.letters.title')"
               class="letter-title"
               maxlength="150"
             />
             <UTextarea
+              v-if="hasField('subtitle')"
               v-model="subtitle"
               autoresize
               :rows="1"
               variant="none"
               :ui="inlineField"
-              :placeholder="t('marketing.letters.subtitle')"
-              :aria-label="t('marketing.letters.subtitle')"
+              :placeholder="fieldMap.get('subtitle')?.defaultValue || t('marketing.letters.subtitle')"
+              :aria-label="fieldMap.get('subtitle')?.label || t('marketing.letters.subtitle')"
               class="letter-subtitle"
               maxlength="150"
             />
           </div>
-          <div v-if="template === 'download'" class="letter-cover">
+          <div v-if="activeBaseLayout === 'download'" class="letter-cover">
             <img v-if="displayImage" :src="'/api/marketing/admin/artwork/' + displayImage" alt="" /><span v-else>{{
               title || copy.subject || sectionLabel
             }}</span>
@@ -228,64 +340,71 @@ const sectionLabel = computed(() =>
           <UFormField v-if="isAppointment" :label="t('marketing.letters.appointmentButton')"
             ><UInput v-model="appointmentButton" :placeholder="t('marketing.letters.appointmentLink')"
           /></UFormField>
-          <div class="letter-sign">
+          <div v-if="hasField('closing') || hasField('signature')" class="letter-sign">
             <UInput
+              v-if="hasField('closing')"
               v-model="closing"
               variant="none"
               :ui="inlineField"
-              :placeholder="nl ? 'Hartelijks,' : 'Warm regards,'"
-              :aria-label="t('marketing.letters.closing')"
+              :placeholder="fieldMap.get('closing')?.defaultValue || (nl ? 'Hartelijks,' : 'Warm regards,')"
+              :aria-label="fieldMap.get('closing')?.label || t('marketing.letters.closing')"
               maxlength="100"
             /><UInput
+              v-if="hasField('signature')"
               v-model="signature"
               variant="none"
               :ui="inlineField"
-              :placeholder="appearance?.style.signature || appearance?.brand.name"
-              :aria-label="t('marketing.letters.signature')"
+              :placeholder="defaultSignaturePlaceholder"
+              :aria-label="fieldMap.get('signature')?.label || t('marketing.letters.signature')"
               maxlength="100"
             />
           </div>
         </div>
       </div>
-      <div
-        v-if="template !== 'appointment'"
-        class="rounded-lg border border-default px-3.5 py-2.5"
-        :class="styleOpen || layoutEditor ? 'space-y-3' : ''"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <UButton
-            v-if="!layoutEditor"
-            type="button"
-            icon="i-lucide-image"
-            variant="ghost"
-            color="neutral"
-            size="sm"
-            :aria-expanded="styleOpen"
-            @click="styleOpen = !styleOpen"
-            >{{ t(template === 'download' ? 'marketing.letters.cover' : 'marketing.letters.banner') }}</UButton
-          >
-          <span v-else class="text-sm font-medium">{{
-            t(template === 'download' ? 'marketing.letters.cover' : 'marketing.letters.banner')
-          }}</span>
-          <UButton
-            v-if="(styleOpen || layoutEditor) && imageId !== undefined"
-            type="button"
-            variant="link"
-            size="sm"
-            @click="imageId = undefined"
-            >{{ t('marketing.visual.portalImage') }}</UButton
-          >
+
+      <div v-if="panelFields.length" class="space-y-3 rounded-lg border border-default px-4 py-3.5">
+        <p class="text-xs font-medium uppercase tracking-wide text-muted">
+          {{ t('marketing.visualStyles.customFieldsHeading') }}
+        </p>
+        <div v-for="item in panelFields" :key="item.key" class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-medium">{{ item.label }}</span>
+            <UButton
+              v-if="customFieldValue(item.key) !== undefined"
+              type="button"
+              variant="link"
+              size="xs"
+              @click="setCustomFieldValue(item.key, undefined)"
+              >{{ t('marketing.visualStyles.useDefault') }}</UButton
+            >
+          </div>
+          <MarketingArtwork
+            v-if="item.type === 'image'"
+            :model-value="customFieldValue(item.key)"
+            :fallback="item.defaultValue ?? null"
+            :label="t('marketing.letters.chooseImage')"
+            @update:model-value="setCustomFieldValue(item.key, $event)"
+          />
+          <div v-else-if="item.type === 'color'" class="flex items-center gap-2">
+            <UInput
+              type="color"
+              class="w-16"
+              :ui="{ base: 'h-9 cursor-pointer p-1' }"
+              :model-value="customFieldValue(item.key) || item.defaultValue || accent"
+              @update:model-value="setCustomFieldValue(item.key, String($event))"
+            />
+            <span class="font-mono text-xs text-muted">{{
+              customFieldValue(item.key) || item.defaultValue || accent
+            }}</span>
+          </div>
+          <UInput
+            v-else
+            :model-value="customFieldValue(item.key) ?? ''"
+            :placeholder="item.defaultValue || ''"
+            class="w-full"
+            @update:model-value="setCustomFieldValue(item.key, String($event))"
+          />
         </div>
-        <MarketingArtwork
-          v-if="styleOpen || layoutEditor"
-          v-model="imageId"
-          :fallback="defaultImage"
-          :label="
-            layoutEditor
-              ? t(template === 'download' ? 'marketing.visual.chooseCover' : 'marketing.visual.chooseBanner')
-              : t('marketing.letters.chooseImage')
-          "
-        />
       </div>
     </template>
     <MarketingLetter

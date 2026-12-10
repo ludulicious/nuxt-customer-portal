@@ -247,7 +247,7 @@ export const listMarketingEmails = (storeId: string, query: Query) =>
   )
 export const listMarketingEmailOptions = (storeId: string) =>
   rows<MarketingEmailOption>(
-    'SELECT id,name,kind FROM marketing.email_definition WHERE store_id=$1 ORDER BY lower(name),id',
+    'SELECT id,name,kind FROM marketing.email_definition WHERE store_id=$1 AND is_template AND archived_at IS NULL ORDER BY lower(name),id',
     [storeId]
   )
 export const listBroadcasts = (storeId: string, query: Query) =>
