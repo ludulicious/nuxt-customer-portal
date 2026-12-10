@@ -112,6 +112,8 @@ test('completed order consent, workflow enrollment, broadcasts and delivery', { 
     await db.query(await readFile(new URL('../migrations/0017_email_templates.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0018_sequence_step_emails.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../migrations/0019_smtp_sender.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0020_template_archive.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../migrations/0021_visual_styles.sql', import.meta.url), 'utf8'))
     pool = (await import('@nuxt-customer-portal/core/server/utils/db')).pool
     const consent = await import('../server/utils/consent')
     const repository = await import('../server/utils/repository')

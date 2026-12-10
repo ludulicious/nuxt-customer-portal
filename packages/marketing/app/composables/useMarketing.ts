@@ -1,5 +1,6 @@
 import type { LetterTemplate, TemplateContent } from '../../shared/letter-design'
 import type { MarketingTemplate, MarketingTemplateInput } from '../../shared/email-templates'
+import type { VisualStyle, VisualStyleInput } from '../../shared/visual-styles'
 import type {
   EmailKind,
   BroadcastInput,
@@ -57,15 +58,36 @@ type Resource = {
 }
 const path = '/api/marketing/admin'
 export const useMarketing = () => ({
-  templates: (kind?: EmailKind) =>
-    $fetch<MarketingTemplate[], string>(path + '/templates', { query: kind ? { kind } : undefined }),
+  templates: (kind?: EmailKind, status: 'active' | 'archived' = 'active') =>
+    $fetch<MarketingTemplate[], string>(path + '/templates', {
+      query: { ...(kind ? { kind } : {}), ...(status === 'archived' ? { status } : {}) }
+    }),
   template: (id: string) => $fetch<MarketingTemplate, string>(`${path}/templates/${encodeURIComponent(id)}`),
   createTemplate: (body: MarketingTemplateInput) =>
     $fetch<MarketingTemplate, string>(path + '/templates', { method: 'POST', body }),
   updateTemplate: (id: string, body: MarketingTemplateInput) =>
     $fetch<MarketingTemplate, string>(`${path}/templates/${encodeURIComponent(id)}`, { method: 'PUT', body }),
+  archiveTemplate: (id: string) =>
+    $fetch<MarketingTemplate, string>(`${path}/templates/${encodeURIComponent(id)}/archive`, { method: 'POST' }),
+  restoreTemplate: (id: string) =>
+    $fetch<MarketingTemplate, string>(`${path}/templates/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
   deleteTemplate: (id: string) =>
     $fetch<{ id: string }, string>(`${path}/templates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  visualStyles: (status: 'active' | 'archived' = 'active') =>
+    $fetch<VisualStyle[], string>(path + '/visual-styles', {
+      query: status === 'archived' ? { status } : undefined
+    }),
+  visualStyle: (id: string) => $fetch<VisualStyle, string>(`${path}/visual-styles/${encodeURIComponent(id)}`),
+  createVisualStyle: (body: VisualStyleInput) =>
+    $fetch<VisualStyle, string>(path + '/visual-styles', { method: 'POST', body }),
+  updateVisualStyle: (id: string, body: VisualStyleInput) =>
+    $fetch<VisualStyle, string>(`${path}/visual-styles/${encodeURIComponent(id)}`, { method: 'PUT', body }),
+  archiveVisualStyle: (id: string) =>
+    $fetch<VisualStyle, string>(`${path}/visual-styles/${encodeURIComponent(id)}/archive`, { method: 'POST' }),
+  restoreVisualStyle: (id: string) =>
+    $fetch<VisualStyle, string>(`${path}/visual-styles/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  deleteVisualStyle: (id: string) =>
+    $fetch<{ id: string }, string>(`${path}/visual-styles/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   templateContent: (kind: LetterTemplate) =>
     $fetch<TemplateContent, string>(path + '/template-content', { query: { kind } }),
   record: (resource: MarketingResource, id: string) =>

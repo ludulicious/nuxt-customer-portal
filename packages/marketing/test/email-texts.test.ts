@@ -10,6 +10,8 @@ import {
   type TemplateContent
 } from '../shared/letter-design'
 import { buildStarterTemplate, marketingTemplateSchema } from '../shared/email-templates'
+import { buildBuiltInVisualStyle, slugifyVisualStyleFieldKey, visualStyleSchema } from '../shared/visual-styles'
+import { defaultLayout, renderLayout, validateLayoutHtml } from '../shared/template-html'
 import { marketingEmailExamples } from '../shared/email-placeholders'
 import {
   broadcastSchema,
@@ -285,4 +287,84 @@ test('marketing sender schema accepts both Resend and SMTP configurations', () =
     }).success,
     false
   )
+})
+
+test('visual styles validate custom fields, placeholder keys, and custom HTML rendering', () => {
+  const banner = buildBuiltInVisualStyle('newsletter')
+  assert.equal(banner.id, 'builtin:newsletter')
+  assert.ok(banner.fields.some((f) => f.key === 'artwork_url' && f.type === 'image'))
+  assert.equal(slugifyVisualStyleFieldKey('Hero Photo Caption!'), 'hero_photo_caption')
+  assert.equal(slugifyVisualStyleFieldKey('2026 Banner'), 'field_2026_banner')
+
+  const customHtml =
+    '<section style="border-color:{{promo_color}}"><h2>{{title}}</h2><p>{{promo_tagline}}</p>{{body}}{{footer}}</section>'
+  assert.equal(validateLayoutHtml(customHtml, ['promo_color', 'promo_tagline']), null)
+  assert.match(validateLayoutHtml(customHtml) ?? '', /promo_color/)
+
+  assert.equal(
+    visualStyleSchema.safeParse({
+      name: 'Workshop promo',
+      baseLayout: 'newsletter',
+      html: customHtml,
+      fields: [
+        { key: 'promo_color', type: 'color', label: 'Promo border', defaultValue: '#6d28d9' },
+        { key: 'promo_tagline', type: 'text', label: 'Promo tagline', defaultValue: 'Spring edition' }
+      ]
+    }).success,
+    true
+  )
+
+  assert.equal(
+    visualStyleSchema.safeParse({
+      name: 'Duplicate field keys',
+      baseLayout: 'newsletter',
+      html: defaultLayout('newsletter'),
+      fields: [
+        { key: 'note', type: 'text', label: 'Note 1' },
+        { key: 'note', type: 'text', label: 'Note 2' }
+      ]
+    }).success,
+    false
+  )
+
+  const rendered = renderLayout(
+    customHtml,
+    {
+      locale: 'en',
+      subject: 'Hello',
+      preheader: '',
+      brand_name: 'Studio',
+      brand_tagline: '',
+      brand_primary_color: '#6d28d9',
+      brand_logo: '',
+      brand_logo_light: '',
+      brand_logo_dark: '',
+      brand_icon_light: '',
+      brand_icon_dark: '',
+      current_year: '2026',
+      brand_logo_url: '',
+      accent: '#6d28d9',
+      accent_text: '#6d28d9',
+      on_accent: '#ffffff',
+      pale: '#f5f3ff',
+      edge: '#ddd6fe',
+      banner_color: '#6d28d9',
+      banner_text: '#ffffff',
+      artwork_url: '',
+      eyebrow: '',
+      title: 'Workshop',
+      subtitle: '',
+      body: '<p>Body</p>',
+      closing: '',
+      signature: '',
+      appointment_details: '',
+      footer: '<footer>Foot</footer>',
+      promo_color: '#112233',
+      promo_tagline: 'Limited seats'
+    },
+    [],
+    ['promo_color', 'promo_tagline']
+  )
+  assert.match(rendered, /border-color:#112233/)
+  assert.match(rendered, /Limited seats/)
 })

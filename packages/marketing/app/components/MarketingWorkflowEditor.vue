@@ -48,8 +48,6 @@ const props = defineProps<{
 const emit = defineEmits<{ save: [workflow: WorkflowDraftInput, intent: 'draft' | 'publish' | 'save']; cancel: [] }>()
 const { t } = useI18n()
 const previewOpen = ref(false)
-const purposeOpen = ref(false)
-const purposePicker = useTemplateRef('purposePicker')
 const canSaveDraft = computed(() => !props.workflow || props.workflow.draft)
 const publishing = ref(false)
 const requireCompleteWorkflow = computed(() => !canSaveDraft.value || publishing.value)
@@ -273,6 +271,19 @@ const actionOptions = computed(() => [
   { value: 'email' as const, label: t('marketing.emailAction') },
   { value: 'add-to-segment' as const, label: t('marketing.segmentAction') }
 ])
+const sequenceKindOptions = computed(() => [
+  {
+    value: 'checkout',
+    label: t('marketing.consentWorkflow'),
+    description: t('marketing.consentWorkflowDescription')
+  },
+  {
+    value: 'appointment',
+    label: t('marketing.appointmentWorkflow'),
+    description: t('marketing.appointmentWorkflowDescription'),
+    disabled: props.appointmentProducts === null
+  }
+])
 const blockName = (step: DraftBlock) =>
   t(
     step.type === 'wait'
@@ -332,10 +343,6 @@ function removeStep(index: number) {
   state.steps.splice(index, 1)
   workflowForm.value?.clear(/^steps\./)
 }
-function chooseConsentPurpose() {
-  purposePicker.value?.triggerRef?.focus()
-  purposeOpen.value = true
-}
 function chooseSaveIntent(event: SubmitEvent) {
   publishing.value = canSaveDraft.value && event.submitter?.getAttribute('value') === 'publish'
 }
@@ -385,41 +392,15 @@ function submit(workflow: WorkflowDraftInput) {
         <UInput v-model="state.name" class="w-full" />
       </UFormField>
       <UFormField name="kind" :label="t('marketing.workflowTriggerType')" required>
-        <USelect
+        <URadioGroup
           v-model="state.kind"
           :disabled="!canSaveDraft"
-          :items="[
-            { value: 'checkout', label: t('marketing.consentWorkflow') },
-            { value: 'appointment', label: t('marketing.appointmentWorkflow'), disabled: appointmentProducts === null }
-          ]"
-          class="w-full sm:w-72"
+          :items="sequenceKindOptions"
+          variant="card"
+          orientation="horizontal"
+          :ui="{ fieldset: 'grid gap-3 sm:grid-cols-2' }"
         />
       </UFormField>
-      <UFormField
-        v-if="!appointment"
-        name="purposeId"
-        :label="t('marketing.purpose')"
-        :description="t('marketing.workflowPurposeHelp')"
-        :required="requireCompleteWorkflow"
-      >
-        <USelectMenu
-          ref="purposePicker"
-          v-model:open="purposeOpen"
-          v-model="state.purposeId"
-          :items="purposes.map((purpose) => ({ value: purpose.id, label: purpose.name }))"
-          value-key="value"
-          :placeholder="t('marketing.choosePurpose')"
-          :aria-label="t('marketing.purpose')"
-          class="w-full"
-        />
-      </UFormField>
-      <MarketingAlert v-if="!appointment && !purposes.length" color="warning" :title="t('marketing.purposeRequired')">
-        <template #actions>
-          <UButton color="neutral" variant="outline" size="sm" to="/admin/marketing/purposes">{{
-            t('marketing.purposes')
-          }}</UButton>
-        </template>
-      </MarketingAlert>
       <aside v-if="appointment" class="rounded-xl border border-success/20 bg-success/5 p-4">
         <strong>{{ t('marketing.whenBooked') }}</strong>
         <p class="mt-1 text-sm text-muted">{{ t('marketing.studio.bookingConfirmation') }}</p>
@@ -438,7 +419,7 @@ function submit(workflow: WorkflowDraftInput) {
                     aria-hidden="true"
                   />
                   <div>
-                    <h3 class="font-semibold">{{ t('marketing.appointmentWorkflow') }}</h3>
+                    <h3 class="font-semibold">{{ t('marketing.appointmentStartTitle') }}</h3>
                     <p class="text-sm text-muted">{{ t('marketing.appointmentWorkflowHelp') }}</p>
                   </div>
                 </div>
@@ -472,13 +453,13 @@ function submit(workflow: WorkflowDraftInput) {
               <MarketingWorkflowTriggers
                 v-else
                 v-model="state.triggers"
+                v-model:purpose-id="state.purposeId"
                 v-model:signup-triggers="state.signupTriggers"
+                :purposes="purposes"
+                :require-purpose="requireCompleteWorkflow"
                 :forms="compatibleForms"
                 :signup-forms="signupForms"
-                :purpose-id="state.purposeId"
-                :has-purposes="!!purposes.length"
                 :busy="busy"
-                @choose-purpose="chooseConsentPurpose"
               />
             </li>
             <li

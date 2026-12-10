@@ -51,11 +51,18 @@ const actionMarkup = `<table role="presentation" cellpadding="0" cellspacing="0"
 </table>`
 const actionBlock = /{{\s*#each\s+actions\s*}}([\s\S]*?){{\s*\/each\s*}}/g
 
-function parseLayout(source: string) {
+function parseLayout(source: string, extraFields?: Iterable<string>) {
   const repeats: string[] = []
-  const allowed = new Set(fields)
+  const allowed = new Set<string>(fields)
+  const allowedInAction = new Set<string>(actionFields)
+  if (extraFields) {
+    for (const key of extraFields) {
+      allowed.add(key)
+      allowedInAction.add(key)
+    }
+  }
   const layout = source.replace(actionBlock, (_, markup: string) => {
-    validateEmailTemplateSyntax(markup, actionFields)
+    validateEmailTemplateSyntax(markup, allowedInAction)
     if (!/{{\s*action_url\s*}}/.test(markup)) {
       throw new Error('missingActionUrl')
     }
@@ -71,8 +78,24 @@ function parseLayout(source: string) {
   if (/{{[^}]*$/.test(layout)) {
     throw new Error('incomplete')
   }
-  return { layout, repeats, allowed }
+  return { layout, repeats, allowed, allowedInAction }
 }
+
+export function validateLayoutHtml(source: string, extraFields?: Iterable<string>): string | null {
+  if (!source.trim()) {
+    return 'invalid'
+  }
+  if (source.length > 100_000) {
+    return 'tooLong'
+  }
+  try {
+    parseLayout(source, extraFields)
+    return null
+  } catch (error) {
+    return error instanceof Error ? error.message : 'invalid'
+  }
+}
+
 export const layoutHtmlSchema = z
   .string()
   .trim()
@@ -89,10 +112,17 @@ export const layoutHtmlSchema = z
     }
   })
 
-export function renderLayout(source: string, values: Omit<LayoutValues, 'actions'>, actions: LayoutAction[]) {
-  const { layout, repeats, allowed } = parseLayout(source)
+export function renderLayout(
+  source: string,
+  values: Omit<LayoutValues, 'actions'> & Record<string, string>,
+  actions: LayoutAction[],
+  extraFields?: Iterable<string>
+) {
+  const { layout, repeats, allowed, allowedInAction } = parseLayout(source, extraFields)
   const drawButtons = (markup: string) =>
-    actions.map((action) => renderEmailTemplate(markup, { ...values, actions: '', ...action }, actionFields)).join('\n')
+    actions
+      .map((action) => renderEmailTemplate(markup, { ...values, actions: '', ...action }, allowedInAction))
+      .join('\n')
   const buttons = drawButtons(actionMarkup)
   const slots: Record<string, string> = { ...values, actions: buttons }
   repeats.forEach((markup, index) => {

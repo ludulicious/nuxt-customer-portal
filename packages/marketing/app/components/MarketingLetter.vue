@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { z } from 'zod'
 import type { LetterCopy } from '../../shared/letter-design'
+import type { VisualStyle } from '../../shared/visual-styles'
 import type { Locale, MarketingEmailPreview } from '../../shared/types'
 
 const props = defineProps<{
@@ -10,9 +11,11 @@ const props = defineProps<{
   newsletter?: string
   invalidLayout?: boolean
   templateHtml?: string
+  visualStyle?: Pick<VisualStyle, 'html' | 'accent' | 'signature' | 'fields' | 'baseLayout'>
   appointment?: boolean
 }>()
 const { t } = useI18n()
+const toast = useToast()
 const mobile = ref(false)
 const message = shallowRef<MarketingEmailPreview>()
 const failure = ref(false)
@@ -23,18 +26,17 @@ const source = computed(() => ({
   kind: props.appointment ? 'appointment' : 'marketing',
   downloadFileIds: props.fileIds,
   templateHtml: props.templateHtml,
+  visualStyle: props.visualStyle,
   newsletter: props.newsletter
 }))
 const proofOpen = ref(false),
   proofBusy = ref(false),
-  sentTo = ref(''),
   proofError = ref('')
 const proof = reactive({ to: '' }),
   proofSchema = z.object({ to: z.email() })
 let requestId = ''
 function openProof() {
   proofError.value = ''
-  sentTo.value = ''
   requestId = crypto.randomUUID()
   proofOpen.value = true
 }
@@ -56,8 +58,8 @@ async function sendProof() {
       method: 'POST',
       body: { letter: source.value, to: proof.to, requestId }
     })
-    sentTo.value = proof.to
     proofOpen.value = false
+    toast.add({ title: t('marketing.letters.sent', { address: proof.to }), color: 'success' })
   } catch (e) {
     proofError.value = t(
       (e as { statusCode?: number }).statusCode === 409 ? 'marketing.letters.noSender' : 'marketing.letters.sendFailed'
@@ -146,9 +148,6 @@ onScopeDispose(() => {
         >{{ t('marketing.letters.testSend') }}</UButton
       >
     </div>
-    <p v-if="sentTo" role="status" class="mb-3 text-sm text-success">
-      {{ t('marketing.letters.sent', { address: sentTo }) }}
-    </p>
     <UModal v-if="proofOpen" v-model:open="proofOpen" :title="t('marketing.letters.testSend')"
       ><template #body
         ><UForm :schema="proofSchema" :state="proof" novalidate class="space-y-4" @submit="sendProof">
