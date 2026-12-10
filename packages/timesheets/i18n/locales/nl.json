@@ -193,7 +193,7 @@
         "client": "Voeg een klant toe",
         "activity": "Maak een actieve activiteit",
         "project": "Configureer een actief project",
-        "rates": "Voeg standaardtarieven toe ({count} ontbreken)"
+        "rates": "Voeg standaardtarieven toe ({count} ontbreekt) | Voeg standaardtarieven toe ({count} ontbreken)"
       },
       "navigation": {
         "myTimesheet": "Urenstaten",
@@ -508,7 +508,7 @@
         "replacement": "Vervanging",
         "revision": "Versie {number}",
         "hours": "{hours} uur",
-        "outstanding": "{count} registraties wachten op interne goedkeuring.",
+        "outstanding": "{count} registratie wacht op interne goedkeuring. | {count} registraties wachten op interne goedkeuring.",
         "noReviewers": "Geen klantbeoordelaar ingesteld.",
         "notReady": "Beschikbaar na afloop van de periode en wanneer alle openstaande uren zijn afgehandeld.",
         "empty": "Nog geen beoordelingsverzoeken.",

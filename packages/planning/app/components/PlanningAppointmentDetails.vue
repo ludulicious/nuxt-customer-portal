@@ -134,7 +134,7 @@ async function cancel() {
             >
           </div>
           <p v-if="!item.staff" class="text-sm text-muted">
-            {{ t('planning.changesUsed', { used: item.changes, free: item.freeChanges }) }}
+            {{ t('planning.changesUsed', { used: item.changes, free: item.freeChanges }, item.changes) }}
           </p>
         </div>
       </template>
