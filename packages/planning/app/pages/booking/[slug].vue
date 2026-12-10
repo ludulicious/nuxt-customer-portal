@@ -97,7 +97,7 @@ useHead({ title: `${t('planning.bookNow')} — ${product.title}`, meta: [{ name:
           </details>
           <p class="booking-duration">
             <UIcon name="i-lucide-clock" aria-hidden="true" />{{
-              t('planning.duration', { minutes: product.durationMinutes })
+              t('planning.duration', { minutes: product.durationMinutes }, product.durationMinutes ?? 0)
             }}
           </p>
           <div class="order-price">

@@ -193,7 +193,7 @@
         "client": "Add a client",
         "activity": "Create an active activity",
         "project": "Configure an active project",
-        "rates": "Add default rates ({count} missing)"
+        "rates": "Add default rates ({count} missing) | Add default rates ({count} missing)"
       },
       "navigation": {
         "myTimesheet": "Timesheets",
@@ -508,7 +508,7 @@
         "replacement": "Replacement",
         "revision": "Revision {number}",
         "hours": "{hours} hours",
-        "outstanding": "{count} entries awaiting internal approval.",
+        "outstanding": "{count} entry awaiting internal approval. | {count} entries awaiting internal approval.",
         "noReviewers": "No client reviewer assigned.",
         "notReady": "Available after the period ends and all outstanding time is resolved.",
         "empty": "No review requests yet.",
