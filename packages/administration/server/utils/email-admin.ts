@@ -1,5 +1,11 @@
 import type { H3Event } from 'h3'
 import { z } from 'zod'
+import {
+  emailProviderSchema,
+  smtpHostSchema,
+  smtpPortSchema,
+  smtpSecuritySchema
+} from '@nuxt-customer-portal/core/shared/smtp'
 import { requireSession } from '@nuxt-customer-portal/core/server'
 
 export const requireEmailAdmin = async (event: H3Event) => {
@@ -15,8 +21,20 @@ const text = z.object({
   body: z.string().max(50_000),
   footer: z.string().max(10_000).optional()
 })
+const smtpInput = z
+  .object({
+    host: z.union([z.literal(''), smtpHostSchema]).optional(),
+    port: smtpPortSchema.optional(),
+    security: smtpSecuritySchema.optional(),
+    username: z.string().trim().max(320).optional(),
+    password: z.string().max(500).optional(),
+    clearPassword: z.boolean().optional()
+  })
+  .optional()
 export const emailSettingsInput = z.object({
+  provider: emailProviderSchema.optional(),
   apiKey: z.string().trim().min(8).max(500).optional(),
+  smtp: smtpInput,
   fromName: z.string().trim().max(200),
   fromEmail: z.string().trim().email().max(320),
   defaultLocale: z.enum(['en', 'nl']),
@@ -29,7 +47,9 @@ export const emailSettingsInput = z.object({
 })
 
 export const emailProviderInput = emailSettingsInput.pick({
+  provider: true,
   apiKey: true,
+  smtp: true,
   fromName: true,
   fromEmail: true,
   defaultLocale: true

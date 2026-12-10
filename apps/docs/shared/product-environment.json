@@ -30,7 +30,13 @@
     "PUBLIC_URL",
     "RELEASE_TAG",
     "RESEND_API_KEY",
-    "RESEND_FROM_EMAIL"
+    "RESEND_FROM_EMAIL",
+    "SMTP_FROM_EMAIL",
+    "SMTP_HOST",
+    "SMTP_PASS",
+    "SMTP_PORT",
+    "SMTP_SECURITY",
+    "SMTP_USER"
   ],
   "libraryVariables": ["BETTER_AUTH_SECRET"],
   "runtimeVariables": ["HOST", "PORT", "NUXT_PORTAL_DEMO_ENABLED", "NUXT_PUBLIC_PORTAL_DEMO_ENABLED"],

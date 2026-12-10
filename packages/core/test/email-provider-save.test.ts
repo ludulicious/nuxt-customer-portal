@@ -63,6 +63,84 @@ test('provider saves never write a key without valid encryption and retain the p
     await savePortalEmailSettings('admin', { ...input, apiKey: undefined, fromName: 'Updated sender' })
     assert.equal(writes, 2)
     assert.equal((saved as unknown as { encryptedApiKey: string }).encryptedApiKey, stored.encryptedApiKey)
+
+    process.env.PORTAL_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString('base64')
+    const smtpSaved = await savePortalEmailSettings('admin', {
+      provider: 'SMTP',
+      smtp: {
+        host: 'smtp.example.com',
+        port: 587,
+        security: 'STARTTLS',
+        username: 'mailer@example.com',
+        password: 'smtp-super-secret-password'
+      },
+      fromName: 'SMTP Sender',
+      fromEmail: 'sender@example.com',
+      defaultLocale: 'en',
+      htmlTemplate: null,
+      textOverrides: {}
+    })
+    assert.equal(smtpSaved.provider, 'SMTP')
+    assert.equal(smtpSaved.configured, true)
+    assert.equal(smtpSaved.smtp.host, 'smtp.example.com')
+    assert.equal(smtpSaved.smtp.port, 587)
+    assert.equal(smtpSaved.smtp.security, 'STARTTLS')
+    assert.equal(smtpSaved.smtp.username, 'mailer@example.com')
+    assert.equal(smtpSaved.smtp.hasPassword, true)
+    assert.doesNotMatch(JSON.stringify(smtpSaved), /smtp-super-secret-password/)
+    const storedSmtp = saved as unknown as { encryptedSmtpPassword: string }
+    assert.equal(decryptPortalEmailSecret(storedSmtp.encryptedSmtpPassword), 'smtp-super-secret-password')
+
+    const smtpRetained = await savePortalEmailSettings('admin', {
+      provider: 'SMTP',
+      smtp: {
+        host: 'smtp.example.com',
+        port: 465,
+        security: 'TLS',
+        username: 'mailer@example.com'
+      },
+      fromName: 'SMTP Sender',
+      fromEmail: 'sender@example.com',
+      defaultLocale: 'en',
+      htmlTemplate: null,
+      textOverrides: {}
+    })
+    assert.equal(smtpRetained.smtp.hasPassword, true)
+    assert.equal(
+      (saved as unknown as { encryptedSmtpPassword: string }).encryptedSmtpPassword,
+      storedSmtp.encryptedSmtpPassword
+    )
+
+    const smtpCleared = await savePortalEmailSettings('admin', {
+      provider: 'SMTP',
+      smtp: {
+        host: 'smtp.example.com',
+        port: 465,
+        security: 'TLS',
+        username: 'mailer@example.com',
+        clearPassword: true
+      },
+      fromName: 'SMTP Sender',
+      fromEmail: 'sender@example.com',
+      defaultLocale: 'en',
+      htmlTemplate: null,
+      textOverrides: {}
+    })
+    assert.equal(smtpCleared.smtp.hasPassword, false)
+    assert.equal((saved as unknown as { encryptedSmtpPassword: string | null }).encryptedSmtpPassword, null)
+
+    await assert.rejects(
+      savePortalEmailSettings('admin', {
+        provider: 'SMTP',
+        smtp: { host: '', port: 587, security: 'STARTTLS' },
+        fromName: 'SMTP Sender',
+        fromEmail: 'sender@example.com',
+        defaultLocale: 'en',
+        htmlTemplate: null,
+        textOverrides: {}
+      }),
+      { statusCode: 422 }
+    )
   } finally {
     for (const [name, value] of [
       ['PORTAL_ENCRYPTION_KEY', previousRoot],

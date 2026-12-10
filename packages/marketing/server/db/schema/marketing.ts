@@ -31,8 +31,14 @@ const createdAt = () => timestampColumn('created_at').notNull().defaultNow()
 
 export const settings = schema.table('settings', {
   storeId: storeId().primaryKey(),
-  apiKey: text('api_key').notNull(),
-  webhookSecret: text('webhook_secret').notNull(),
+  provider: text('provider').notNull().default('resend'),
+  apiKey: text('api_key'),
+  webhookSecret: text('webhook_secret'),
+  smtpHost: text('smtp_host'),
+  smtpPort: integer('smtp_port'),
+  smtpSecurity: text('smtp_security'),
+  smtpUsername: text('smtp_username'),
+  smtpPassword: text('smtp_password'),
   senderEmail: text('sender_email').notNull(),
   senderName: text('sender_name').notNull(),
   address: text('address').notNull()

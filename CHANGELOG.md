@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Email delivery
+
+- Support configuring an **SMTP server** (`STARTTLS`, `SSL/TLS`, or unencrypted local relay, with optional username and encrypted password) as an alternative to Resend in both **Admin → Email → Provider** (portal transactional emails, invitations, invoices, timesheets, orders, and appointment reminders) and **Marketing management → Sender** (mailings, downloads, and automated sequences). Apply Core migration `0009_portal_email_smtp.sql` and Marketing migration `0019_smtp_sender.sql`.
+
 ### Marketing workspace
 
 - Edit sequence emails directly inside both subscription and appointment automated sequences (with a **Start from template** picker and optional **Also save to Email templates** toggle), keeping sequence-owned step emails out of the **Email templates** gallery and keeping **Mailings** strictly for one-off broadcasts. Apply Marketing migration `0018_sequence_step_emails.sql`.
