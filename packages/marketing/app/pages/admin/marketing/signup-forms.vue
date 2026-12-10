@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { publishedBadgeColor } from '../../../../shared/badge-colors'
+
 const { t } = useI18n()
 const { data, search, pending, error, query, setPage } = useMarketingCollection('signup-forms')
 const detailTo = useMarketingRecordLink('signup-forms')
 const { data: options, error: optionsError } = await useAsyncData('marketing:options', useMarketing().options)
+const topicFor = (purposeId: string) => options.value?.purposes.find(({ id }) => id === purposeId)
 </script>
 
 <template>
@@ -31,9 +34,15 @@ const { data: options, error: optionsError } = await useAsyncData('marketing:opt
       </template>
     </MarketingAlert>
     <MarketingRecordCard v-for="item in data?.items" :key="item.id" :to="detailTo(item.id)" :title="item.name">
-      <p class="text-sm text-muted">{{ options?.purposes.find(({ id }) => id === item.purposeId)?.name }}</p>
+      <div v-if="topicFor(item.purposeId)" class="mt-1">
+        <MarketingColorBadge
+          :label="topicFor(item.purposeId)!.name"
+          :color="topicFor(item.purposeId)!.color"
+          fallback="primary"
+        />
+      </div>
       <template #status>
-        <UBadge color="neutral" variant="subtle">{{
+        <UBadge :color="publishedBadgeColor(item.published)" variant="subtle">{{
           t(item.published ? 'marketing.signup.published' : 'marketing.signup.draft')
         }}</UBadge>
       </template>

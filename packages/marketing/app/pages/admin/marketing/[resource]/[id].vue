@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { marketingResourceSchema, type MarketingDetail } from '../../../../../shared/records'
-import { idSchema, namedSchema } from '../../../../../shared/validation'
+import { publishedBadgeColor } from '../../../../../shared/badge-colors'
+import { idSchema, segmentSchema } from '../../../../../shared/validation'
 
 definePageMeta({
   key: (route) => route.path,
@@ -86,7 +87,10 @@ const purposeFieldError = ref<'name' | 'invitationEmailId'>()
 const previewOpen = ref(false)
 const workflowConfirmationOpen = ref(false)
 const workflowConfirmation = shallowRef<{ name: string; action: 'delete' | 'archive' }>()
-const segmentState = reactive({ name: '' })
+const segmentState = reactive<{ name: string; color: string | null }>({ name: '', color: null })
+const segmentFormSchema = useProductFormSchema(segmentSchema, (issue) =>
+  issue.path[0] === 'color' ? t('marketing.badgeColor.invalid') : undefined
+)
 watch(
   editing,
   (open) => {
@@ -94,6 +98,7 @@ watch(
     purposeFieldError.value = undefined
     if (open && resource === 'segments') {
       segmentState.name = segment.value?.name ?? ''
+      segmentState.color = segment.value?.color ?? null
     }
   },
   { immediate: true }
@@ -311,15 +316,27 @@ async function applyWorkflowAction() {
           />
           <UCard v-else-if="resource === 'segments'">
             <UForm
-              :schema="namedSchema"
+              :schema="segmentFormSchema"
               :state="segmentState"
               novalidate
               class="space-y-4"
-              @submit="save(() => api.saveSegment($event.data.name, segment?.id))"
+              @submit="save(() => api.saveSegment($event.data, segment?.id))"
               @keydown.esc.stop="cancelEditing"
             >
               <UFormField name="name" :label="t('marketing.name')" required>
                 <UInput v-model="segmentState.name" class="w-full" />
+              </UFormField>
+              <UFormField
+                name="color"
+                :label="t('marketing.badgeColor.label')"
+                :description="t('marketing.badgeColor.help')"
+              >
+                <MarketingColorPicker
+                  v-model="segmentState.color"
+                  :preview-label="segmentState.name.trim() || t('marketing.segment')"
+                  fallback="info"
+                  :disabled="busy"
+                />
               </UFormField>
               <div class="flex justify-end gap-2">
                 <UButton type="button" color="neutral" variant="outline" :disabled="busy" @click="cancelEditing">
@@ -332,11 +349,11 @@ async function applyWorkflowAction() {
         </template>
         <UCard v-else-if="form">
           <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="space-y-2">
-              <UBadge color="neutral" variant="subtle">{{
+            <div class="flex flex-wrap items-center gap-2">
+              <UBadge :color="publishedBadgeColor(form.published)" variant="subtle">{{
                 t(form.published ? 'marketing.signup.published' : 'marketing.signup.draft')
               }}</UBadge>
-              <p v-if="topic" class="text-sm text-muted">{{ topic.name }}</p>
+              <MarketingColorBadge v-if="topic" :label="topic.name" :color="topic.color" fallback="primary" />
             </div>
             <div class="flex flex-wrap gap-2">
               <UButton
@@ -369,7 +386,10 @@ async function applyWorkflowAction() {
         </UCard>
         <UCard v-else-if="segment">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <span>{{ t('marketing.memberCount', segment.members) }}</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <MarketingColorBadge :label="segment.name" :color="segment.color" fallback="info" />
+              <span class="text-sm text-muted">{{ t('marketing.memberCount', segment.members) }}</span>
+            </div>
             <UButton
               color="neutral"
               variant="outline"
@@ -390,6 +410,12 @@ async function applyWorkflowAction() {
         </UCard>
         <UCard v-else-if="purpose">
           <dl class="grid gap-4 sm:grid-cols-2">
+            <div>
+              <dt class="text-sm font-semibold">{{ t('marketing.badgeColor.label') }}</dt>
+              <dd class="mt-1">
+                <MarketingColorBadge :label="purpose.name" :color="purpose.color" fallback="primary" />
+              </dd>
+            </div>
             <div>
               <dt class="text-sm font-semibold">{{ t('marketing.purposeLabel') }}</dt>
               <dd>{{ purpose.label[language] || t('marketing.translationMissing') }}</dd>
@@ -425,11 +451,22 @@ async function applyWorkflowAction() {
           <UButton variant="link" :to="{ path: '/admin/marketing/deliveries', query: { broadcast: broadcast.id } }">{{
             t('marketing.deliveries')
           }}</UButton>
-          <p class="text-sm text-muted">
-            {{ broadcast.segment || t('marketing.studio.allSubscribed') }} ·
-            <template v-if="broadcast.purpose">{{ broadcast.purpose }} · </template>
-            {{ new Date(broadcast.createdAt).toLocaleString(locale) }}
-          </p>
+          <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+            <MarketingColorBadge
+              v-if="broadcast.segment"
+              :label="broadcast.segment"
+              :color="broadcast.segmentColor"
+              fallback="info"
+            />
+            <span v-else>{{ t('marketing.studio.allSubscribed') }}</span>
+            <MarketingColorBadge
+              v-if="broadcast.purpose"
+              :label="broadcast.purpose"
+              :color="broadcast.purposeColor"
+              fallback="primary"
+            />
+            <span>{{ new Date(broadcast.createdAt).toLocaleString(locale) }}</span>
+          </div>
         </UCard>
       </template>
     </div>

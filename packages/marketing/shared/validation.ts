@@ -1,4 +1,5 @@
 import { letterDesignSchema } from './letter-design'
+import { badgeColorSchema } from './badge-colors'
 import { z } from 'zod'
 import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
 import { smtpHostSchema, smtpPortSchema, smtpSecuritySchema } from '@nuxt-customer-portal/core/shared/smtp'
@@ -13,6 +14,7 @@ import { appointmentTimingSchema } from './workflow-timing'
 
 export const idSchema = z.uuid()
 export const namedSchema = z.object({ name: z.string().trim().min(1).max(120) })
+export const segmentSchema = namedSchema.extend({ color: badgeColorSchema })
 const signupCopy = z.object({ title: z.string().trim().max(120), description: z.string().trim().max(600) })
 export const signupFormSchema = namedSchema
   .extend({
@@ -77,6 +79,7 @@ const purposeLabel = z.string().trim().max(120)
 export const purposeSchema = namedSchema
   .extend({
     label: z.object({ en: purposeLabel, nl: purposeLabel }),
+    color: badgeColorSchema,
     invitationEmailId: idSchema.nullable().optional()
   })
   .refine(({ label }) => label.en || label.nl, { path: ['label'], message: 'required' })
@@ -348,6 +351,7 @@ export const webhookSchema = z.object({
   data: z.object({ email_id: z.string(), from: z.string(), to: z.array(z.string()) })
 })
 
+export type SegmentInput = z.infer<typeof segmentSchema>
 export type PurposeInput = z.infer<typeof purposeSchema>
 export type EmailKind = z.infer<typeof emailKindSchema>
 export type EmailCopy = z.infer<typeof emailCopySchema>

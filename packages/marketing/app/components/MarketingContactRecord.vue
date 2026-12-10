@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { contactRoleBadgeColor, contactStatusBadgeColor } from '../../shared/badge-colors'
 import type { Contact } from '../../shared/types'
 import type { EditContactInput } from '../../shared/validation'
 
@@ -59,11 +60,13 @@ async function save(input: EditContactInput) {
       <UCard>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap gap-2">
-            <UBadge color="neutral" variant="subtle">{{
+            <UBadge :color="contactRoleBadgeColor(contact)" variant="subtle">{{
               t(contact.customer ? 'marketing.customer' : contact.client ? 'marketing.client' : 'marketing.prospect')
             }}</UBadge>
-            <UBadge color="neutral" variant="subtle">{{ t(`marketing.status.${contact.status}`) }}</UBadge>
-            <UBadge v-if="contact.isSelf" color="neutral" variant="subtle">{{
+            <UBadge :color="contactStatusBadgeColor(contact.status)" variant="subtle">{{
+              t(`marketing.status.${contact.status}`)
+            }}</UBadge>
+            <UBadge v-if="contact.isSelf" color="primary" variant="outline">{{
               t('marketing.contactActions.you')
             }}</UBadge>
           </div>
@@ -95,7 +98,7 @@ async function save(input: EditContactInput) {
             <h2 class="text-sm font-semibold">{{ t('marketing.contactActions.segmentMembership') }}</h2>
             <div v-if="segments.length" class="mt-2 flex flex-wrap gap-2">
               <NuxtLink v-for="segment in segments" :key="segment.id" :to="`/admin/marketing/segments/${segment.id}`">
-                <UBadge color="neutral" variant="outline">{{ segment.name }}</UBadge>
+                <MarketingColorBadge :label="segment.name" :color="segment.color" fallback="info" />
               </NuxtLink>
             </div>
             <p v-else class="mt-1 text-sm text-muted">{{ t('marketing.noContactSegments') }}</p>
@@ -103,9 +106,14 @@ async function save(input: EditContactInput) {
           <section>
             <h2 class="text-sm font-semibold">{{ t('marketing.confirmedTopics') }}</h2>
             <div v-if="topics.length" class="mt-2 flex flex-wrap gap-2">
-              <UBadge v-for="topic in topics" :key="topic.id" color="neutral" variant="outline">{{
-                topic.name
-              }}</UBadge>
+              <MarketingColorBadge
+                v-for="topic in topics"
+                :key="topic.id"
+                :label="topic.name"
+                :color="topic.color"
+                fallback="primary"
+                variant="outline"
+              />
             </div>
             <p v-else class="mt-1 text-sm text-muted">{{ t('marketing.noConfirmedTopics') }}</p>
           </section>

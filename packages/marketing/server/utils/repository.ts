@@ -36,6 +36,7 @@ import type {
   EditContactInput,
   MarketingEmailInput,
   PurposeListQuery,
+  SegmentInput,
   SendBroadcastInput,
   SignupTrigger,
   WorkflowDraftInput,
@@ -94,7 +95,7 @@ const contactRecord = {
   prefix: 'c.'
 }
 const segmentRecord = {
-  select: 's.id,s.name,(SELECT count(*)::int FROM marketing.membership m WHERE m.segment_id=s.id) AS members',
+  select: 's.id,s.name,s.color,(SELECT count(*)::int FROM marketing.membership m WHERE m.segment_id=s.id) AS members',
   from: 'marketing.segment s',
   prefix: 's.'
 }
@@ -117,7 +118,7 @@ const workflowRecord = {
   prefix: 'w.'
 }
 const purposeRecord = {
-  select: `id,name,label,invitation_email_id AS "invitationEmailId",
+  select: `id,name,label,color,invitation_email_id AS "invitationEmailId",
  (SELECT count(*)::int FROM marketing.permission x JOIN marketing.contact c ON c.id=x.contact_id WHERE x.purpose_id=purpose.id AND c.status='confirmed' AND x.granted_at IS NOT NULL AND (x.withdrawn_at IS NULL OR x.granted_at>x.withdrawn_at)) AS confirmed,
  (SELECT count(DISTINCT contact_id)::int FROM marketing.topic_invitation i WHERE i.purpose_id=purpose.id AND i.confirmed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>now() AND NOT EXISTS (SELECT 1 FROM marketing.permission x WHERE x.contact_id=i.contact_id AND x.purpose_id=i.purpose_id AND x.granted_at IS NOT NULL AND (x.withdrawn_at IS NULL OR x.granted_at>x.withdrawn_at))) AS pending,
  ARRAY(SELECT f.name FROM marketing.signup_form f WHERE f.store_id=purpose.store_id AND (f.purpose_id=purpose.id OR f.guide->>'newsletterId'=purpose.id OR EXISTS(SELECT 1 FROM jsonb_array_elements(f.questions) q WHERE q->>'purposeId'=purpose.id)) UNION SELECT w.name FROM marketing.workflow w LEFT JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision WHERE w.store_id=purpose.store_id AND w.archived_at IS NULL AND (w.draft->>'purposeId'=purpose.id OR v.purpose_id=purpose.id)) AS uses`,
@@ -132,7 +133,7 @@ const signupFormRecord = {
 const emailRecord = { select: 'id,name,kind,revision,copy', from: 'marketing.email_definition', prefix: '' }
 const broadcastRecord = {
   select: `(SELECT count(*)::int FROM marketing.delivery d WHERE d.broadcast_id=b.id AND d.status='delivered') AS delivered,
- (SELECT count(*)::int FROM marketing.delivery d WHERE d.broadcast_id=b.id AND d.status IN ('failed','bounced','complained')) AS failed,b.id,b.name,s.name AS segment,p.name AS purpose,b.recipient_count AS recipients,b.created_at AS "createdAt"`,
+ (SELECT count(*)::int FROM marketing.delivery d WHERE d.broadcast_id=b.id AND d.status IN ('failed','bounced','complained')) AS failed,b.id,b.name,s.name AS segment,s.color AS "segmentColor",p.name AS purpose,p.color AS "purposeColor",b.recipient_count AS recipients,b.created_at AS "createdAt"`,
   from: 'marketing.broadcast b LEFT JOIN marketing.segment s ON s.id=b.segment_id LEFT JOIN marketing.purpose p ON p.id=b.purpose_id',
   prefix: 'b.'
 }
@@ -195,16 +196,16 @@ export const listWorkflows = (storeId: string, query: WorkflowListQuery) =>
   )
 export function listSequences(storeId: string, query: WorkflowListQuery) {
   return paginated<SequenceSummary>(
-    'id,name,kind,section,revision,status,count,purpose',
+    'id,name,kind,section,revision,status,count,purpose,purpose_color AS "purposeColor"',
     `(
       SELECT f.store_id,f.id,f.name,'guide' AS kind,'guide' AS section,f.revision,
-        CASE WHEN f.published THEN 'published' ELSE 'draft' END AS status,NULL::text AS purpose,
+        CASE WHEN f.published THEN 'published' ELSE 'draft' END AS status,NULL::text AS purpose,NULL::text AS purpose_color,
         (SELECT count(*)::int FROM marketing.delivery d WHERE d.guide_form_id=f.id) AS count
       FROM marketing.signup_form f WHERE f.guide IS NOT NULL
       UNION ALL
       SELECT w.store_id,w.id,w.name,w.kind,CASE WHEN w.in_download_section THEN 'guide' ELSE w.kind END,w.revision,
         CASE WHEN w.archived_at IS NOT NULL THEN 'archived' WHEN w.draft IS NOT NULL THEN 'draft'
-             WHEN w.paused THEN 'paused' ELSE 'published' END,p.name,
+             WHEN w.paused THEN 'paused' ELSE 'published' END,p.name,p.color,
         CASE WHEN w.kind='appointment' THEN (SELECT count(*)::int FROM marketing.appointment_run r WHERE r.workflow_id=w.id)
              ELSE (SELECT count(*)::int FROM marketing.enrollment e WHERE e.workflow_id=w.id) END
       FROM marketing.workflow w
@@ -290,15 +291,18 @@ export const listDeliveries = (
   )
 export async function marketingOptions(storeId: string) {
   const [segments, workflows, purposes] = await Promise.all([
-    rows<Choice>('SELECT id,name FROM marketing.segment WHERE store_id=$1 ORDER BY lower(name),id', [storeId]),
+    rows<Choice & { color: string | null }>(
+      'SELECT id,name,color FROM marketing.segment WHERE store_id=$1 ORDER BY lower(name),id',
+      [storeId]
+    ),
     rows<Choice & { purposeId: string | null }>(
       `SELECT w.id,w.name,v.purpose_id AS "purposeId"
        FROM marketing.workflow w JOIN marketing.workflow_version v ON v.workflow_id=w.id AND v.revision=w.revision
        WHERE w.store_id=$1 AND w.kind='checkout' AND w.archived_at IS NULL ORDER BY lower(w.name),w.id`,
       [storeId]
     ),
-    rows<Choice & Pick<Purpose, 'label'>>(
-      'SELECT id,name,label FROM marketing.purpose WHERE store_id=$1 ORDER BY lower(name),id',
+    rows<Choice & Pick<Purpose, 'label' | 'color'>>(
+      'SELECT id,name,label,color FROM marketing.purpose WHERE store_id=$1 ORDER BY lower(name),id',
       [storeId]
     )
   ])
@@ -358,19 +362,20 @@ export async function saveMarketingEmail(storeId: string, input: MarketingEmailI
   }
 }
 
-export async function saveSegment(storeId: string, name: string, id?: string) {
+export async function saveSegment(storeId: string, input: string | SegmentInput, id?: string) {
+  const name = typeof input === 'string' ? input : input.name
+  const hasColor = typeof input !== 'string' && input.color !== undefined
+  const color = typeof input === 'string' ? null : (input.color ?? null)
   try {
     const [saved] = id
-      ? await rows<Choice>('UPDATE marketing.segment SET name=$3 WHERE store_id=$1 AND id=$2 RETURNING id,name', [
-          storeId,
-          id,
-          name
-        ])
-      : await rows<Choice>('INSERT INTO marketing.segment(id,store_id,name) VALUES($1,$2,$3) RETURNING id,name', [
-          randomUUID(),
-          storeId,
-          name
-        ])
+      ? await rows<Choice & { color: string | null }>(
+          'UPDATE marketing.segment SET name=$3,color=CASE WHEN $5 THEN $4 ELSE color END WHERE store_id=$1 AND id=$2 RETURNING id,name,color',
+          [storeId, id, name, color, hasColor]
+        )
+      : await rows<Choice & { color: string | null }>(
+          'INSERT INTO marketing.segment(id,store_id,name,color) VALUES($1,$2,$3,$4) RETURNING id,name,color',
+          [randomUUID(), storeId, name, color]
+        )
     if (!saved) {
       throw notFound()
     }

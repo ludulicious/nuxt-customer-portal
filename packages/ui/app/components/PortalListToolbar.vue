@@ -1,5 +1,11 @@
 <script setup lang="ts">
-type Option = { label: string; value: string | undefined; badgeText?: string; badgeColor?: string }
+type Option = {
+  label: string
+  value: string | undefined
+  badgeText?: string
+  badgeColor?: string
+  color?: string | null
+}
 const props = withDefaults(
   defineProps<{
     searchPlaceholder?: string
@@ -23,6 +29,39 @@ const showSort = ref(false)
 const toolbar = ref<HTMLElement | null>(null)
 const { width } = useElementSize(toolbar)
 const isMobile = computed(() => width.value < Math.max(660, 160 + props.filters.length * 208 + 232))
+
+const semanticDotClasses: Record<string, string> = {
+  primary: 'bg-primary',
+  secondary: 'bg-secondary',
+  info: 'bg-info',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  error: 'bg-error'
+}
+const hexColorPattern = /^#[0-9a-fA-F]{6}$/
+
+function optionColor(item: unknown): string | null {
+  if (!item || typeof item !== 'object' || !('color' in item)) {
+    return null
+  }
+  const value = (item as { color?: string | null }).color?.trim()
+  if (!value) {
+    return null
+  }
+  return value in semanticDotClasses || hexColorPattern.test(value) ? value : null
+}
+
+function dotClass(color: string | null) {
+  return color && color in semanticDotClasses ? semanticDotClasses[color] : ''
+}
+
+function dotStyle(color: string | null) {
+  return color && hexColorPattern.test(color) ? { backgroundColor: color } : undefined
+}
+
+function selectedOption(filter: { items: Option[] }, modelValue: unknown) {
+  return modelValue == null ? undefined : filter.items.find((item) => item.value === modelValue)
+}
 </script>
 
 <template>
@@ -50,7 +89,32 @@ const isMobile = computed(() => width.value < Math.max(660, 160 + props.filters.
             itemLabel: 'whitespace-nowrap'
           }"
           @update:model-value="emit('filter', filter.key, $event)"
-        />
+        >
+          <template #default="{ modelValue }">
+            <template v-for="selected in [selectedOption(filter, modelValue)]" :key="selected?.value ?? '__empty__'">
+              <span v-if="selected" class="inline-flex min-w-0 items-center gap-2">
+                <span
+                  v-if="optionColor(selected)"
+                  class="size-2 shrink-0 rounded-full"
+                  :class="dotClass(optionColor(selected))"
+                  :style="dotStyle(optionColor(selected))"
+                  aria-hidden="true"
+                />
+                <span class="truncate">{{ selected.label }}</span>
+              </span>
+              <span v-else class="truncate">{{ filter.placeholder }}</span>
+            </template>
+          </template>
+          <template #item-leading="{ item }">
+            <span
+              v-if="optionColor(item)"
+              class="my-auto size-2 shrink-0 rounded-full"
+              :class="dotClass(optionColor(item))"
+              :style="dotStyle(optionColor(item))"
+              aria-hidden="true"
+            />
+          </template>
+        </USelect>
         <div v-if="sortOptions.length" class="ml-auto flex shrink-0 items-center gap-2">
           <USelect
             :model-value="sortBy"
@@ -99,7 +163,35 @@ const isMobile = computed(() => width.value < Math.max(660, 160 + props.filters.
               value-key="value"
               class="w-full"
               @update:model-value="emit('filter', filter.key, $event)"
-            />
+            >
+              <template #default="{ modelValue }">
+                <template
+                  v-for="selected in [selectedOption(filter, modelValue)]"
+                  :key="selected?.value ?? '__empty__'"
+                >
+                  <span v-if="selected" class="inline-flex min-w-0 items-center gap-2">
+                    <span
+                      v-if="optionColor(selected)"
+                      class="size-2 shrink-0 rounded-full"
+                      :class="dotClass(optionColor(selected))"
+                      :style="dotStyle(optionColor(selected))"
+                      aria-hidden="true"
+                    />
+                    <span class="truncate">{{ selected.label }}</span>
+                  </span>
+                  <span v-else class="truncate">{{ filter.placeholder }}</span>
+                </template>
+              </template>
+              <template #item-leading="{ item }">
+                <span
+                  v-if="optionColor(item)"
+                  class="my-auto size-2 shrink-0 rounded-full"
+                  :class="dotClass(optionColor(item))"
+                  :style="dotStyle(optionColor(item))"
+                  aria-hidden="true"
+                />
+              </template>
+            </USelect>
           </UFormField>
         </div>
       </template>

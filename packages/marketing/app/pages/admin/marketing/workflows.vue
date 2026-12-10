@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { workflowStatusBadgeColor } from '../../../../shared/badge-colors'
 import type { SequenceSummary } from '../../../../shared/types'
 
 const { t } = useI18n()
@@ -13,8 +14,16 @@ const statusFilter = computed(() => [
     key: 'status',
     placeholder: t('marketing.workflowLifecycle.status'),
     items: [
-      { value: 'current', label: t('marketing.workflowLifecycle.current') },
-      { value: 'archived', label: t('marketing.workflowLifecycle.archived') }
+      {
+        value: 'current',
+        label: t('marketing.workflowLifecycle.current'),
+        color: workflowStatusBadgeColor('published')
+      },
+      {
+        value: 'archived',
+        label: t('marketing.workflowLifecycle.archived'),
+        color: workflowStatusBadgeColor('archived')
+      }
     ]
   }
 ])
@@ -119,13 +128,19 @@ function clearFilters() {
         <p v-else-if="item.status !== 'draft'" class="text-sm text-muted">
           {{ t('marketing.workflowDetails', { revision: item.revision, enrolled: item.count }, item.count) }}
         </p>
-        <p v-if="item.kind === 'checkout'" class="text-sm text-muted">
-          {{ item.purpose ?? t('marketing.purposeUnassigned') }}
-        </p>
+        <div v-if="item.kind === 'checkout'" class="mt-1">
+          <MarketingColorBadge
+            v-if="item.purpose"
+            :label="item.purpose"
+            :color="item.purposeColor"
+            fallback="primary"
+          />
+          <p v-else class="text-sm text-muted">{{ t('marketing.purposeUnassigned') }}</p>
+        </div>
         <template #status>
           <UBadge
-            :color="item.kind === 'guide' && item.status === 'published' ? 'success' : 'neutral'"
-            variant="subtle"
+            :color="workflowStatusBadgeColor(item.status)"
+            :variant="item.status === 'archived' ? 'outline' : 'subtle'"
           >
             {{
               t(

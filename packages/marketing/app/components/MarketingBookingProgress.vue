@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { deliveryStatusBadgeColor } from '../../shared/badge-colors'
 import type { BookingProgress } from '../../shared/workspace'
 
 const props = defineProps<{ workflowId: string }>()
@@ -26,7 +27,9 @@ const { data, error } = await useAsyncData(
       <ol class="mt-2 space-y-2 pl-4">
         <li v-for="s in r.steps" :key="s.step" class="flex flex-wrap justify-between gap-2">
           {{ s.step }} · {{ s.name || t('marketing.emailAction')
-          }}<UBadge color="neutral" variant="subtle">{{ t(`marketing.status.${s.status}`) }}</UBadge
+          }}<UBadge :color="deliveryStatusBadgeColor(s.status)" variant="subtle">{{
+            t(`marketing.status.${s.status}`)
+          }}</UBadge
           ><small v-if="s.reason" class="w-full text-muted">{{
             t(`marketing.appointmentDeliveryErrors.${s.reason}`)
           }}</small>

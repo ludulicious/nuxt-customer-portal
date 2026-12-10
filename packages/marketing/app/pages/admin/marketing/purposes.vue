@@ -120,9 +120,15 @@ const detailTo = useMarketingRecordLink('purposes')
     <div v-if="hasPreviousPage" ref="previous" class="h-px" aria-hidden="true" />
     <MarketingRecordCard v-for="purpose in items" :key="purpose.id" :to="detailTo(purpose.id)" :title="purpose.name">
       <p class="text-sm text-muted">
-        {{ purpose.label[language] || t('marketing.translationMissing') }} ·
-        {{ t('marketing.studio.subscriptions', { confirmed: purpose.confirmed, pending: purpose.pending }) }}
+        {{ purpose.label[language] || t('marketing.translationMissing') }}
       </p>
+      <template #status>
+        <MarketingColorBadge
+          :label="t('marketing.studio.subscriptions', { confirmed: purpose.confirmed, pending: purpose.pending })"
+          :color="purpose.color"
+          fallback="primary"
+        />
+      </template>
     </MarketingRecordCard>
     <div v-if="hasNextPage" ref="next" class="h-px" aria-hidden="true" />
   </MarketingList>

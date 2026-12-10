@@ -74,8 +74,14 @@ const date = (v: string, options: Intl.DateTimeFormatOptions) => new Date(v).toL
               ><small class="block uppercase">{{ date(m.createdAt, { month: 'short' }) }}</small>
             </div>
             <div class="mk-row-main">
-              <strong>{{ m.name }}</strong
-              ><span class="mk-note">{{ m.purpose }}</span>
+              <strong>{{ m.name }}</strong>
+              <MarketingColorBadge
+                v-if="m.purpose"
+                class="mt-1"
+                :label="m.purpose"
+                :color="m.purposeColor"
+                fallback="primary"
+              />
             </div>
             <div class="text-sm">
               {{ t('marketing.studio.delivered', { n: m.delivered })
