@@ -108,7 +108,10 @@ export const getInvoiceEmailPreview = async (
     senderEmail: sender.invoiceEmail,
     senderDomain,
     emailProviderConfigured: providerStatus.configured,
-    senderDomainVerified: providerStatus.verifiedDomains.includes(senderDomain),
+    senderDomainVerified:
+      providerStatus.provider === 'SMTP'
+        ? providerStatus.configured
+        : providerStatus.verifiedDomains.includes(senderDomain),
     attachments: [
       { fileName: pdfName, size: pdf.length },
       ...files.map((file) => ({ fileName: file.fileName, size: file.size }))

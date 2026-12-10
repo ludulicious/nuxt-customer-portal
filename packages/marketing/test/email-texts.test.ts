@@ -14,6 +14,7 @@ import { marketingEmailExamples } from '../shared/email-placeholders'
 import {
   broadcastSchema,
   marketingEmailSchema,
+  senderSchema,
   workflowDraftSchema,
   workflowSaveSchema,
   workflowSchema
@@ -242,6 +243,45 @@ test('unified marketing templates validate defaults, starter IDs, and custom HTM
       copy,
       isTemplate: false,
       defaultFor: 'newsletter'
+    }).success,
+    false
+  )
+})
+
+test('marketing sender schema accepts both Resend and SMTP configurations', () => {
+  assert.equal(
+    senderSchema.safeParse({
+      provider: 'resend',
+      name: 'Studio',
+      email: 'hello@example.com',
+      address: 'Main Street 1, Amsterdam',
+      apiKey: 're_1234567890',
+      webhookSecret: 'whsec_1234567890'
+    }).success,
+    true
+  )
+  assert.equal(
+    senderSchema.safeParse({
+      provider: 'smtp',
+      name: 'Studio',
+      email: 'hello@example.com',
+      address: 'Main Street 1, Amsterdam',
+      smtpHost: 'smtp.example.com',
+      smtpPort: 587,
+      smtpSecurity: 'STARTTLS',
+      smtpUsername: 'hello@example.com',
+      smtpPassword: 'secret'
+    }).success,
+    true
+  )
+  assert.equal(
+    senderSchema.safeParse({
+      provider: 'smtp',
+      name: 'Studio',
+      email: 'hello@example.com',
+      address: 'Main Street 1, Amsterdam',
+      smtpHost: '',
+      smtpPort: 587
     }).success,
     false
   )

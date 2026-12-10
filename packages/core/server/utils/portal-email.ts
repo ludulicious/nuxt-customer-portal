@@ -1,4 +1,11 @@
 import { renderEmailTemplate, validateEmailTemplateSyntax } from '../../shared/email-template'
+import {
+  defaultSmtpPort,
+  parseSmtpSecurity,
+  type EmailProvider,
+  type SmtpSettingsInput,
+  type SmtpSettingsSummary
+} from '../../shared/smtp'
 import { isPortalDemo, rejectDemoAction } from './demo'
 import { createHash } from 'node:crypto'
 import { eq } from 'drizzle-orm'
@@ -19,11 +26,14 @@ import {
   isPortalSecretCiphertext,
   PortalEncryptionConfigurationError
 } from './portal-encryption'
+import { sendSmtpEmail, verifySmtpConnection, type SmtpConfig } from './smtp'
 
 export type PortalEmailTextOverrides = Record<string, Partial<PortalEmailText>>
 
 export interface PortalEmailSettingsInput {
+  provider?: EmailProvider
   apiKey?: string
+  smtp?: SmtpSettingsInput
   fromName: string
   fromEmail: string
   defaultLocale: PortalEmailLocale
@@ -227,14 +237,48 @@ const readRow = async () => {
   return row ?? null
 }
 
+const environmentSmtp = () => {
+  const host = process.env.SMTP_HOST?.trim() || ''
+  const security = parseSmtpSecurity(process.env.SMTP_SECURITY || process.env.SMTP_SECURE)
+  const parsedPort = Number(process.env.SMTP_PORT)
+  const port =
+    Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : defaultSmtpPort(security)
+  const username = process.env.SMTP_USER?.trim() || ''
+  const password = process.env.SMTP_PASS || ''
+  return { host, port, security, username, password }
+}
+
+const resolveProvider = (row: Awaited<ReturnType<typeof readRow>>): EmailProvider => {
+  if (row) {
+    return row.provider === 'SMTP' ? 'SMTP' : 'RESEND'
+  }
+  return !process.env.RESEND_API_KEY && process.env.SMTP_HOST?.trim() ? 'SMTP' : 'RESEND'
+}
+
 export const getPortalEmailSettings = async () => {
   const row = await readRow()
   const projectTemplate = await defaultTemplate()
-  const environmentSender = parseSender(process.env.RESEND_FROM_EMAIL)
+  const provider = resolveProvider(row)
+  const envSmtp = environmentSmtp()
+  const environmentSender = parseSender(
+    provider === 'SMTP'
+      ? process.env.SMTP_FROM_EMAIL || process.env.RESEND_FROM_EMAIL
+      : process.env.RESEND_FROM_EMAIL || process.env.SMTP_FROM_EMAIL
+  )
+  const smtpSecurity = parseSmtpSecurity(row?.smtpSecurity ?? (!row ? envSmtp.security : null))
+  const smtp: SmtpSettingsSummary = {
+    host: row?.smtpHost ?? (!row ? envSmtp.host : ''),
+    port: row?.smtpPort ?? (!row ? envSmtp.port : defaultSmtpPort(smtpSecurity)),
+    security: smtpSecurity,
+    username: row?.smtpUsername ?? (!row ? envSmtp.username : ''),
+    hasPassword: Boolean(row?.encryptedSmtpPassword || (!row && envSmtp.password))
+  }
+  const hasResendKey = Boolean(row?.encryptedApiKey || process.env.RESEND_API_KEY)
   return {
-    provider: 'RESEND' as const,
-    configured: Boolean(row?.encryptedApiKey || process.env.RESEND_API_KEY),
+    provider,
+    configured: provider === 'SMTP' ? Boolean(smtp.host && smtp.port) : hasResendKey,
     keyLastFour: row?.keyLastFour ?? (process.env.RESEND_API_KEY?.slice(-4) || null),
+    smtp,
     fromName: row?.fromName ?? environmentSender.fromName,
     fromEmail: row?.fromEmail ?? environmentSender.fromEmail,
     defaultLocale: row?.defaultLocale === 'nl' ? ('nl' as const) : ('en' as const),
@@ -260,11 +304,39 @@ export const savePortalEmailSettings = async (userId: string, input: PortalEmail
   }
   const key = input.apiKey?.trim()
   const existing = await readRow()
+  const provider: EmailProvider = input.provider ?? (existing?.provider === 'SMTP' ? 'SMTP' : 'RESEND')
+  const smtpInput = input.smtp
+  const smtpHost = smtpInput ? smtpInput.host?.trim() || null : (existing?.smtpHost ?? null)
+  const smtpSecurity = smtpInput
+    ? (smtpInput.security ?? parseSmtpSecurity(existing?.smtpSecurity))
+    : (existing?.smtpSecurity ?? null)
+  const smtpPort = smtpInput
+    ? (smtpInput.port ?? existing?.smtpPort ?? defaultSmtpPort(parseSmtpSecurity(smtpSecurity)))
+    : (existing?.smtpPort ?? null)
+  const smtpUsername = smtpInput ? smtpInput.username?.trim() || null : (existing?.smtpUsername ?? null)
+  const rawSmtpPassword = smtpInput?.password?.trim()
+  const encryptedSmtpPassword = smtpInput
+    ? smtpInput.clearPassword || !smtpUsername
+      ? null
+      : rawSmtpPassword
+        ? encryptPortalEmailSecret(rawSmtpPassword)
+        : (existing?.encryptedSmtpPassword ?? null)
+    : (existing?.encryptedSmtpPassword ?? null)
+
+  if (provider === 'SMTP' && (!smtpHost || !smtpPort)) {
+    throw createError({ statusCode: 422, message: 'Enter an SMTP host and port' })
+  }
+
   const values = {
-    provider: 'RESEND',
+    provider,
     encryptedApiKey: key ? encryptPortalEmailSecret(key) : (existing?.encryptedApiKey ?? null),
     keyFingerprint: key ? createHash('sha256').update(key).digest('hex') : (existing?.keyFingerprint ?? null),
     keyLastFour: key ? key.slice(-4) : (existing?.keyLastFour ?? null),
+    smtpHost,
+    smtpPort,
+    smtpSecurity,
+    smtpUsername,
+    encryptedSmtpPassword,
     fromName: input.fromName.trim() || null,
     fromEmail: input.fromEmail.trim().toLowerCase() || null,
     defaultLocale: input.defaultLocale,
@@ -294,15 +366,46 @@ export const resetPortalEmailTemplate = async (userId: string) => {
   })
 }
 
-const providerConfiguration = async () => {
+type ProviderConfiguration =
+  | { provider: 'RESEND'; apiKey: string; fromEmail: string; fromName: string }
+  | { provider: 'SMTP'; smtp: SmtpConfig; fromEmail: string; fromName: string }
+
+const providerConfiguration = async (): Promise<ProviderConfiguration> => {
   const row = await readRow()
-  const apiKey = row?.encryptedApiKey ? decryptPortalEmailSecret(row.encryptedApiKey) : process.env.RESEND_API_KEY
-  const environmentSender = parseSender(process.env.RESEND_FROM_EMAIL)
+  const provider = resolveProvider(row)
+  const environmentSender = parseSender(
+    provider === 'SMTP'
+      ? process.env.SMTP_FROM_EMAIL || process.env.RESEND_FROM_EMAIL
+      : process.env.RESEND_FROM_EMAIL || process.env.SMTP_FROM_EMAIL
+  )
   const fromEmail = row?.fromEmail || environmentSender.fromEmail
+  const fromName = row?.fromName || environmentSender.fromName
+  if (provider === 'SMTP') {
+    const envSmtp = environmentSmtp()
+    const host = row?.smtpHost || (!row ? envSmtp.host : '')
+    const security = parseSmtpSecurity(row?.smtpSecurity ?? (!row ? envSmtp.security : null))
+    const port = row?.smtpPort ?? (!row ? envSmtp.port : defaultSmtpPort(security))
+    const username = row?.smtpUsername || (!row ? envSmtp.username : '')
+    const password = row?.encryptedSmtpPassword
+      ? decryptPortalEmailSecret(row.encryptedSmtpPassword)
+      : !row && envSmtp.password
+        ? envSmtp.password
+        : undefined
+    if (!host || !port || !fromEmail) {
+      throw new Error('Portal email provider is not configured')
+    }
+    return {
+      provider: 'SMTP',
+      smtp: { host, port, security, username: username || undefined, password },
+      fromEmail,
+      fromName
+    }
+  }
+  const apiKey = row?.encryptedApiKey ? decryptPortalEmailSecret(row.encryptedApiKey) : process.env.RESEND_API_KEY
   if (!apiKey || !fromEmail) {
     throw new Error('Portal email provider is not configured')
   }
-  return { apiKey, fromEmail, fromName: row?.fromName || environmentSender.fromName }
+  return { provider: 'RESEND', apiKey, fromEmail, fromName }
 }
 
 export const getPortalEmailProviderStatus = async () => {
@@ -311,9 +414,17 @@ export const getPortalEmailProviderStatus = async () => {
   }
   const settings = await getPortalEmailSettings()
   if (!settings.configured) {
-    return { ...settings, verifiedDomains: [] as string[] }
+    return { ...settings, verifiedDomains: [] as string[], connectionOk: false }
   }
   const provider = await providerConfiguration()
+  if (provider.provider === 'SMTP') {
+    await verifySmtpConnection(provider.smtp)
+    return {
+      ...settings,
+      verifiedDomains: [] as string[],
+      connectionOk: true
+    }
+  }
   const { data, error } = await new Resend(provider.apiKey).domains.list({ limit: 100 })
   if (error) {
     throw new Error(error.message)
@@ -322,7 +433,8 @@ export const getPortalEmailProviderStatus = async () => {
     ...settings,
     verifiedDomains: data.data
       .filter((item) => item.status === 'verified' && item.capabilities.sending === 'enabled')
-      .map((item) => item.name.toLowerCase())
+      .map((item) => item.name.toLowerCase()),
+    connectionOk: true
   }
 }
 
@@ -432,6 +544,17 @@ export const sendRenderedPortalEmail = async (input: {
   const fromEmail = input.fromEmail || provider.fromEmail
   const fromName = input.fromName || provider.fromName
   const from = fromName ? `${fromName.replace(/[<>\r\n]/g, '')} <${fromEmail}>` : fromEmail
+  if (provider.provider === 'SMTP') {
+    return sendSmtpEmail(provider.smtp, {
+      from,
+      to: [input.to],
+      cc: input.cc?.length ? input.cc : undefined,
+      subject: input.subject,
+      html: input.html,
+      text: input.text,
+      attachments: input.attachments
+    })
+  }
   const { data, error } = await new Resend(provider.apiKey).emails.send(
     {
       from,
@@ -455,6 +578,9 @@ export const retrievePortalEmail = async (providerMessageId: string) => {
     rejectDemoAction()
   }
   const provider = await providerConfiguration()
+  if (provider.provider === 'SMTP') {
+    return null
+  }
   const { data, error } = await new Resend(provider.apiKey).emails.get(providerMessageId)
   if (error) {
     throw new Error(error.message)

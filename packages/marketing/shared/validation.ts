@@ -1,6 +1,7 @@
 import { letterDesignSchema } from './letter-design'
 import { z } from 'zod'
 import { validateEmailTemplateSyntax } from '@nuxt-customer-portal/core/shared/email-template'
+import { smtpHostSchema, smtpPortSchema, smtpSecuritySchema } from '@nuxt-customer-portal/core/shared/smtp'
 import {
   formAnswersSchema,
   formQuestionsSchema,
@@ -281,28 +282,47 @@ export const sendBroadcastSchema = broadcastSchema.safeExtend({
   expectedCount: z.number().int().positive(),
   expectedEmailRevision: z.number().int().positive()
 })
-export const senderSchema = z.object({
-  email: z.email().trim().toLowerCase(),
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(120)
-    .regex(/^[^<>\r\n]+$/),
-  address: z.string().trim().min(5).max(500),
-  apiKey: z
-    .string()
-    .trim()
-    .regex(/^re_[a-zA-Z0-9_]+$/)
-    .max(300)
-    .optional(),
-  webhookSecret: z
-    .string()
-    .trim()
-    .regex(/^whsec_[a-zA-Z0-9+/=_-]+$/)
-    .max(300)
-    .optional()
-})
+export const senderProviderSchema = z.enum(['resend', 'smtp'])
+export const senderSchema = z
+  .object({
+    provider: senderProviderSchema.default('resend'),
+    email: z.email().trim().toLowerCase(),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(/^[^<>\r\n]+$/),
+    address: z.string().trim().min(5).max(500),
+    apiKey: z
+      .string()
+      .trim()
+      .regex(/^re_[a-zA-Z0-9_]+$/)
+      .max(300)
+      .optional(),
+    webhookSecret: z
+      .string()
+      .trim()
+      .regex(/^whsec_[a-zA-Z0-9+/=_-]+$/)
+      .max(300)
+      .optional(),
+    smtpHost: z.union([z.literal(''), smtpHostSchema]).optional(),
+    smtpPort: smtpPortSchema.optional(),
+    smtpSecurity: smtpSecuritySchema.optional(),
+    smtpUsername: z.string().trim().max(320).optional(),
+    smtpPassword: z.string().max(500).optional(),
+    clearSmtpPassword: z.boolean().optional()
+  })
+  .superRefine((value, ctx) => {
+    if (value.provider === 'smtp') {
+      if (!value.smtpHost || !smtpHostSchema.safeParse(value.smtpHost).success) {
+        ctx.addIssue({ code: 'custom', path: ['smtpHost'], message: 'Enter a valid SMTP host' })
+      }
+      if (!value.smtpPort) {
+        ctx.addIssue({ code: 'custom', path: ['smtpPort'], message: 'Enter a valid SMTP port' })
+      }
+    }
+  })
 export const pageSchema = z.object({
   search: z.string().trim().max(120).default(''),
   page: z.coerce.number().int().min(1).max(100000).default(1)

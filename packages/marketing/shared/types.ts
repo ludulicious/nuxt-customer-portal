@@ -1,4 +1,5 @@
 import type { FormAnswerSnapshot, FormQuestion, PublicFormQuestion } from '@nuxt-customer-portal/core/shared/forms'
+import type { SmtpSettingsSummary } from '@nuxt-customer-portal/core/shared/smtp'
 import type {
   AppointmentWorkflowInput,
   CheckoutWorkflowInput,
@@ -150,9 +151,13 @@ export interface Delivery {
 }
 export interface Sender {
   configured: boolean
+  provider: 'resend' | 'smtp'
   email: string
   name: string
   address: string
+  hasApiKey: boolean
+  hasWebhookSecret: boolean
+  smtp: SmtpSettingsSummary
 }
 export interface MarketingPage<T> {
   items: T[]

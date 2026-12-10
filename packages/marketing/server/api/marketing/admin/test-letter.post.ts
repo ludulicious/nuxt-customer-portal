@@ -4,10 +4,10 @@ import { getPortalEmailSettings, sendRenderedPortalEmail } from '@nuxt-customer-
 import { rateLimit } from '@nuxt-customer-portal/products/server/utils/access'
 import { parseInput } from '@nuxt-customer-portal/products/server/utils/validation'
 import { liveMarketingEnabled, marketingAdmin } from '../../../utils/access'
-import { senderRow, senderCredentials } from '../../../utils/sender'
+import { senderRow, senderCredentials, senderSmtpConfig } from '../../../utils/sender'
 import { letterProofSchema, proofLetter } from '../../../utils/letter-proof'
 import { inlineLetterImages } from '../../../utils/marketing-letter'
-import { sendResendEmail } from '../../../utils/delivery'
+import { sendResendEmail, sendSmtpMarketingEmail } from '../../../utils/delivery'
 
 const schema = z.object({ letter: letterProofSchema, to: z.email().max(254), requestId: z.uuid() })
 export default defineEventHandler(async (event) => {
@@ -22,13 +22,17 @@ export default defineEventHandler(async (event) => {
   const key = 'proof:' + organizationId + ':' + requestId
   const sender = await senderRow(organizationId)
   if (sender) {
-    const sent = await sendResendEmail(senderCredentials(sender).apiKey, key, {
+    const smtp = senderSmtpConfig(sender)
+    const payload = {
       from: sender.sender_name + ' <' + sender.sender_email + '>',
       to: [to],
       subject,
       text: result.body,
       html: result.html
-    })
+    }
+    const sent = smtp
+      ? await sendSmtpMarketingEmail(smtp, key, payload)
+      : await sendResendEmail(senderCredentials(sender).apiKey, key, payload)
     if (!sent.id) {
       throw createError({ statusCode: 502, message: 'Email provider did not accept the test' })
     }

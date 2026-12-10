@@ -6,6 +6,7 @@ import { Resend } from 'resend'
 import type { PoolClient } from 'pg'
 import { baseUrl } from '@nuxt-customer-portal/products/server/utils/access'
 import { rows, transaction } from '@nuxt-customer-portal/products/server/utils/database'
+import { describeSmtpError, sendSmtpEmail, type SmtpConfig } from '@nuxt-customer-portal/core/server/utils/smtp'
 import type { EmailSnapshot, Locale } from '../../shared/types'
 import { webhookSchema } from '../../shared/validation'
 import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
@@ -15,7 +16,7 @@ import { marketingEmailFooter, renderMarketingEmail, selectEmail, selectEmailLoc
 import { renderTopicInvitationEmail, signupConfirmationCopy } from './topic-invitation-email'
 import { addMembership, queueWorkflowStep } from './repository'
 import { hasPurposePermission } from './purposes'
-import { senderCredentials, senderRow } from './sender'
+import { senderCredentials, senderProvider, senderRow, senderSmtpConfig } from './sender'
 
 type Sender = NonNullable<Awaited<ReturnType<typeof senderRow>>>
 type Payload = {
@@ -301,14 +302,34 @@ export async function sendResendEmail(apiKey: string, id: string, payload: Paylo
   const output = (await response.json()) as { id?: string }
   return output.id ? { id: output.id, status: response.status } : { status: 503 }
 }
-type Send = typeof sendResendEmail
+type SendResult = { id?: string; status: number; retryable?: boolean; error?: string }
+type Send = (apiKey: string, id: string, payload: Payload) => Promise<SendResult>
+
+export async function sendSmtpMarketingEmail(config: SmtpConfig, _id: string, payload: Payload): Promise<SendResult> {
+  const inline = payload.html ? inlineLetterImages(payload.html) : undefined
+  try {
+    const sent = await sendSmtpEmail(config, {
+      from: payload.from,
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.text,
+      html: inline?.html ?? payload.html,
+      headers: payload.headers,
+      attachments: inline?.attachments
+    })
+    return { id: sent.id, status: 200 }
+  } catch (error) {
+    const info = describeSmtpError(error)
+    return { status: info.code, retryable: info.retryable, error: info.message }
+  }
+}
 
 export async function processDelivery(
   id: string,
   sender: Sender | undefined,
   apiKey: string,
   fallback: Locale,
-  send: Send = sendResendEmail
+  send?: Send
 ) {
   const payload = await prepare(id, sender, fallback)
   if (payload === true) {
@@ -317,6 +338,7 @@ export async function processDelivery(
   if (!payload) {
     return false
   }
+  const smtpConfig = !send && sender ? senderSmtpConfig(sender) : null
   return transaction(async (tx) => {
     const [job] = await rows<Job>(
       "SELECT * FROM marketing.delivery WHERE id=$1 AND status='queued' AND due_at<=now() FOR UPDATE SKIP LOCKED",
@@ -336,11 +358,17 @@ export async function processDelivery(
       return false
     }
     // Serialize the last consent check and provider dispatch against withdrawal for this recipient.
-    const result = await send(apiKey, id, job.payload ?? payload).catch(() => ({ status: 503, id: undefined }))
+    const result: SendResult = smtpConfig
+      ? await sendSmtpMarketingEmail(smtpConfig, id, job.payload ?? payload)
+      : await (send ?? sendResendEmail)(apiKey, id, job.payload ?? payload).catch(() => ({
+          status: 503,
+          id: undefined
+        }))
     if (result.id) {
+      const nextStatus = smtpConfig ? 'delivered' : 'accepted'
       await tx.query(
-        "UPDATE marketing.delivery SET status='accepted',provider_id=$2,attempts=attempts+1,error=NULL WHERE id=$1",
-        [id, result.id]
+        'UPDATE marketing.delivery SET status=$3,provider_id=$2,attempts=attempts+1,error=NULL WHERE id=$1',
+        [id, result.id, nextStatus]
       )
       if (job.enrollment_id && job.step !== null) {
         await queueWorkflowStep(tx, job.enrollment_id, job.step + 1)
@@ -348,16 +376,12 @@ export async function processDelivery(
       return true
     }
     const attempts = job.attempts + 1
-    const retryable = (result.status >= 500 || result.status === 429 || result.status === 409) && attempts < 8
+    const retryable =
+      (result.retryable ?? (result.status >= 500 || result.status === 429 || result.status === 409)) && attempts < 8
+    const errorMessage = result.error ? `SMTP error: ${result.error}` : `Resend returned HTTP ${result.status}`
     await tx.query(
       'UPDATE marketing.delivery SET status=$2,attempts=$3,error=$4,due_at=now()+make_interval(mins => $5) WHERE id=$1',
-      [
-        id,
-        retryable ? 'queued' : 'failed',
-        attempts,
-        `Resend returned HTTP ${result.status}`,
-        Math.min(2 ** attempts, 60)
-      ]
+      [id, retryable ? 'queued' : 'failed', attempts, errorMessage, Math.min(2 ** attempts, 60)]
     )
     if (!retryable && job.enrollment_id) {
       await tx.query("UPDATE marketing.enrollment SET state='stopped' WHERE id=$1 AND state='active'", [
@@ -370,7 +394,7 @@ export async function processDelivery(
 
 export async function processMarketingDeliveries(storeId: string, fallback: Locale) {
   const sender = await senderRow(storeId)
-  const apiKey = sender ? senderCredentials(sender).apiKey : ''
+  const apiKey = sender && senderProvider(sender) === 'resend' && sender.api_key ? senderCredentials(sender).apiKey : ''
   const jobs = await rows<{ id: string }>(
     `SELECT d.id FROM marketing.delivery d
      LEFT JOIN marketing.enrollment e ON e.id=d.enrollment_id
@@ -405,7 +429,7 @@ export async function handleMarketingWebhook(
   headers: { id: string; timestamp: string; signature: string }
 ) {
   const sender = await senderRow(storeId)
-  if (!sender) {
+  if (!sender || senderProvider(sender) !== 'resend' || !sender.api_key || !sender.webhook_secret) {
     throw createError({ statusCode: 404 })
   }
   const { webhookSecret, apiKey } = senderCredentials(sender)

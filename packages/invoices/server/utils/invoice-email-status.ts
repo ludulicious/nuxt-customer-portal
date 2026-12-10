@@ -50,6 +50,9 @@ export const refreshInvoiceEmailStatuses = async (
     }
     try {
       const providerEmail = await retrievePortalEmail(delivery.providerMessageId!)
+      if (!providerEmail) {
+        continue
+      }
       await db
         .update(invoiceEmailDelivery)
         .set({

@@ -12,6 +12,7 @@ export default defineEventHandler(async (event) => {
     email: profile.invoiceEmail,
     domain,
     configured: status.configured,
-    verified: Boolean(domain && status.verifiedDomains.includes(domain))
+    verified:
+      status.provider === 'SMTP' ? status.configured : Boolean(domain && status.verifiedDomains.includes(domain))
   }
 })
