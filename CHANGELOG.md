@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.14.0 - 2026-12-11
+
 ### Email delivery
 
 - Support configuring an **SMTP server** (`STARTTLS`, `SSL/TLS`, or unencrypted local relay, with optional username and encrypted password) as an alternative to Resend in both **Admin → Email → Provider** (portal transactional emails, invitations, invoices, timesheets, orders, and appointment reminders) and **Marketing management → Sender** (mailings, downloads, and automated sequences). Apply Core migration `0009_portal_email_smtp.sql` and Marketing migration `0019_smtp_sender.sql`.
@@ -74,6 +76,20 @@
 - Delete empty workflows or archive workflows with actions from the detail action menu. Archived workflows stop processing, retain their history, and are available through the Archived filter. Apply Marketing migration `0011_workflow_archive.sql`.
 - Show one language at a time for Marketing email texts, signup forms, consent purposes, and previews. Lists and detail pages follow the portal language.
 - Offer optional yes/no marketing questions on signup forms. Each selected topic has its own confirmation, consent history, and workflow triggers.
+
+### Translations
+
+- Add singular and plural English and Dutch forms across planning, products, timesheets, and marketing counters.
+
+### Upgrade from 0.13.4
+
+- Run `pnpm db:migrate` (or apply pending PostgreSQL migrations) before deploying:
+  - Core: `0009_portal_email_smtp.sql`
+  - Products: `0028_offer_purchase_limits.sql`, `0029_checkout_forms.sql`, `0030_standalone_downloads.sql`
+  - Marketing: `0000_marketing.sql` through `0022_segment_purpose_colors.sql`
+- Enable the optional Marketing module in **Portal settings** when you want Marketing navigation and workspace features to appear, and configure either a Resend sending domain or an SMTP server in **Marketing management → Sender** (and optionally **Admin → Email → Provider**).
+- Keep the existing `products:reconcile` task running every minute when using scheduled offer purchase limits.
+- Use source tag `v0.14.0` or the verified `ghcr.io/ludulicious/nuxt-customer-portal:0.14.0` image. Publication does not deploy production or migrate a production database.
 
 ## 0.13.4 - 2026-12-09
 
