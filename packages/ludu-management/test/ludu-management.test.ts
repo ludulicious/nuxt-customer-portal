@@ -6,7 +6,9 @@ import test from 'node:test'
 import {
   buildManagementHeaders,
   buildPortalAuthzPayload,
+  deriveServiceKeyFromScopes,
   isLuduManagementConfigured,
+  keyMatchesServiceFilter,
   mapPortalOrganizationToTenantPayload
 } from '../shared/types'
 import { luduManagementFeature } from '../shared/feature'
@@ -96,4 +98,17 @@ test('ludu-management English and Dutch locale trees match completely', async ()
     luduManagementFeature.modules?.[0]?.menuItems?.map((item) => item.id),
     ['overview', 'services', 'credentials']
   )
+})
+
+test('multi-service API keys derive wildcard serviceKey and match service filters by granted scopes', () => {
+  assert.equal(deriveServiceKeyFromScopes(['push:ingest', 'push:read']), 'push')
+  assert.equal(deriveServiceKeyFromScopes(['push:ingest', 'analytics:read']), '*')
+  assert.equal(deriveServiceKeyFromScopes(['*']), '*')
+
+  const multiKey = { serviceKey: '*', scopes: ['push:ingest', 'analytics:read'] }
+  assert.equal(keyMatchesServiceFilter(multiKey, 'all'), true)
+  assert.equal(keyMatchesServiceFilter(multiKey, 'multi'), true)
+  assert.equal(keyMatchesServiceFilter(multiKey, 'push'), true)
+  assert.equal(keyMatchesServiceFilter(multiKey, 'analytics'), true)
+  assert.equal(keyMatchesServiceFilter(multiKey, 'workflows'), false)
 })

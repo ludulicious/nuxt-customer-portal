@@ -76,7 +76,10 @@ function confirmRevoke() {
       <template #serviceKey-cell="{ row }">
         <div class="flex items-center gap-2">
           <UIcon :name="getLuduServiceIcon(row.original.serviceKey)" class="size-4 shrink-0 text-primary" />
-          <span class="font-medium capitalize text-highlighted">{{ row.original.serviceKey }}</span>
+          <UBadge v-if="row.original.serviceKey === '*'" color="primary" variant="subtle" size="sm">
+            {{ t('luduManagement.multiService') }}
+          </UBadge>
+          <span v-else class="font-medium capitalize text-highlighted">{{ row.original.serviceKey }}</span>
         </div>
       </template>
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keyMatchesServiceFilter } from '../../../../shared/types'
 import { useLuduManagement } from '../../../composables/useLuduManagement'
 
 defineOptions({ name: 'LuduManagementCredentialsPage' })
@@ -38,18 +39,14 @@ const tenantOptions = computed(() =>
 
 const serviceFilterOptions = computed(() => [
   { label: t('luduManagement.allServices'), value: 'all' },
+  { label: t('luduManagement.multiService'), value: 'multi' },
   ...services.value.map((svc) => ({
     label: svc.displayName,
     value: svc.serviceKey
   }))
 ])
 
-const filteredKeys = computed(() => {
-  if (selectedServiceFilter.value === 'all') {
-    return keys.value
-  }
-  return keys.value.filter((k) => k.serviceKey.toLowerCase() === selectedServiceFilter.value.toLowerCase())
-})
+const filteredKeys = computed(() => keys.value.filter((k) => keyMatchesServiceFilter(k, selectedServiceFilter.value)))
 
 function openKeyModal(rotate: boolean) {
   createAsRotate.value = rotate

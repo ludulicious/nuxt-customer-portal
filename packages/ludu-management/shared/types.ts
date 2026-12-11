@@ -127,3 +127,48 @@ export function mapPortalOrganizationToTenantPayload(org: {
     isActive: true
   }
 }
+
+export function deriveServiceKeyFromScopes(scopes: string[], fallbackServiceKey = '*'): string {
+  const services = new Set<string>()
+  for (const raw of scopes) {
+    const scope = raw.trim()
+    if (!scope) {
+      continue
+    }
+    if (scope === '*') {
+      return '*'
+    }
+    const colon = scope.indexOf(':')
+    if (colon > 0) {
+      services.add(scope.slice(0, colon).toLowerCase())
+    }
+  }
+
+  if (services.size === 1) {
+    return Array.from(services)[0]!
+  }
+  if (services.size > 1) {
+    return '*'
+  }
+  return fallbackServiceKey || '*'
+}
+
+export function keyMatchesServiceFilter(
+  key: Pick<LuduApiKeyMetadataDto, 'serviceKey' | 'scopes'>,
+  filter: string
+): boolean {
+  if (!filter || filter === 'all') {
+    return true
+  }
+  if (filter === 'multi') {
+    return key.serviceKey === '*'
+  }
+  const target = filter.toLowerCase()
+  if (key.serviceKey.toLowerCase() === target) {
+    return true
+  }
+  if (key.serviceKey === '*') {
+    return key.scopes.some((s) => s === '*' || s.toLowerCase().startsWith(`${target}:`))
+  }
+  return false
+}

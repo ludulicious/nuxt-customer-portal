@@ -4,6 +4,9 @@ const apiFetch = $fetch as <T>(url: string, opts?: Record<string, unknown>) => P
 
 export function getLuduServiceIcon(serviceKey: string): string {
   switch (serviceKey.toLowerCase()) {
+    case '*':
+    case 'multi':
+      return 'i-lucide-layers'
     case 'analytics':
       return 'i-lucide-bar-chart-3'
     case 'diagnostics':
@@ -165,6 +168,7 @@ export function useLuduManagement() {
     tenantId: string
     serviceKey: string
     applicationId?: string
+    credentialSetName?: string
     scopes: string[]
     rotate: boolean
   }): Promise<LuduIssuedApiKeyDto> {
