@@ -39,7 +39,8 @@ test('configurable features are enabled only when their modules are active', () 
     'products',
     'planning',
     'marketing',
-    'invoice-products'
+    'invoice-products',
+    'ludu-management'
   ]) {
     const configurable = { ...feature, id }
     assert.equal(isPortalFeatureEnabled(configurable, null), true, `${id}: standalone portal`)

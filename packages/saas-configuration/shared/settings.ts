@@ -11,7 +11,8 @@ export const portalModuleIds = [
   'products',
   'planning',
   'marketing',
-  'invoice-products'
+  'invoice-products',
+  'ludu-management'
 ] as const
 export type PortalModuleId = (typeof portalModuleIds)[number]
 export const portalThemeNames = ['apex', 'brutal'] as const

@@ -93,7 +93,9 @@
         "invoiceProducts": "Productfacturen",
         "invoiceProductsDescription": "Maak portaalfacturen voor productaankopen.",
         "planning": "Planning",
-        "planningDescription": "Boek dienstafspraken met beschikbaarheid en agenda’s van aanbieders."
+        "planningDescription": "Boek dienstafspraken met beschikbaarheid en agenda’s van aanbieders.",
+        "luduManagement": "Ludu Services",
+        "luduManagementDescription": "Beheer gekoppelde platformtenants, geregistreerde Ludu-services en API-sleutels."
       },
       "actions": {
         "remove": "Verwijderen",

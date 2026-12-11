@@ -93,7 +93,9 @@
         "invoiceProducts": "Product invoices",
         "invoiceProductsDescription": "Issue portal invoices for product purchases.",
         "planning": "Planning",
-        "planningDescription": "Book service appointments with provider availability and calendars."
+        "planningDescription": "Book service appointments with provider availability and calendars.",
+        "luduManagement": "Ludu Services",
+        "luduManagementDescription": "Manage linked platform tenants, registered Ludu services, and scoped API keys."
       },
       "actions": {
         "remove": "Remove",

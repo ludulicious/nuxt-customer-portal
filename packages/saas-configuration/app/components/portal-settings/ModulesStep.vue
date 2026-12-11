@@ -4,6 +4,13 @@ import { portalModuleIds } from '../../../shared/settings'
 
 const state = defineModel<PortalSettings>({ required: true })
 const { t } = useI18n()
+const config = useRuntimeConfig()
+const luduManagementConfigured = computed(() =>
+  Boolean((config.public as { luduManagement?: { enabled?: boolean } }).luduManagement?.enabled)
+)
+const visibleModuleIds = computed(() =>
+  portalModuleIds.filter((id) => id !== 'ludu-management' || luduManagementConfigured.value)
+)
 const modules = computed<Record<PortalModuleId, { label: string; description: string; icon: string }>>(() => ({
   marketing: {
     label: t('saasSettings.editor.modules.marketing'),
@@ -44,6 +51,11 @@ const modules = computed<Record<PortalModuleId, { label: string; description: st
     label: t('saasSettings.editor.modules.invoiceTimesheets'),
     description: t('saasSettings.editor.modules.invoiceTimesheetsDescription'),
     icon: 'i-lucide-workflow'
+  },
+  'ludu-management': {
+    label: t('saasSettings.editor.modules.luduManagement'),
+    description: t('saasSettings.editor.modules.luduManagementDescription'),
+    icon: 'i-lucide-layers'
   }
 }))
 function toggle(moduleId: PortalModuleId, enabled: boolean) {
@@ -56,7 +68,7 @@ function toggle(moduleId: PortalModuleId, enabled: boolean) {
 <template>
   <UFormField name="enabledModules">
     <div class="module-list">
-      <label v-for="moduleId in portalModuleIds" :key="moduleId" class="module-option"
+      <label v-for="moduleId in visibleModuleIds" :key="moduleId" class="module-option"
         ><UIcon :name="modules[moduleId].icon" class="module-option__icon" /><span
           ><strong>{{ modules[moduleId].label }}</strong
           ><small>{{ modules[moduleId].description }}</small

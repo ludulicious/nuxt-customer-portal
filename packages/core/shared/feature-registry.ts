@@ -16,7 +16,8 @@ const configurablePortalFeatureIds = new Set([
   'products',
   'planning',
   'marketing',
-  'invoice-products'
+  'invoice-products',
+  'ludu-management'
 ])
 
 export const isPortalFeatureEnabled = (
