@@ -21,6 +21,7 @@ export default definePortalConfig({
     '@nuxt-customer-portal/planning',
     '@nuxt-customer-portal/marketing',
     '@nuxt-customer-portal/invoice-products',
-    '@nuxt-customer-portal/saas-configuration'
+    '@nuxt-customer-portal/saas-configuration',
+    '@nuxt-customer-portal/ludu-management'
   ]
 })

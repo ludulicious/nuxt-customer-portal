@@ -1,0 +1,30 @@
+{
+  "name": "@nuxt-customer-portal/ludu-management",
+  "type": "module",
+  "main": "./nuxt.config.ts",
+  "exports": {
+    ".": "./nuxt.config.ts",
+    "./portal-manifest": "./portal.manifest.mjs",
+    "./shared/*": "./shared/*.ts",
+    "./server/*": "./server/*.ts"
+  },
+  "dependencies": {
+    "@nuxt-customer-portal/core": "workspace:^",
+    "@nuxt-customer-portal/ui": "workspace:^",
+    "@nuxt/ui": "^4.10.0",
+    "@nuxtjs/i18n": "^10.6.0",
+    "drizzle-orm": "^0.45.2",
+    "h3": "^1.15.11",
+    "zod": "^4.4.3"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.5.1",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "nuxt": "^4.5.1",
+    "vue": "^3.5.0"
+  },
+  "license": "MIT",
+  "private": true
+}
