@@ -1,0 +1,29 @@
+{
+  "luduManagement": {
+    "navigation": "Ludu Services",
+    "title": "Ludu Service Management",
+    "subtitle": "Manage platform tenants, discovered services, and API credentials via Ludu Management.",
+    "disabledTitle": "Ludu Management is not configured",
+    "disabledDescription": "Set NUXT_LUDU_MANAGEMENT_ENABLED, NUXT_LUDU_MANAGEMENT_BASE_URL, and NUXT_LUDU_MANAGEMENT_ADMIN_API_KEY to enable this optional module.",
+    "syncTenants": "Sync Portal Organizations",
+    "tenantsTitle": "Linked Tenants",
+    "servicesTitle": "Registered Services",
+    "credentialsTitle": "API Credentials",
+    "createKey": "Create API Key",
+    "rotateKey": "Rotate Key",
+    "revokeKey": "Revoke",
+    "oneTimeSecretTitle": "Copy your API key now",
+    "oneTimeSecretDescription": "This plaintext secret is shown once and is never stored by the portal.",
+    "serviceKeyLabel": "Service",
+    "applicationIdLabel": "Application ID",
+    "scopesLabel": "Scopes (comma-separated)",
+    "submitCreate": "Generate Key",
+    "cancel": "Cancel",
+    "activeSlot": "Slot {slot}",
+    "statusActive": "Active",
+    "statusRevoked": "Revoked",
+    "emptyTenants": "No tenants linked yet. Sync portal organizations to register them.",
+    "emptyServices": "No Ludu services registered yet.",
+    "emptyKeys": "No API keys issued for this tenant yet."
+  }
+}

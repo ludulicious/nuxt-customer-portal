@@ -1,0 +1,29 @@
+{
+  "luduManagement": {
+    "navigation": "Ludu Services",
+    "title": "Ludu Servicebeheer",
+    "subtitle": "Beheer platformtenants, geregistreerde services en API-sleutels via Ludu Management.",
+    "disabledTitle": "Ludu Management is niet geconfigureerd",
+    "disabledDescription": "Stel NUXT_LUDU_MANAGEMENT_ENABLED, NUXT_LUDU_MANAGEMENT_BASE_URL en NUXT_LUDU_MANAGEMENT_ADMIN_API_KEY in om deze optionele module te activeren.",
+    "syncTenants": "Synchroniseer portaalorganisaties",
+    "tenantsTitle": "Gekoppelde tenants",
+    "servicesTitle": "Geregistreerde services",
+    "credentialsTitle": "API-sleutels",
+    "createKey": "API-sleutel aanmaken",
+    "rotateKey": "Sleutel roteren",
+    "revokeKey": "Intrekken",
+    "oneTimeSecretTitle": "Kopieer je API-sleutel nu",
+    "oneTimeSecretDescription": "Deze sleutel wordt eenmalig getoond en nooit opgeslagen in het portaal.",
+    "serviceKeyLabel": "Service",
+    "applicationIdLabel": "Applicatie-ID",
+    "scopesLabel": "Scopes (kommagescheiden)",
+    "submitCreate": "Sleutel genereren",
+    "cancel": "Annuleren",
+    "activeSlot": "Slot {slot}",
+    "statusActive": "Actief",
+    "statusRevoked": "Ingetrokken",
+    "emptyTenants": "Nog geen tenants gekoppeld. Synchroniseer portaalorganisaties om ze te registreren.",
+    "emptyServices": "Nog geen Ludu-services geregistreerd.",
+    "emptyKeys": "Nog geen API-sleutels uitgegeven voor deze tenant."
+  }
+}
