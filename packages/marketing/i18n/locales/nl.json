@@ -718,7 +718,29 @@
       },
       "customFieldsHeading": "Velden van visuele stijl",
       "portalColour": "Portaalkleur",
-      "portalName": "Portaalnaam"
+      "portalName": "Portaalnaam",
+      "themes": {
+        "browse": "Thema’s bekijken",
+        "startFromTheme": "Kies een thema",
+        "title": "Thema’s voor visuele stijlen",
+        "subtitle": "Kies een kant-en-klaar e-mailontwerp in jouw eigen portaalkleur en logo, en voeg het direct toe of pas het eerst aan.",
+        "backToGallery": "Alle thema’s",
+        "preview": "Voorbeeld",
+        "previewTheme": "Bekijk voorbeeld van {name}",
+        "customize": "Eerst aanpassen",
+        "addToStyles": "Toevoegen aan stijlen",
+        "useTheme": "Gebruik dit thema",
+        "added": "‘{name}’ is toegevoegd aan je visuele stijlen.",
+        "applied": "Het thema ‘{name}’ is in de editor geladen.",
+        "categories": {
+          "all": "Alle thema’s",
+          "newsletter": "Nieuwsbrief",
+          "download": "Download",
+          "personal": "Persoonlijk",
+          "announcement": "Aankondiging",
+          "appointment": "Afspraken"
+        }
+      }
     },
     "layouts": {
       "saved": "Template opgeslagen",

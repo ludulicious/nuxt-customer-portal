@@ -10,6 +10,7 @@ import {
 import {
   builtInVisualStyleDefaults,
   defaultVisualStyleFields,
+  marketingImagePreviewUrl,
   type VisualStyle,
   type VisualStyleField
 } from '../../shared/visual-styles'
@@ -273,7 +274,7 @@ const defaultSignaturePlaceholder = computed(
               ? {
                   color: '#fff',
                   backgroundImage:
-                    'linear-gradient(#1e12227a,#1e12227a),url(/api/marketing/admin/artwork/' + displayImage + ')'
+                    'linear-gradient(#1e12227a,#1e12227a),url(' + marketingImagePreviewUrl(displayImage) + ')'
                 }
               : {}
           "
@@ -315,7 +316,7 @@ const defaultSignaturePlaceholder = computed(
             />
           </div>
           <div v-if="activeBaseLayout === 'download'" class="letter-cover">
-            <img v-if="displayImage" :src="'/api/marketing/admin/artwork/' + displayImage" alt="" /><span v-else>{{
+            <img v-if="displayImage" :src="marketingImagePreviewUrl(displayImage)" alt="" /><span v-else>{{
               title || copy.subject || sectionLabel
             }}</span>
           </div>

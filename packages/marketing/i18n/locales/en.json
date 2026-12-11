@@ -718,7 +718,29 @@
       },
       "customFieldsHeading": "Visual style fields",
       "portalColour": "Portal colour",
-      "portalName": "Portal name"
+      "portalName": "Portal name",
+      "themes": {
+        "browse": "Browse themes",
+        "startFromTheme": "Choose a theme",
+        "title": "Visual style themes",
+        "subtitle": "Pick a ready-made email design tailored to your portal’s logo and brand colour, then add it directly or customize it.",
+        "backToGallery": "All themes",
+        "preview": "Preview",
+        "previewTheme": "Preview {name}",
+        "customize": "Customize first",
+        "addToStyles": "Add to my styles",
+        "useTheme": "Use this theme",
+        "added": "Added “{name}” to your visual styles.",
+        "applied": "Loaded the “{name}” theme into the editor.",
+        "categories": {
+          "all": "All themes",
+          "newsletter": "Newsletter",
+          "download": "Download",
+          "personal": "Personal",
+          "announcement": "Announcement",
+          "appointment": "Appointments"
+        }
+      }
     },
     "layouts": {
       "saved": "Template saved",

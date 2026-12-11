@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { builtInVisualStyleDefaults, type VisualStyle } from '../../../../../shared/visual-styles'
+import type { VisualStyleTheme } from '../../../../../shared/visual-style-themes'
 
 const api = useMarketing()
 const route = useRoute()
+const toast = useToast()
 const { activeOrganizationId } = usePortalSession()
 const { t, locale } = useI18n()
 const language = computed<'nl' | 'en'>(() => (locale.value === 'nl' ? 'nl' : 'en'))
 
 const statusFilter = ref<'active' | 'archived'>(route.query.status === 'archived' ? 'archived' : 'active')
 const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
+const themesOpen = ref(false)
+const addingThemeId = ref<string | null>(null)
+const themeError = ref('')
 
 const { data, pending, error } = await useAsyncData(
   () => 'marketing:visual-styles:' + activeOrganizationId.value + ':' + statusFilter.value,
@@ -79,6 +84,57 @@ function detailLocation(id: string) {
     query: returnTo ? { returnTo } : undefined
   }
 }
+
+function uniqueStyleName(baseName: string) {
+  const existing = new Set(styles.value.map((item) => displayName(item).trim().toLowerCase()))
+  if (!existing.has(baseName.trim().toLowerCase())) {
+    return baseName
+  }
+  let suffix = 2
+  while (existing.has(`${baseName} ${suffix}`.toLowerCase())) {
+    suffix += 1
+  }
+  return `${baseName} ${suffix}`
+}
+
+async function addTheme(theme: VisualStyleTheme) {
+  if (addingThemeId.value) {
+    return
+  }
+  addingThemeId.value = theme.id
+  themeError.value = ''
+  try {
+    const lang = language.value
+    const created = await api.createVisualStyle({
+      name: uniqueStyleName(theme.name[lang]),
+      description: theme.description[lang],
+      baseLayout: theme.baseLayout,
+      html: theme.html,
+      accent: null,
+      signature: '',
+      fields: theme.fields[lang]
+    })
+    await refreshNuxtData('marketing:visual-styles:' + activeOrganizationId.value + ':active')
+    themesOpen.value = false
+    toast.add({
+      title: t('marketing.visualStyles.themes.added', { name: created.name }),
+      color: 'success'
+    })
+    await navigateTo(detailLocation(created.id))
+  } catch {
+    themeError.value = t('marketing.saveFailed')
+  } finally {
+    addingThemeId.value = null
+  }
+}
+
+function customizeTheme(theme: VisualStyleTheme) {
+  themesOpen.value = false
+  return navigateTo({
+    path: '/admin/marketing/visual-styles/new',
+    query: { theme: theme.id }
+  })
+}
 </script>
 
 <template>
@@ -102,9 +158,20 @@ function detailLocation(id: string) {
     </template>
 
     <template #actions>
-      <UButton icon="i-lucide-plus" color="neutral" variant="outline" size="sm" to="/admin/marketing/visual-styles/new">
-        {{ t('marketing.visualStyles.new') }}
-      </UButton>
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton icon="i-lucide-sparkles" color="primary" variant="soft" size="sm" @click="themesOpen = true">
+          {{ t('marketing.visualStyles.themes.browse') }}
+        </UButton>
+        <UButton
+          icon="i-lucide-plus"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          to="/admin/marketing/visual-styles/new"
+        >
+          {{ t('marketing.visualStyles.new') }}
+        </UButton>
+      </div>
     </template>
 
     <template #controls>
@@ -115,7 +182,12 @@ function detailLocation(id: string) {
         :filter-values="{ status: statusFilter }"
         @filter="setFilter"
       />
-      <MarketingAlert v-if="error" class="mt-3" color="error" :title="t('marketing.loadFailed')" />
+      <MarketingAlert
+        v-if="error || themeError"
+        class="mt-3"
+        color="error"
+        :title="themeError || t('marketing.loadFailed')"
+      />
     </template>
 
     <div class="space-y-3">
@@ -159,9 +231,20 @@ function detailLocation(id: string) {
           <UButton v-if="hasFilters" color="neutral" variant="outline" @click="clearFilters">
             {{ t('marketing.clearFilters') }}
           </UButton>
-          <UButton v-else size="lg" icon="i-lucide-plus" to="/admin/marketing/visual-styles/new">
-            {{ t('marketing.visualStyles.new') }}
-          </UButton>
+          <template v-else>
+            <UButton size="lg" icon="i-lucide-sparkles" @click="themesOpen = true">
+              {{ t('marketing.visualStyles.themes.browse') }}
+            </UButton>
+            <UButton
+              size="lg"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-plus"
+              to="/admin/marketing/visual-styles/new"
+            >
+              {{ t('marketing.visualStyles.new') }}
+            </UButton>
+          </template>
         </template>
       </UEmpty>
     </div>
@@ -169,5 +252,15 @@ function detailLocation(id: string) {
     <template #footer>
       <span>{{ t('marketing.records', filteredStyles.length) }}</span>
     </template>
+
+    <MarketingVisualStyleThemesModal
+      v-if="themesOpen"
+      v-model:open="themesOpen"
+      mode="create"
+      :busy="Boolean(addingThemeId)"
+      :busy-theme-id="addingThemeId"
+      @add="addTheme"
+      @customize="customizeTheme"
+    />
   </ProductsShell>
 </template>

@@ -9,12 +9,11 @@ import { marketingEmailPreviewSchema } from '../../shared/validation'
 import { marketingEmailExamples, appointmentEmailExamples } from '../../shared/email-placeholders'
 import { guideEmail } from './guide-email'
 import { renderMarketingLetter } from './marketing-letter'
-import { renderMarketingEmail, escapeMarkdown, marketingEmailFooter } from './email-content'
+import { renderMarketingEmail, marketingEmailFooter } from './email-content'
 import { renderAppointmentWorkflowMessage } from './appointment-workflow-email'
 import { senderSummary } from './sender'
 import { resolvePortalEmailBranding } from '@nuxt-customer-portal/core/server/utils/portal-email'
 import { fileLinks } from './files'
-import { renderDescription } from '@nuxt-customer-portal/products/server/utils/markdown'
 
 const visualStylePreviewSchema = z.object({
   html: z.string().trim().min(1).max(100_000),
@@ -99,13 +98,18 @@ export async function proofLetter(storeId: string, input: z.infer<typeof letterP
     )
   }
   const email = renderMarketingEmail(input, 'markdown', values)
-  const footerText = [
+  const origin = baseUrl()
+  const footer = marketingEmailFooter(
+    input.locale,
     sender.name || brand.brandName,
     sender.address,
-    nl ? 'E-mailvoorkeuren beheren · Afmelden (voorbeeld)' : 'Manage preferences · Unsubscribe (example)'
-  ]
-    .filter(Boolean)
-    .join('\n')
+    {
+      preferences: `${origin}/marketing/preferences`,
+      unsubscribe: `${origin}/marketing/unsubscribe`
+    },
+    undefined,
+    { example: true }
+  )
   return renderMarketingLetter(
     {
       storeId,
@@ -115,7 +119,7 @@ export async function proofLetter(storeId: string, input: z.infer<typeof letterP
       bodyText: email.body,
       bodyHtml: email.html || '',
       fallback: input.visualStyle?.baseLayout ?? 'newsletter',
-      footer: { text: footerText, html: renderDescription(escapeMarkdown(footerText)) }
+      footer
     },
     input.templateHtml,
     input.visualStyle
