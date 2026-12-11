@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { renderLayout } from '../../shared/template-html'
 import { letterPalette } from '../../shared/letter-palette'
 import {
@@ -6,7 +9,7 @@ import {
   type PortalEmailAttachment
 } from '@nuxt-customer-portal/core/server/utils/portal-email'
 import type { LetterCopy, LetterTemplate } from '../../shared/letter-design'
-import type { VisualStyle, VisualStyleField } from '../../shared/visual-styles'
+import { isBundledThemeImagePath, type VisualStyle, type VisualStyleField } from '../../shared/visual-styles'
 import type { Locale } from '../../shared/types'
 import type { DownloadLink } from '../../shared/workspace'
 import { marketingArtwork } from './template-style'
@@ -46,6 +49,33 @@ export type VisualStyleOverride = Pick<VisualStyle, 'html' | 'accent' | 'signatu
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HEX_RE = /^#[0-9a-f]{6}$/i
+const bundledThemeImageCache = new Map<string, string>()
+
+async function loadBundledThemeImage(imagePath: string): Promise<string> {
+  if (bundledThemeImageCache.has(imagePath)) {
+    return bundledThemeImageCache.get(imagePath)!
+  }
+  const filename = imagePath.slice('/marketing/themes/'.length)
+  const ext = filename.split('.').pop()?.toLowerCase()
+  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'
+  const candidates = [
+    resolve(dirname(fileURLToPath(import.meta.url)), '../../public/marketing/themes', filename),
+    resolve(process.cwd(), 'packages/marketing/public/marketing/themes', filename),
+    resolve(process.cwd(), 'public/marketing/themes', filename),
+    resolve(process.cwd(), '.output/public/marketing/themes', filename)
+  ]
+  for (const candidate of candidates) {
+    try {
+      const bytes = await readFile(candidate)
+      const dataUrl = `data:${mime};base64,${bytes.toString('base64')}`
+      bundledThemeImageCache.set(imagePath, dataUrl)
+      return dataUrl
+    } catch {
+      // Try next candidate path.
+    }
+  }
+  return http(new URL(imagePath, baseUrl()).href)
+}
 
 export async function renderMarketingLetter(
   input: LetterBody,
@@ -88,7 +118,13 @@ export async function renderMarketingLetter(
   const imageFieldValues = new Map<string, string>()
   const artworkCache = new Map<string, string>()
   const loadArtwork = async (id: string | null | undefined) => {
-    if (!id || !UUID_RE.test(id)) {
+    if (!id) {
+      return ''
+    }
+    if (isBundledThemeImagePath(id)) {
+      return loadBundledThemeImage(id)
+    }
+    if (!UUID_RE.test(id)) {
       return ''
     }
     if (artworkCache.has(id)) {
@@ -202,7 +238,10 @@ export async function renderMarketingLetter(
       closing: esc(closing),
       signature: esc(signature),
       appointment_details: esc(details),
-      footer: input.footer?.html || ''
+      footer: (input.footer?.html || '').replaceAll(
+        'style="text-decoration:underline"',
+        `style="color:${accentText};text-decoration:underline"`
+      )
     },
     actions.flatMap((action) => {
       const url = http(action.url)

@@ -14,6 +14,7 @@ import {
   type VisualStyleField,
   type VisualStyleFieldType
 } from '../../../../../shared/visual-styles'
+import { findVisualStyleTheme, type VisualStyleTheme } from '../../../../../shared/visual-style-themes'
 import type { Locale } from '../../../../../shared/types'
 
 definePageMeta({ key: (route) => route.path })
@@ -27,8 +28,11 @@ const { activeOrganizationId } = usePortalSession()
 const rawId = decodeURIComponent(String(route.params.id))
 const isNew = rawId === 'new'
 const duplicateId = isNew && typeof route.query.duplicate === 'string' ? route.query.duplicate : ''
+const themeId = isNew && typeof route.query.theme === 'string' ? route.query.theme : ''
+const initialTheme = findVisualStyleTheme(themeId)
 const builtInRole = visualStyleBuiltInRole(rawId)
 const preferredLanguage = computed<Locale>(() => (locale.value === 'nl' ? 'nl' : 'en'))
+const themesOpen = ref(false)
 
 const listPath = '/admin/marketing/visual-styles'
 const backTo = computed(() => {
@@ -85,6 +89,19 @@ function buildStateFromSource(source: VisualStyle | null) {
       signature: source.signature,
       fields: toEditableFields(source.fields),
       revision: duplicateId || source.revision === 0 ? 0 : source.revision
+    }
+  }
+  if (initialTheme) {
+    const lang = preferredLanguage.value
+    return {
+      name: initialTheme.name[lang],
+      description: initialTheme.description[lang],
+      baseLayout: initialTheme.baseLayout,
+      html: initialTheme.html,
+      accent: null as string | null,
+      signature: '',
+      fields: toEditableFields(initialTheme.fields[lang]),
+      revision: 0
     }
   }
   return {
@@ -242,6 +259,24 @@ function insertToken(key: string) {
   } else {
     state.html = state.html ? `${state.html}\n${snippet}` : snippet
   }
+}
+
+function applyTheme(theme: VisualStyleTheme) {
+  const lang = preferredLanguage.value
+  if (isNew || !state.name.trim()) {
+    state.name = theme.name[lang]
+  }
+  if (isNew || !state.description.trim()) {
+    state.description = theme.description[lang]
+  }
+  state.baseLayout = theme.baseLayout
+  state.html = theme.html
+  state.fields = toEditableFields(theme.fields[lang])
+  themesOpen.value = false
+  toast.add({
+    title: t('marketing.visualStyles.themes.applied', { name: theme.name[lang] }),
+    color: 'success'
+  })
 }
 
 const standardHtml = computed(() => defaultLayout(state.baseLayout))
@@ -530,9 +565,21 @@ const detailMenuItems = computed<DropdownMenuItem[][]>(() => [
           />
         </UDropdownMenu>
       </template>
-      <UButton v-else color="neutral" variant="outline" :disabled="busy" @click="cancelEditing">
-        {{ t('marketing.cancel') }}
-      </UButton>
+      <template v-else>
+        <UButton
+          type="button"
+          color="primary"
+          variant="soft"
+          icon="i-lucide-sparkles"
+          :disabled="busy"
+          @click="themesOpen = true"
+        >
+          {{ t('marketing.visualStyles.themes.startFromTheme') }}
+        </UButton>
+        <UButton color="neutral" variant="outline" :disabled="busy" @click="cancelEditing">
+          {{ t('marketing.cancel') }}
+        </UButton>
+      </template>
     </template>
 
     <MarketingAlert v-if="loadError" color="error" :title="t('marketing.loadFailed')" />
@@ -830,6 +877,14 @@ const detailMenuItems = computed<DropdownMenuItem[][]>(() => [
       confirm-text="marketing.visualStyles.delete"
       confirm-color="error"
       @confirm="confirmDelete"
+    />
+
+    <MarketingVisualStyleThemesModal
+      v-if="themesOpen"
+      v-model:open="themesOpen"
+      mode="apply"
+      :busy="busy"
+      @apply="applyTheme"
     />
   </ProductsShell>
 </template>

@@ -5,6 +5,23 @@ import { defaultLayout, validateLayoutHtml, type StoredLayout } from './template
 export const visualStyleFieldTypeSchema = z.enum(['text', 'image', 'color'])
 export type VisualStyleFieldType = z.infer<typeof visualStyleFieldTypeSchema>
 
+export const bundledThemeImagePattern = /^\/marketing\/themes\/[a-z0-9-]+\.(?:jpg|jpeg|png|webp)$/
+
+export function isBundledThemeImagePath(value: string | null | undefined): value is string {
+  return typeof value === 'string' && bundledThemeImagePattern.test(value.trim())
+}
+
+export function marketingImagePreviewUrl(value: string | null | undefined): string {
+  if (!value) {
+    return ''
+  }
+  const trimmed = value.trim()
+  if (isBundledThemeImagePath(trimmed)) {
+    return trimmed
+  }
+  return '/api/marketing/admin/artwork/' + trimmed
+}
+
 export const visualStyleFieldKeySchema = z
   .string()
   .trim()
@@ -23,7 +40,11 @@ export const visualStyleFieldSchema = z
     if (!field.defaultValue) {
       return
     }
-    if (field.type === 'image' && !z.uuid().safeParse(field.defaultValue).success) {
+    if (
+      field.type === 'image' &&
+      !z.uuid().safeParse(field.defaultValue).success &&
+      !isBundledThemeImagePath(field.defaultValue)
+    ) {
       ctx.addIssue({ code: 'custom', path: ['defaultValue'], message: 'Select a valid image' })
     }
     if (field.type === 'color' && !/^#[0-9a-f]{6}$/i.test(field.defaultValue)) {

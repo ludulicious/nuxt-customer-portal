@@ -176,7 +176,7 @@ export function defaultLayout(kind: LetterTemplate) {
   <title>{{subject}}</title>
   <style>
     @media(max-width:480px){.inset{padding:22px!important}.outside{padding:8px 0!important}h1{font-size:29px!important}}
-    .message p{margin:0 0 16px}.message a,.foot a{color:{{accent_text}}}
+    .message p{margin:0 0 16px}.message a,.foot a{color:{{accent_text}};text-decoration:underline}
   </style>
 </head>
 <body style="margin:0;background:#f5f3f5;color:#2b2630;font:16px/1.6 Arial,sans-serif">

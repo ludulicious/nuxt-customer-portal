@@ -27,33 +27,50 @@ export function escapeMarkdown(value: string) {
     .replaceAll('>', '&gt;')
 }
 
+const escHtml = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+
 export function marketingEmailFooter(
   locale: Locale,
   senderName: string,
   address: string,
   links: { preferences: string; unsubscribe: string },
-  reason?: string
+  reason?: string,
+  options?: { example?: boolean }
 ) {
-  const preferences = locale === 'nl' ? 'E-mailvoorkeuren beheren' : 'Manage email preferences'
-  const unsubscribe = locale === 'nl' ? 'Afmelden voor alle marketingmails' : 'Unsubscribe from all marketing emails'
+  const preferences = locale === 'nl' ? 'E-mailvoorkeuren beheren' : 'Manage preferences'
+  const unsubscribe = locale === 'nl' ? 'Afmelden' : 'Unsubscribe'
+  const suffix = options?.example ? (locale === 'nl' ? ' (voorbeeld)' : ' (example)') : ''
+  const addressOneLine = address
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(', ')
+  const senderLine = [senderName.trim(), addressOneLine].filter(Boolean).join(' · ')
+  const htmlRows: string[] = []
+  if (senderLine) {
+    htmlRows.push(`<div style="margin:0 0 6px">${escHtml(senderLine)}</div>`)
+  }
+  if (reason?.trim()) {
+    htmlRows.push(`<div style="margin:0 0 6px">${escHtml(reason.trim())}</div>`)
+  }
+  htmlRows.push(
+    `<div style="margin:0"><a href="${escHtml(links.preferences)}" style="text-decoration:underline">${preferences}</a> &middot; <a href="${escHtml(links.unsubscribe)}" style="text-decoration:underline">${unsubscribe}</a>${escHtml(suffix)}</div>`
+  )
   return {
     text: [
-      `${senderName}\n${address}`,
-      reason,
-      `${preferences}: ${links.preferences}\n${unsubscribe}: ${links.unsubscribe}`
+      [senderName.trim(), address.trim()].filter(Boolean).join('\n'),
+      reason?.trim(),
+      `${preferences}: ${links.preferences}\n${unsubscribe}: ${links.unsubscribe}${suffix}`
     ]
       .filter(Boolean)
       .join('\n\n'),
-    html: renderDescription(
-      [
-        escapeMarkdown(senderName),
-        escapeMarkdown(address),
-        reason,
-        `[${preferences}](${links.preferences}) · [${unsubscribe}](${links.unsubscribe})`
-      ]
-        .filter(Boolean)
-        .join('\n\n')
-    )
+    html: htmlRows.join('\n')
   }
 }
 
