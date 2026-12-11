@@ -91,4 +91,9 @@ test('ludu-management English and Dutch locale trees match completely', async ()
 
   assert.deepEqual(flatten(en).sort(), flatten(nl).sort())
   assert.equal(luduManagementFeature.id, 'ludu-management')
+  assert.equal(luduManagementFeature.modules?.length, 1)
+  assert.deepEqual(
+    luduManagementFeature.modules?.[0]?.menuItems?.map((item) => item.id),
+    ['overview', 'services', 'credentials']
+  )
 })
