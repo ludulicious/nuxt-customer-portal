@@ -15,6 +15,16 @@ export interface LuduTenantDto {
   updatedAtUtc: string
 }
 
+export interface LuduApplicationDto {
+  applicationId: string
+  tenantId: string
+  appKey: string
+  name: string
+  environment: string
+  isActive: boolean
+  createdAtUtc: string
+}
+
 export interface LuduServiceDto {
   serviceId: string
   serviceKey: string
@@ -171,4 +181,13 @@ export function keyMatchesServiceFilter(
     return key.scopes.some((s) => s === '*' || s.toLowerCase().startsWith(`${target}:`))
   }
   return false
+}
+
+export function slugifyAppKey(input: string): string {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
 }

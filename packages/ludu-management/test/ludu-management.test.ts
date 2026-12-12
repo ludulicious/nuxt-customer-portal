@@ -9,7 +9,8 @@ import {
   deriveServiceKeyFromScopes,
   isLuduManagementConfigured,
   keyMatchesServiceFilter,
-  mapPortalOrganizationToTenantPayload
+  mapPortalOrganizationToTenantPayload,
+  slugifyAppKey
 } from '../shared/types'
 import { luduManagementFeature } from '../shared/feature'
 
@@ -96,8 +97,13 @@ test('ludu-management English and Dutch locale trees match completely', async ()
   assert.equal(luduManagementFeature.modules?.length, 1)
   assert.deepEqual(
     luduManagementFeature.modules?.[0]?.menuItems?.map((item) => item.id),
-    ['overview', 'services', 'credentials']
+    ['overview', 'applications', 'services', 'credentials']
   )
+})
+
+test('slugifyAppKey normalizes website names into safe application identifiers', () => {
+  assert.equal(slugifyAppKey('Duikersgids Main Site!'), 'duikersgids-main-site')
+  assert.equal(slugifyAppKey('  Marpos_Web 2026  '), 'marpos-web-2026')
 })
 
 test('multi-service API keys derive wildcard serviceKey and match service filters by granted scopes', () => {

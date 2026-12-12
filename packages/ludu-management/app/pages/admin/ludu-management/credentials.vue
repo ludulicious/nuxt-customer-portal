@@ -11,6 +11,7 @@ const { t } = useI18n()
 const {
   isEnabled,
   tenants,
+  applications,
   services,
   keys,
   selectedTenantId,
@@ -20,7 +21,7 @@ const {
   errorMessage,
   activeKeyCount,
   formatDateTime,
-  loadKeys,
+  loadTenantResources,
   loadOverview,
   createOrRotateKey,
   revokeKey
@@ -29,6 +30,7 @@ const {
 const isKeyModalOpen = ref(false)
 const createAsRotate = ref(false)
 const selectedServiceFilter = ref<string>(typeof route.query.service === 'string' ? route.query.service : 'all')
+const selectedAppFilter = ref<string>(typeof route.query.appKey === 'string' ? route.query.appKey : 'all')
 
 const tenantOptions = computed(() =>
   tenants.value.map((tenant) => ({
@@ -46,7 +48,17 @@ const serviceFilterOptions = computed(() => [
   }))
 ])
 
-const filteredKeys = computed(() => keys.value.filter((k) => keyMatchesServiceFilter(k, selectedServiceFilter.value)))
+const filteredKeys = computed(() =>
+  keys.value.filter((k) => {
+    if (!keyMatchesServiceFilter(k, selectedServiceFilter.value)) {
+      return false
+    }
+    if (selectedAppFilter.value !== 'all') {
+      return (k.applicationId || '').toLowerCase() === selectedAppFilter.value.toLowerCase()
+    }
+    return true
+  })
+)
 
 function openKeyModal(rotate: boolean) {
   createAsRotate.value = rotate
@@ -54,8 +66,9 @@ function openKeyModal(rotate: boolean) {
 }
 
 function handleTenantChange(tenantId: string) {
-  void router.replace({ query: { ...route.query, tenantId } })
-  void loadKeys(tenantId)
+  selectedAppFilter.value = 'all'
+  void router.replace({ query: { ...route.query, tenantId, appKey: undefined } })
+  void loadTenantResources(tenantId)
 }
 
 async function handleRevoke(keyId: string) {
@@ -148,6 +161,27 @@ onMounted(() => {
             {{ option.label }}
           </UButton>
         </div>
+        <div v-if="applications.length > 0" class="mt-3 flex flex-wrap items-center gap-1.5">
+          <span class="mr-1 text-xs font-medium text-muted">{{ t('luduManagement.menu.applications') }}:</span>
+          <UButton
+            size="xs"
+            :variant="selectedAppFilter === 'all' ? 'soft' : 'ghost'"
+            :color="selectedAppFilter === 'all' ? 'primary' : 'neutral'"
+            @click="selectedAppFilter = 'all'"
+          >
+            {{ t('luduManagement.allApplications') }}
+          </UButton>
+          <UButton
+            v-for="app in applications"
+            :key="app.applicationId"
+            size="xs"
+            :variant="selectedAppFilter === app.appKey ? 'soft' : 'ghost'"
+            :color="selectedAppFilter === app.appKey ? 'primary' : 'neutral'"
+            @click="selectedAppFilter = app.appKey"
+          >
+            {{ app.name }}
+          </UButton>
+        </div>
       </div>
 
       <UAlert
@@ -172,9 +206,11 @@ onMounted(() => {
       <LuduKeyModal
         v-model:open="isKeyModalOpen"
         :tenant="selectedTenant"
+        :applications="applications"
         :services="services"
         :rotate="createAsRotate"
         :default-service-key="selectedServiceFilter !== 'all' ? selectedServiceFilter : ''"
+        :default-application-id="selectedAppFilter !== 'all' ? selectedAppFilter : ''"
         :submit-handler="createOrRotateKey"
       />
     </template>

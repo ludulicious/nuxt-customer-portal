@@ -1,4 +1,10 @@
-import type { LuduApiKeyMetadataDto, LuduIssuedApiKeyDto, LuduServiceDto, LuduTenantDto } from '../../shared/types'
+import type {
+  LuduApiKeyMetadataDto,
+  LuduApplicationDto,
+  LuduIssuedApiKeyDto,
+  LuduServiceDto,
+  LuduTenantDto
+} from '../../shared/types'
 
 const apiFetch = $fetch as <T>(url: string, opts?: Record<string, unknown>) => Promise<T>
 
@@ -39,11 +45,13 @@ export function useLuduManagement() {
   )
 
   const tenants = ref<LuduTenantDto[]>([])
+  const applications = ref<LuduApplicationDto[]>([])
   const services = ref<LuduServiceDto[]>([])
   const keys = ref<LuduApiKeyMetadataDto[]>([])
   const selectedTenantId = ref<string>('')
   const loading = ref(false)
   const keysLoading = ref(false)
+  const applicationsLoading = ref(false)
   const syncing = ref(false)
   const errorMessage = ref<string | null>(null)
 
@@ -84,6 +92,26 @@ export function useLuduManagement() {
     }
   }
 
+  async function loadApplications(tenantId: string) {
+    selectedTenantId.value = tenantId
+    if (!tenantId) {
+      applications.value = []
+      return
+    }
+    applicationsLoading.value = true
+    errorMessage.value = null
+    try {
+      const res = await apiFetch<{ applications: LuduApplicationDto[] }>('/api/ludu-management/applications', {
+        query: { tenantId }
+      })
+      applications.value = res.applications
+    } catch (err) {
+      errorMessage.value = err instanceof Error ? err.message : String(err)
+    } finally {
+      applicationsLoading.value = false
+    }
+  }
+
   async function loadKeys(tenantId: string) {
     selectedTenantId.value = tenantId
     if (!tenantId) {
@@ -102,6 +130,16 @@ export function useLuduManagement() {
     } finally {
       keysLoading.value = false
     }
+  }
+
+  async function loadTenantResources(tenantId: string) {
+    selectedTenantId.value = tenantId
+    if (!tenantId) {
+      keys.value = []
+      applications.value = []
+      return
+    }
+    await Promise.all([loadApplications(tenantId), loadKeys(tenantId)])
   }
 
   async function loadOverview(preferredTenantId?: string) {
@@ -129,9 +167,10 @@ export function useLuduManagement() {
       }
 
       if (selectedTenantId.value) {
-        await loadKeys(selectedTenantId.value)
+        await loadTenantResources(selectedTenantId.value)
       } else {
         keys.value = []
+        applications.value = []
       }
     } catch (err) {
       errorMessage.value = err instanceof Error ? err.message : String(err)
@@ -162,6 +201,26 @@ export function useLuduManagement() {
     } finally {
       syncing.value = false
     }
+  }
+
+  async function upsertApplication(payload: {
+    tenantId: string
+    appKey: string
+    name: string
+    environment: 'production' | 'staging' | 'development'
+    isActive: boolean
+  }): Promise<LuduApplicationDto> {
+    const saved = await apiFetch<LuduApplicationDto>('/api/ludu-management/applications', {
+      method: 'POST',
+      body: payload
+    })
+    await loadApplications(payload.tenantId)
+    toast.add({
+      title: t('luduManagement.applicationSavedToast'),
+      color: 'success',
+      icon: 'i-lucide-globe'
+    })
+    return saved
   }
 
   async function createOrRotateKey(payload: {
@@ -212,21 +271,26 @@ export function useLuduManagement() {
   return {
     isEnabled,
     tenants,
+    applications,
     services,
     keys,
     selectedTenantId,
     selectedTenant,
     loading,
     keysLoading,
+    applicationsLoading,
     syncing,
     errorMessage,
     activeKeyCount,
     healthyServiceCount,
     formatDateTime,
     copyToClipboard,
+    loadApplications,
     loadKeys,
+    loadTenantResources,
     loadOverview,
     syncPortalOrganizations,
+    upsertApplication,
     createOrRotateKey,
     revokeKey
   }
