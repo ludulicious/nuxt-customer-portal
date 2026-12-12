@@ -22,6 +22,14 @@ export const luduManagementFeature: PortalFeatureDefinition = {
           order: 10
         },
         {
+          id: 'applications',
+          labelKey: 'luduManagement.menu.applications',
+          icon: 'i-lucide-globe',
+          to: '/admin/ludu-management/applications',
+          audiences: ['admin'],
+          order: 15
+        },
+        {
           id: 'services',
           labelKey: 'luduManagement.menu.services',
           icon: 'i-lucide-server',

@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import {
   deriveServiceKeyFromScopes,
+  type LuduApplicationDto,
   type LuduIssuedApiKeyDto,
   type LuduServiceDto,
   type LuduTenantDto
 } from '../../shared/types'
 import { getLuduServiceIcon } from '../composables/useLuduManagement'
 
+const TENANT_WIDE_VALUE = '__tenant_wide__'
+
 interface Props {
   tenant: LuduTenantDto | null
+  applications?: LuduApplicationDto[]
   services: LuduServiceDto[]
   rotate?: boolean
   defaultServiceKey?: string
+  defaultApplicationId?: string
   submitHandler: (payload: {
     tenantId: string
     serviceKey: string
@@ -23,8 +28,10 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  applications: () => [],
   rotate: false,
-  defaultServiceKey: ''
+  defaultServiceKey: '',
+  defaultApplicationId: ''
 })
 
 const open = defineModel<boolean>('open', { default: false })
@@ -42,7 +49,17 @@ const issuedKey = ref<LuduIssuedApiKeyDto | null>(null)
 const selectedScopes = ref<string[]>([])
 const customScopesText = ref('')
 const credentialSetName = ref('default')
-const applicationId = ref('')
+const applicationId = ref(TENANT_WIDE_VALUE)
+
+const applicationOptions = computed(() => [
+  { label: t('luduManagement.tenantWideDefault'), value: TENANT_WIDE_VALUE },
+  ...props.applications
+    .filter((app) => app.isActive)
+    .map((app) => ({
+      label: `${app.name} (${app.appKey}) · ${app.environment}`,
+      value: app.appKey
+    }))
+])
 
 const serviceCatalog = computed(() => {
   if (props.services.length > 0) {
@@ -131,7 +148,11 @@ watch(
     issuedKey.value = null
     submitError.value = null
     credentialSetName.value = 'default'
-    applicationId.value = ''
+    applicationId.value =
+      props.defaultApplicationId &&
+      props.applications.some((app) => app.appKey === props.defaultApplicationId && app.isActive)
+        ? props.defaultApplicationId
+        : TENANT_WIDE_VALUE
     customScopesText.value = ''
 
     if (props.defaultServiceKey && props.defaultServiceKey !== 'all' && props.defaultServiceKey !== 'multi') {
@@ -158,10 +179,12 @@ async function handleSubmit() {
   submitting.value = true
   submitError.value = null
   try {
+    const resolvedAppId =
+      applicationId.value === TENANT_WIDE_VALUE ? undefined : applicationId.value.trim() || undefined
     const result = await props.submitHandler({
       tenantId: props.tenant.tenantId,
       serviceKey: derivedServiceKey.value,
-      applicationId: applicationId.value.trim() || undefined,
+      applicationId: resolvedAppId,
       credentialSetName: credentialSetName.value.trim() || 'default',
       scopes: allEffectiveScopes.value,
       rotate: props.rotate
@@ -265,12 +288,11 @@ async function copySecret() {
             />
           </UFormField>
 
-          <UFormField :label="t('luduManagement.applicationIdLabel')" :help="t('luduManagement.applicationIdHelp')">
-            <UInput
-              v-model="applicationId"
-              :placeholder="t('luduManagement.applicationIdPlaceholder')"
-              class="w-full"
-            />
+          <UFormField
+            :label="t('luduManagement.applicationIdLabel')"
+            :help="t('luduManagement.applicationIdSelectHelp')"
+          >
+            <USelect v-model="applicationId" :items="applicationOptions" value-key="value" class="w-full" />
           </UFormField>
         </div>
 
