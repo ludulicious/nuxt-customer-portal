@@ -6,11 +6,13 @@ import { getLuduServiceIcon } from '../composables/useLuduManagement'
 interface Props {
   keys: LuduApiKeyMetadataDto[]
   loading?: boolean
+  readonly?: boolean
   formatDate: (value?: string | null) => string
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  loading: false
+  loading: false,
+  readonly: false
 })
 
 const emit = defineEmits<{
@@ -56,7 +58,7 @@ function confirmRevoke() {
       color="neutral"
       variant="naked"
     >
-      <template #actions>
+      <template v-if="!props.readonly" #actions>
         <UButton icon="i-lucide-plus" size="sm" @click="emit('create')">
           {{ t('luduManagement.createKey') }}
         </UButton>
@@ -111,7 +113,7 @@ function confirmRevoke() {
       <template #actions-cell="{ row }">
         <div class="flex justify-end">
           <UButton
-            v-if="!row.original.isRevoked"
+            v-if="!props.readonly && !row.original.isRevoked"
             size="xs"
             color="error"
             variant="ghost"

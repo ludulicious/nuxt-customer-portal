@@ -2,8 +2,8 @@
 import {
   deriveServiceKeyFromScopes,
   type LuduApplicationDto,
+  type LuduClientServiceCapabilityDto,
   type LuduIssuedApiKeyDto,
-  type LuduServiceDto,
   type LuduTenantDto
 } from '../../shared/types'
 import { getLuduServiceIcon } from '../composables/useLuduManagement'
@@ -13,7 +13,7 @@ const TENANT_WIDE_VALUE = '__tenant_wide__'
 interface Props {
   tenant: LuduTenantDto | null
   applications?: LuduApplicationDto[]
-  services: LuduServiceDto[]
+  services: LuduClientServiceCapabilityDto[]
   rotate?: boolean
   defaultServiceKey?: string
   defaultApplicationId?: string

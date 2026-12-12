@@ -37,6 +37,19 @@ export interface LuduServiceDto {
   lastSeenAtUtc: string
 }
 
+export interface LuduClientServiceCapabilityDto {
+  serviceKey: string
+  displayName: string
+  capabilities: string[]
+}
+
+export interface LuduClientTenantStatusDto {
+  enabled: boolean
+  linked: boolean
+  tenant: LuduTenantDto | null
+  canManage: boolean
+}
+
 export interface LuduApiKeyMetadataDto {
   keyId: string
   credentialSetId: string
@@ -190,4 +203,18 @@ export function slugifyAppKey(input: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64)
+}
+
+export function sanitizeServicesForClient(services: readonly LuduServiceDto[]): LuduClientServiceCapabilityDto[] {
+  return services.map((svc) => ({
+    serviceKey: svc.serviceKey,
+    displayName: svc.displayName,
+    capabilities: [...svc.capabilities]
+  }))
+}
+
+export function canClientActorManageTenant(
+  actor: Pick<PortalActorContext, 'systemRole' | 'organizationRole'>
+): boolean {
+  return actor.systemRole === 'admin' || actor.organizationRole === 'owner' || actor.organizationRole === 'admin'
 }

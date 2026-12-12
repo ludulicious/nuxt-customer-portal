@@ -5,9 +5,11 @@ import { getActiveOrganizationId, type PortalSession } from '@nuxt-customer-port
 import {
   buildManagementHeaders,
   buildPortalAuthzPayload,
+  canClientActorManageTenant,
   isLuduManagementConfigured,
   type LuduAuthzDecisionDto,
   type LuduManagementConfig,
+  type LuduTenantDto,
   type PortalActorContext
 } from '../../shared/types'
 
@@ -104,4 +106,50 @@ export async function enforceManagementAuthorization(
   }
 
   return decision
+}
+
+export async function lookupLinkedTenantForActor(
+  config: LuduManagementConfig,
+  actor: PortalActorContext
+): Promise<LuduTenantDto | null> {
+  if (!actor.organizationId) {
+    return null
+  }
+  const res = await managementRequest<{ tenants: LuduTenantDto[] }>(
+    config,
+    actor,
+    `/v1/tenants?externalOrganizationId=${encodeURIComponent(actor.organizationId)}&includeInactive=false`
+  )
+  return res.tenants.find((tenant) => tenant.externalOrganizationId === actor.organizationId && tenant.isActive) ?? null
+}
+
+export async function requireClientLinkedTenant(event: H3Event): Promise<{
+  config: LuduManagementConfig
+  actor: PortalActorContext
+  tenant: LuduTenantDto
+  canManage: boolean
+}> {
+  const config = requireLuduManagementConfig()
+  const actor = await requirePortalActor(event, false)
+  if (!actor.organizationId) {
+    throw createError({
+      statusCode: 403,
+      message: 'Active organization is required.'
+    })
+  }
+
+  const tenant = await lookupLinkedTenantForActor(config, actor)
+  if (!tenant) {
+    throw createError({
+      statusCode: 403,
+      message: 'Organization is not linked to an active Ludu tenant.'
+    })
+  }
+
+  return {
+    config,
+    actor,
+    tenant,
+    canManage: canClientActorManageTenant(actor)
+  }
 }
