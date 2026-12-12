@@ -41,6 +41,8 @@
     "credentialsSubtitle": "Maak, roteer en trek tenant-gebonden service-API-sleutels in zonder downtime.",
     "disabledTitle": "Ludu Management is niet geconfigureerd",
     "disabledDescription": "Stel NUXT_LUDU_MANAGEMENT_ENABLED, NUXT_LUDU_MANAGEMENT_BASE_URL en NUXT_LUDU_MANAGEMENT_ADMIN_API_KEY in om deze optionele module te activeren.",
+    "clientNotLinkedTitle": "Ludu Services is niet actief voor deze organisatie",
+    "clientNotLinkedDescription": "Je organisatie is momenteel niet gekoppeld als actieve Ludu-tenant. Neem contact op met je portaalbeheerder om Ludu Services te activeren.",
     "syncTenants": "Organisaties synchroniseren",
     "syncSuccess": "{count} portaalorganisaties gesynchroniseerd",
     "syncFailed": "Synchroniseren van portaalorganisaties mislukt",

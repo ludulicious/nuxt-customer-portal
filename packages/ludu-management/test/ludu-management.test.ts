@@ -6,13 +6,15 @@ import test from 'node:test'
 import {
   buildManagementHeaders,
   buildPortalAuthzPayload,
+  canClientActorManageTenant,
   deriveServiceKeyFromScopes,
   isLuduManagementConfigured,
   keyMatchesServiceFilter,
   mapPortalOrganizationToTenantPayload,
+  sanitizeServicesForClient,
   slugifyAppKey
 } from '../shared/types'
-import { luduManagementFeature } from '../shared/feature'
+import { createLuduManagementFeature, luduManagementFeature } from '../shared/feature'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 
@@ -117,4 +119,46 @@ test('multi-service API keys derive wildcard serviceKey and match service filter
   assert.equal(keyMatchesServiceFilter(multiKey, 'push'), true)
   assert.equal(keyMatchesServiceFilter(multiKey, 'analytics'), true)
   assert.equal(keyMatchesServiceFilter(multiKey, 'workflows'), false)
+})
+
+test('client self-service gates navigation to linked tenants, enforces role mutations, and strips internal service URLs', () => {
+  const unlinkedFeature = createLuduManagementFeature(false)
+  assert.equal(unlinkedFeature.modules?.length, 1)
+
+  const linkedFeature = createLuduManagementFeature(true)
+  assert.equal(linkedFeature.modules?.length, 2)
+  const clientMod = linkedFeature.modules?.find((m) => m.id === 'ludu-services-client')
+  assert.ok(clientMod)
+  assert.deepEqual(clientMod.audiences, ['clientAdmin'])
+  assert.deepEqual(
+    clientMod.menuItems?.map((item) => item.to),
+    ['/ludu-services/applications', '/ludu-services/credentials']
+  )
+
+  assert.equal(canClientActorManageTenant({ systemRole: 'user', organizationRole: 'owner' }), true)
+  assert.equal(canClientActorManageTenant({ systemRole: 'user', organizationRole: 'admin' }), true)
+  assert.equal(canClientActorManageTenant({ systemRole: 'user', organizationRole: 'member' }), false)
+  assert.equal(canClientActorManageTenant({ systemRole: 'user', organizationRole: null }), false)
+
+  const sanitized = sanitizeServicesForClient([
+    {
+      serviceId: 'svc-1',
+      serviceKey: 'analytics',
+      displayName: 'Ludu Analytics',
+      baseUrl: 'http://127.0.0.1:5640',
+      openApiUrl: 'http://127.0.0.1:5640/api/openapi',
+      capabilities: ['analytics:ingest', 'analytics:read'],
+      version: '1.0.0',
+      isHealthy: true,
+      lastSeenAtUtc: '2026-12-12T10:00:00Z'
+    }
+  ])
+  assert.deepEqual(sanitized, [
+    {
+      serviceKey: 'analytics',
+      displayName: 'Ludu Analytics',
+      capabilities: ['analytics:ingest', 'analytics:read']
+    }
+  ])
+  assert.equal('baseUrl' in (sanitized[0] as Record<string, unknown>), false)
 })

@@ -41,6 +41,8 @@
     "credentialsSubtitle": "Issue, rotate, and revoke tenant-scoped service API keys with zero downtime.",
     "disabledTitle": "Ludu Management is not configured",
     "disabledDescription": "Set NUXT_LUDU_MANAGEMENT_ENABLED, NUXT_LUDU_MANAGEMENT_BASE_URL, and NUXT_LUDU_MANAGEMENT_ADMIN_API_KEY to enable this optional module.",
+    "clientNotLinkedTitle": "Ludu Services is not enabled for this organization",
+    "clientNotLinkedDescription": "Your organization is not currently linked as an active Ludu tenant. Contact your portal administrator to enable Ludu Services.",
     "syncTenants": "Sync Organizations",
     "syncSuccess": "Synced {count} portal organizations",
     "syncFailed": "Failed to sync portal organizations",
