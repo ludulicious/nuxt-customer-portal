@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-13
+
+### Ludu Services
+
+- Portal administrators can sync organizations with Ludu Management, browse services, register applications and issue or revoke API keys. When creating a key, select its application and choose permissions grouped by service.
+- Owners and administrators of linked client organizations can register their own applications and create or revoke API keys from **Ludu Services** in the client portal.
+
+### Upgrade notes
+
+- No database migrations are required. Ludu Services is disabled by default. To use it, [configure the Ludu Management connection](packages/ludu-management/README.md#configuration) and enable **Ludu Services** in **Portal settings → Modules**.
+
 ## 0.14.0 - 2026-12-11
 
 ### Email delivery
