@@ -70,11 +70,10 @@ const activityListing =
         defaultSort: 'name'
       })
     : undefined
-void projectListing?.load()
-void activityListing?.load()
-const { data, pending, error, refresh } = useLazyAsyncData(`timesheets-admin-${props.section}`, () =>
-  timesheets.adminBootstrap(props.section)
-)
+const [{ data, pending, error, refresh }] = await Promise.all([
+  useAsyncData(`timesheets-admin-${props.section}`, () => timesheets.adminBootstrap(props.section)),
+  (projectListing ?? activityListing)?.load()
+])
 const openCreate = () => sectionViewRef.value?.openCreate()
 const refreshSection = async () => {
   if (refreshing.value) {

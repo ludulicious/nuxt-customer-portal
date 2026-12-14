@@ -15,7 +15,6 @@ const {
   applications,
   services,
   keys,
-  loading,
   errorMessage,
   activeKeyCount,
   formatDateTime,
@@ -62,9 +61,7 @@ useSeoMeta({
   title: () => `${t('luduManagement.credentialsTitle')} · ${t('luduManagement.navigation')}`
 })
 
-onMounted(() => {
-  void loadClientState()
-})
+await loadClientState('credentials')
 </script>
 
 <template>
@@ -97,11 +94,6 @@ onMounted(() => {
       icon="i-lucide-alert-circle"
       :title="errorMessage"
     />
-
-    <div v-else-if="loading && !tenant" class="space-y-4">
-      <USkeleton class="h-24 rounded-xl" />
-      <USkeleton class="h-52 rounded-xl" />
-    </div>
 
     <div v-else-if="!linked" class="lm-box">
       <UEmpty
@@ -173,7 +165,6 @@ onMounted(() => {
       <div class="lm-box">
         <LuduCredentialsTable
           :keys="filteredKeys"
-          :loading="loading"
           :readonly="!canManage"
           :format-date="formatDateTime"
           @revoke="revokeKey"

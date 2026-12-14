@@ -18,7 +18,6 @@ const unsubscribeAll = action === 'unsubscribe'
 const state = { token: typeof route.query.token === 'string' ? route.query.token : '' }
 const valid = permissionSchema.safeParse(state).success
 const pending = ref(false)
-const loading = ref(valid && !unsubscribeAll)
 const result = ref<'success' | 'invalid' | 'error'>()
 const topics = ref<EmailPreferences['topics']>([])
 const fromSignup = ref(false)
@@ -35,10 +34,7 @@ useHead({
 if (import.meta.server) {
   useResponseHeader('Cache-Control').value = 'no-store'
 }
-onMounted(async () => {
-  if (!loading.value) {
-    return
-  }
+if (valid && !unsubscribeAll) {
   try {
     const resource = confirmation ? `${action}-details` : 'preferences'
     const { preferences } = await $fetch<{ preferences: EmailPreferences | null }, string>(
@@ -52,10 +48,8 @@ onMounted(async () => {
     }
   } catch {
     result.value = 'error'
-  } finally {
-    loading.value = false
   }
-})
+}
 
 async function submit(purposeId?: string) {
   pending.value = true
@@ -94,8 +88,7 @@ async function submit(purposeId?: string) {
       <template #header>
         <h1 class="text-xl font-semibold">{{ copy(confirmHeading) }}</h1>
       </template>
-      <USkeleton v-if="loading" class="h-16" />
-      <MarketingAlert v-else-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
+      <MarketingAlert v-if="!valid || result === 'invalid'" color="warning" :title="copy('invalid')" />
       <MarketingAlert
         v-else-if="result === 'success'"
         color="success"

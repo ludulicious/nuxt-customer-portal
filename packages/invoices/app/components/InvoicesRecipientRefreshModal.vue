@@ -49,7 +49,7 @@ const save = async () => {
     saving.value = false
   }
 }
-onMounted(load)
+await load()
 </script>
 
 <template>

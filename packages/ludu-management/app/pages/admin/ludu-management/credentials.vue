@@ -22,7 +22,7 @@ const {
   activeKeyCount,
   formatDateTime,
   loadTenantResources,
-  loadOverview,
+  loadPage,
   createOrRotateKey,
   revokeKey
 } = useLuduManagement()
@@ -82,10 +82,8 @@ useSeoMeta({
   title: () => `${t('luduManagement.credentialsTitle')} · ${t('luduManagement.navigation')}`
 })
 
-onMounted(() => {
-  const initialTenant = typeof route.query.tenantId === 'string' ? route.query.tenantId : undefined
-  void loadOverview(initialTenant)
-})
+const initialTenant = typeof route.query.tenantId === 'string' ? route.query.tenantId : undefined
+await loadPage('credentials', initialTenant)
 </script>
 
 <template>

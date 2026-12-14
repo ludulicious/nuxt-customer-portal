@@ -87,7 +87,7 @@ useSeoMeta({
 <template>
   <UTheme :props="themeProps" :ui="theme.ui">
     <UApp :locale="uiLocale">
-      <DemoBanner />
+      <Suspense><DemoBanner /></Suspense>
       <NuxtLoadingIndicator />
       <NuxtLayout>
         <NuxtPage />

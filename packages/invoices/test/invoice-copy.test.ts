@@ -19,9 +19,6 @@ const detailCallback = (name: string, context: Record<string, unknown>) => {
     if (ts.isVariableDeclaration(node) && node.name.getText(detailScript) === name) {
       expression = node.initializer!.getText(detailScript)
     }
-    if (name === 'onMounted' && ts.isCallExpression(node) && node.expression.getText(detailScript) === name) {
-      expression = node.arguments[0]!.getText(detailScript)
-    }
     ts.forEachChild(node, visit)
   }
   visit(detailScript)
@@ -66,11 +63,12 @@ test('duplicate and credit navigate to the created invoice with edit intent', as
 })
 
 test('initial edit intent opens only admin drafts through the existing editor initialization', async () => {
+  assert.match(detailSource, /^await startInitialEdit\(\)/m)
   for (const startEditing of [false, true]) {
     for (const client of [false, true]) {
       for (const status of ['DRAFT', 'ISSUED', 'PAID', 'VOID']) {
         let opened = 0
-        const mounted = detailCallback('onMounted', {
+        const startInitialEdit = detailCallback('startInitialEdit', {
           props: { startEditing, invoice: { status } },
           isClient: { value: client },
           emit: (event: string) => assert.equal(event, 'editStarted'),
@@ -78,7 +76,7 @@ test('initial edit intent opens only admin drafts through the existing editor in
             opened++
           }
         })
-        await mounted()
+        await startInitialEdit()
         assert.equal(opened, startEditing && !client && status === 'DRAFT' ? 1 : 0)
       }
     }
@@ -92,7 +90,7 @@ test('initial edit intent opens only admin drafts through the existing editor in
 test('consuming edit intent prevents refreshes from reopening the editor after save or cancel', async () => {
   const props = { startEditing: true, invoice: { status: 'DRAFT' } }
   let opened = 0
-  const mounted = detailCallback('onMounted', {
+  const startInitialEdit = detailCallback('startInitialEdit', {
     props,
     isClient: { value: false },
     emit: () => {
@@ -102,8 +100,8 @@ test('consuming edit intent prevents refreshes from reopening the editor after s
       opened++
     }
   })
-  await mounted()
-  await mounted()
+  await startInitialEdit()
+  await startInitialEdit()
   assert.equal(opened, 1)
 })
 

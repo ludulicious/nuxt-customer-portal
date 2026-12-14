@@ -4,7 +4,7 @@ import { getLuduServiceIcon, useLuduManagement } from '../../../composables/useL
 defineOptions({ name: 'LuduManagementServicesPage' })
 
 const { t } = useI18n()
-const { isEnabled, services, loading, errorMessage, formatDateTime, copyToClipboard, loadOverview } =
+const { isEnabled, hasLoaded, services, loading, errorMessage, formatDateTime, copyToClipboard, loadPage } =
   useLuduManagement()
 
 const searchQuery = ref('')
@@ -27,9 +27,7 @@ useSeoMeta({
   title: () => `${t('luduManagement.servicesTitle')} · ${t('luduManagement.navigation')}`
 })
 
-onMounted(() => {
-  void loadOverview()
-})
+await loadPage('services')
 </script>
 
 <template>
@@ -39,7 +37,13 @@ onMounted(() => {
     :description="t('luduManagement.servicesSubtitle')"
   >
     <template v-if="isEnabled" #actions>
-      <UButton icon="i-lucide-refresh-cw" color="neutral" variant="outline" :loading="loading" @click="loadOverview()">
+      <UButton
+        icon="i-lucide-refresh-cw"
+        color="neutral"
+        variant="outline"
+        :loading="loading"
+        @click="loadPage('services')"
+      >
         {{ t('luduManagement.refresh') }}
       </UButton>
       <UButton icon="i-lucide-key-round" to="/admin/ludu-management/credentials">
@@ -64,7 +68,7 @@ onMounted(() => {
       :title="errorMessage"
     />
 
-    <template v-if="isEnabled">
+    <template v-if="hasLoaded">
       <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
         <UInput
           v-model="searchQuery"

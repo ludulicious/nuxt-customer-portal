@@ -100,13 +100,13 @@ watch(
     if (route.path === '/purchases') {
       void load()
     }
-  },
-  { immediate: true }
+  }
 )
 onBeforeUnmount(() => {
   clearTimeout(searchTimer)
   controller?.abort()
 })
+await load()
 </script>
 
 <template>

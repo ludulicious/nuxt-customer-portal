@@ -25,12 +25,11 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
 let previousSignature = ''
 let loaded = new Set<number>()
-let restorePosition = true
 
 type ListPosition = { firstPage: number; lastPage: number; scrollTop: number }
 const positionKey = () => `products:orders:position:${route.fullPath}`
 function readPosition(): ListPosition | undefined {
-  if (!import.meta.client || !restorePosition) {
+  if (!import.meta.client) {
     return
   }
   try {
@@ -120,7 +119,7 @@ watch(
   }
 )
 
-async function load(force = false) {
+async function load(force = false, savedPosition?: ListPosition) {
   controller?.abort()
   const active = new AbortController()
   controller = active
@@ -128,7 +127,6 @@ async function load(force = false) {
   error.value = ''
   const signature = JSON.stringify({ ...route.query, page: undefined, scroll: undefined })
   const same = signature === previousSignature && !force
-  const savedPosition = force ? undefined : readPosition()
   try {
     const response = await api.orders({ ...route.query, page: page.value }, active.signal)
     const restoredPages = new Map([[response.pagination.page, response.items]])
@@ -179,12 +177,9 @@ async function load(force = false) {
     loaded.add(page.value)
     previousSignature = signature
     await nextTick()
-    if (savedPosition && scroll) {
-      scroll.scrollTop = savedPosition.scrollTop
-    } else if (prepend && scroll) {
+    if (prepend && scroll) {
       scroll.scrollTop += scroll.scrollHeight - height
     }
-    restorePosition = false
   } catch {
     if (!active.signal.aborted) {
       error.value = t('products.loadFailed')
@@ -201,10 +196,15 @@ watch(
     if (route.path === '/admin/products/orders') {
       return load()
     }
-  },
-  { immediate: true }
+  }
 )
+const initialPosition = readPosition()
+await load(false, initialPosition)
 onMounted(() => {
+  const scroll = scrollContainer()
+  if (scroll && initialPosition) {
+    scroll.scrollTop = initialPosition.scrollTop
+  }
   observer = new IntersectionObserver(
     (entries) => {
       if (pending.value || !loaded.size || !result.value) {

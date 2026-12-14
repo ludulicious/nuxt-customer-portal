@@ -50,6 +50,7 @@ export function useLuduManagement() {
   const keys = ref<LuduApiKeyMetadataDto[]>([])
   const selectedTenantId = ref<string>('')
   const loading = ref(false)
+  const hasLoaded = ref(false)
   const keysLoading = ref(false)
   const applicationsLoading = ref(false)
   const syncing = ref(false)
@@ -142,7 +143,7 @@ export function useLuduManagement() {
     await Promise.all([loadApplications(tenantId), loadKeys(tenantId)])
   }
 
-  async function loadOverview(preferredTenantId?: string) {
+  async function loadPage(page: 'overview' | 'services' | 'applications' | 'credentials', preferredTenantId?: string) {
     if (!isEnabled.value) {
       return
     }
@@ -151,27 +152,22 @@ export function useLuduManagement() {
     errorMessage.value = null
     try {
       const [tenantRes, serviceRes] = await Promise.all([
-        apiFetch<{ tenants: LuduTenantDto[] }>('/api/ludu-management/tenants'),
-        apiFetch<{ services: LuduServiceDto[] }>('/api/ludu-management/services')
+        page === 'services' ? undefined : apiFetch<{ tenants: LuduTenantDto[] }>('/api/ludu-management/tenants'),
+        page === 'applications' ? undefined : apiFetch<{ services: LuduServiceDto[] }>('/api/ludu-management/services')
       ])
-      tenants.value = tenantRes.tenants
-      services.value = serviceRes.services
+      tenants.value = tenantRes?.tenants ?? []
+      services.value = serviceRes?.services ?? []
 
-      if (preferredTenantId && tenants.value.some((item) => item.tenantId === preferredTenantId)) {
-        selectedTenantId.value = preferredTenantId
-      } else if (
-        (!selectedTenantId.value || !tenants.value.some((item) => item.tenantId === selectedTenantId.value)) &&
-        tenants.value.length > 0
-      ) {
-        selectedTenantId.value = tenants.value[0]!.tenantId
+      if (page === 'applications' || page === 'credentials') {
+        const tenant = tenants.value.find((item) => item.tenantId === preferredTenantId) ?? tenants.value[0]
+        const tenantId = tenant?.tenantId ?? ''
+        if (page === 'applications') {
+          await loadApplications(tenantId)
+        } else {
+          await loadTenantResources(tenantId)
+        }
       }
-
-      if (selectedTenantId.value) {
-        await loadTenantResources(selectedTenantId.value)
-      } else {
-        keys.value = []
-        applications.value = []
-      }
+      hasLoaded.value = true
     } catch (err) {
       errorMessage.value = err instanceof Error ? err.message : String(err)
     } finally {
@@ -189,7 +185,7 @@ export function useLuduManagement() {
         color: 'success',
         icon: 'i-lucide-check-circle-2'
       })
-      await loadOverview()
+      await loadPage('overview')
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       errorMessage.value = message
@@ -277,6 +273,7 @@ export function useLuduManagement() {
     selectedTenantId,
     selectedTenant,
     loading,
+    hasLoaded,
     keysLoading,
     applicationsLoading,
     syncing,
@@ -288,7 +285,7 @@ export function useLuduManagement() {
     loadApplications,
     loadKeys,
     loadTenantResources,
-    loadOverview,
+    loadPage,
     syncPortalOrganizations,
     upsertApplication,
     createOrRotateKey,

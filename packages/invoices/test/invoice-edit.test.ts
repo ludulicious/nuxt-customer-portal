@@ -386,7 +386,7 @@ test('new invoice navigation and initialization do not depend on optional source
   const detail = readFileSync(new URL('../app/components/InvoicesInvoiceDetail.vue', import.meta.url), 'utf8')
   assert.equal((page.match(/to="\/admin\/invoices\/new"/g) ?? []).length, 2)
   assert.doesNotMatch(page, /@click="child.openCreate/)
-  assert.match(creation, /onMounted\(\(\) => \{\s*void openWizard\(\)\s*void refreshAvailableProviders\(\)/)
+  assert.match(creation, /void refreshAvailableProviders\(\)\s*\}\s*await openWizard\(\)/)
   assert.match(creation, /initializationError.value = true/)
   assert.match(creation, /novalidate/)
   assert.match(detail, /v-model="edit.lines"/)

@@ -98,8 +98,7 @@ async function loadPage(page = filters.value.page) {
 
 watch(
   () => JSON.stringify(query.value),
-  () => void loadPage(filters.value.page),
-  { immediate: true }
+  () => loadPage()
 )
 watch(
   () => filters.value.page,
@@ -201,6 +200,7 @@ useAutoPagination({
   loading: resource.pending,
   loadMore: loadNext
 })
+await loadPage()
 </script>
 
 <template>

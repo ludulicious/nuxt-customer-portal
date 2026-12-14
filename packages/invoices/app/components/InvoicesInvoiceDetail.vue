@@ -291,12 +291,13 @@ const saveEdit = async () => {
     editOpen.value = false
   }
 }
-onMounted(async () => {
+const startInitialEdit = async () => {
   if (props.startEditing && !isClient.value && props.invoice.status === 'DRAFT') {
     emit('editStarted')
     await openEdit()
   }
-})
+}
+await startInitialEdit()
 const creditConfirmationOpen = ref(false)
 const deleteConfirmationOpen = ref(false)
 const recipientRefreshOpen = ref(false)
@@ -826,6 +827,7 @@ if (!isClient.value) {
               variant="link"
               class="print:hidden"
               :disabled="busy"
+              :loading="recipientRefreshOpen"
               @click="recipientRefreshOpen = true"
               >{{ t('features.invoices.admin.refreshRecipient') }}</UButton
             >

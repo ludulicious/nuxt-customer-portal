@@ -347,7 +347,7 @@ test('sales links and list restoration preserve the order return path and direct
   assert.equal(list.match(/invoicesReturnTo: route.fullPath/g)?.length, 2)
   assert.match(list, /:initial-scroll-top="listing.initialScrollTop.value"/)
   assert.match(list, /@scroll="listing.updateScroll"/)
-  assert.match(list, /void listing.restore\(\)/)
+  assert.match(list, /^await listing\.restore\(\)/m)
   assert.match(detail, /:back-to="ordersReturnTo \|\| invoicesReturnTo"/)
   assert.match(component, /backTo \|\| \(isClient \? '\/invoices' : '\/admin\/invoices'\)/)
 })

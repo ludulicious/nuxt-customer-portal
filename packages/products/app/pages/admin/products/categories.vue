@@ -123,8 +123,7 @@ watch(
     if (route.path === '/admin/products/categories') {
       void load()
     }
-  },
-  { immediate: true }
+  }
 )
 onMounted(() => {
   observer = new IntersectionObserver(
@@ -209,6 +208,7 @@ async function goToPage(value: number) {
   await router.replace({ query: { ...route.query, page: value } })
   listRoot.value?.closest('section')?.scrollTo({ top: 0, behavior: 'smooth' })
 }
+await load()
 </script>
 
 <template>

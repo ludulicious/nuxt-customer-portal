@@ -6,13 +6,14 @@ defineOptions({ name: 'LuduManagementOverviewPage' })
 const { t } = useI18n()
 const {
   isEnabled,
+  hasLoaded,
   tenants,
   services,
   loading,
   syncing,
   errorMessage,
   healthyServiceCount,
-  loadOverview,
+  loadPage,
   syncPortalOrganizations
 } = useLuduManagement()
 
@@ -38,9 +39,7 @@ useSeoMeta({
   title: () => t('luduManagement.title')
 })
 
-onMounted(() => {
-  void loadOverview()
-})
+await loadPage('overview')
 </script>
 
 <template>
@@ -71,13 +70,13 @@ onMounted(() => {
 
     <UAlert v-else-if="errorMessage" color="error" variant="subtle" icon="i-lucide-alert-circle" :title="errorMessage">
       <template #actions>
-        <UButton size="xs" variant="outline" color="error" @click="loadOverview()">
+        <UButton size="xs" variant="outline" color="error" :loading="loading" @click="loadPage('overview')">
           {{ t('luduManagement.retry') }}
         </UButton>
       </template>
     </UAlert>
 
-    <template v-if="isEnabled">
+    <template v-if="hasLoaded">
       <section class="lm-hero">
         <div class="lm-hero-copy">
           <span class="flex items-center gap-2 text-sm font-medium text-primary">

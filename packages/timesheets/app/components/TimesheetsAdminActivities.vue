@@ -165,7 +165,7 @@ defineExpose({
   showCreate: computed(() => Boolean(listing.items.value.length) && !formOpen.value)
 })
 if (!props.listing) {
-  void listing.load()
+  await listing.load()
 }
 </script>
 

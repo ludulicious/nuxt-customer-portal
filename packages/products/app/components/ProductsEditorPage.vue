@@ -13,25 +13,23 @@ const backTarget = computed(() => ({
   query: route.query
 }))
 const back = () => navigateTo(backTarget.value)
-watch(
-  () => props.productId,
-  async (id) => {
-    error.value = ''
-    product.value = undefined
-    pending.value = !!id
-    if (!id) {
-      return
-    }
-    try {
-      product.value = await api.get(id)
-    } catch {
-      error.value = t('products.loadFailed')
-    } finally {
-      pending.value = false
-    }
-  },
-  { immediate: true }
-)
+async function loadProduct(id?: string) {
+  error.value = ''
+  product.value = undefined
+  pending.value = !!id
+  if (!id) {
+    return
+  }
+  try {
+    product.value = await api.get(id)
+  } catch {
+    error.value = t('products.loadFailed')
+  } finally {
+    pending.value = false
+  }
+}
+watch(() => props.productId, loadProduct)
+await loadProduct(props.productId)
 async function saved(value: Product) {
   await navigateTo({ path: `/admin/products/${value.id}`, query: route.query }, { replace: !props.productId })
 }

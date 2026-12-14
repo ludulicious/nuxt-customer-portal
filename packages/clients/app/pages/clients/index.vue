@@ -202,7 +202,7 @@ const goToPage = async (value: number) => {
   listContainer.value?.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-void load()
+await load()
 onMounted(() => {
   void restoreScroll()
 })
