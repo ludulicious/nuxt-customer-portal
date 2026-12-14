@@ -64,11 +64,8 @@ defineExpose({
   refreshList: () => listing.refresh(),
   showCreate: computed(() => Boolean(listing.pagination.value.total) && canCreate.value)
 })
-// Mount the list shell immediately. Supporting filter options never gate the
-// collection request, including restoration of accumulated pages and scroll.
-onMounted(() => {
-  void listing.restore()
-})
+// Restore the collection independently of the optional filter context.
+await listing.restore()
 </script>
 
 <template>

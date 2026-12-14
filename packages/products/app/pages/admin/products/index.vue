@@ -30,7 +30,6 @@ const listRoot = useTemplateRef('listRoot'),
   topBoundary = useTemplateRef('topBoundary'),
   bottomBoundary = useTemplateRef('bottomBoundary')
 let observer: IntersectionObserver | undefined
-let restoredScroll = false
 const page = computed(() => Math.max(1, Number(route.query.page) || 1)),
   search = computed({ get: () => String(route.query.search || ''), set: (v) => filter('search', v) }),
   status = computed({
@@ -109,10 +108,6 @@ async function load(force = false) {
     if (prepend && scroll) {
       scroll.scrollTop += scroll.scrollHeight - height
     }
-    if (!restoredScroll && scroll) {
-      scroll.scrollTop = Math.max(0, Number(route.query.scroll) || 0)
-      restoredScroll = true
-    }
   } catch {
     if (!active.signal.aborted) {
       error.value = t('products.loadFailed')
@@ -129,15 +124,21 @@ watch(
     if (route.path === '/admin/products') {
       return load()
     }
-  },
-  { immediate: true }
+  }
 )
-try {
-  categories.value = await api.categories()
-} catch {
-  error.value = t('products.loadFailed')
+async function loadCategories() {
+  try {
+    categories.value = await api.categories()
+  } catch {
+    error.value = t('products.loadFailed')
+  }
 }
+await Promise.all([load(), loadCategories()])
 onMounted(() => {
+  const scroll = listRoot.value?.closest('section')
+  if (scroll) {
+    scroll.scrollTop = Math.max(0, Number(route.query.scroll) || 0)
+  }
   observer = new IntersectionObserver(
     (entries) => {
       if (pending.value || !loaded.size || !result.value) {

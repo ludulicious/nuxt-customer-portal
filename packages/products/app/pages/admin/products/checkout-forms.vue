@@ -36,7 +36,6 @@ const { items, pagination, pending, error, hasNextPage, hasPreviousPage, loadPag
       }
     }
   })
-const { data: options } = await useAsyncData('product-checkout-form-options', api.checkoutFormOptions)
 type FormCard = (typeof items.value)[number]
 const editing = ref<{ id?: string; form: CheckoutFormInput; key: number }>()
 const busy = ref(false)
@@ -50,9 +49,12 @@ watch(
       search.value = query.value.search
       void reload()
     }
-  },
-  { immediate: true }
+  }
 )
+const [{ data: options }] = await Promise.all([
+  useAsyncData('product-checkout-form-options', api.checkoutFormOptions),
+  reload()
+])
 const setFilter = (name: string, value?: string) =>
   router.replace({ query: { ...route.query, [name]: value || undefined, page: undefined } })
 watchDebounced(

@@ -47,7 +47,6 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
 async function save(value: ImageSubmission) {
   error.value = ''
   try {
@@ -98,6 +97,7 @@ const beforeUnload = (event: BeforeUnloadEvent) => {
 }
 onMounted(() => window.addEventListener('beforeunload', beforeUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+await load()
 </script>
 
 <template>

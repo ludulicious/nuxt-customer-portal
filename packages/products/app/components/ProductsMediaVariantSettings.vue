@@ -38,7 +38,6 @@ async function load() {
     pending.value = false
   }
 }
-onMounted(load)
 function add() {
   state.presets.push({ key: '', label: '', width: 800, height: 600 })
   saved.value = false
@@ -106,6 +105,7 @@ async function saveAndLeave() {
     discardOpen.value = false
   }
 }
+await load()
 </script>
 
 <template>

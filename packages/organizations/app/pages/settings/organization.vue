@@ -62,8 +62,7 @@ const loadOrganization = async () => {
     }
     organization.value = await $fetch<Organization, string>(`/api/organizations/${activeOrganizationId.value}`)
     if (organization.value && canViewOrganizationDirectory.value) {
-      await loadMembers()
-      await loadInvitations()
+      await Promise.all([loadMembers(), loadInvitations()])
     }
   } catch (err) {
     const apiError = err as ApiError
@@ -117,21 +116,8 @@ const handleOrganizationUpdated = async () => {
   await loadOrganization()
 }
 
-watch(
-  activeOrganizationId,
-  (id) => {
-    if (id) {
-      void loadOrganization()
-    } else {
-      loading.value = false
-      organization.value = null
-      userOrganizationRole.value = null
-      members.value = []
-      invitations.value = []
-    }
-  },
-  { immediate: true }
-)
+watch(activeOrganizationId, loadOrganization)
+await loadOrganization()
 </script>
 
 <template>

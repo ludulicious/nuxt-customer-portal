@@ -42,8 +42,7 @@ watch(
     timer = setTimeout(() => {
       void resource.loadPage({ ...filters })
     }, 250)
-  },
-  { immediate: true }
+  }
 )
 onBeforeUnmount(() => clearTimeout(timer))
 useAutoPagination({
@@ -70,6 +69,7 @@ async function submit() {
     saving.value = false
   }
 }
+await resource.loadPage({ ...filters })
 </script>
 
 <template>

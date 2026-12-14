@@ -114,8 +114,7 @@ watch(
       return
     }
     await resource.loadPage(filters.value, { page: Math.max(1, Number(route.query.page) || 1) })
-  },
-  { immediate: true }
+  }
 )
 async function boundary(previous = false) {
   if (pending.value || reordering.value) {
@@ -178,12 +177,12 @@ function openEditor(item?: StoreMedia, batch = false) {
     query: { ...route.query, ...(batch ? { batch: '1' } : {}) }
   })
 }
+const saved = position.value
+await resource.loadPage(filters.value, { page: saved?.page ?? Math.max(1, Number(route.query.page) || 1) })
 onMounted(async () => {
-  const saved = position.value
   if (!saved) {
     return
   }
-  await resource.loadPage(filters.value, { page: saved.page })
   accumulated = true
   await router.replace({ query: { ...route.query, page: saved.page === 1 ? undefined : String(saved.page) } })
   accumulated = false

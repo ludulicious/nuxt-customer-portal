@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Portal
+
+- Clients, invoices, organization settings, planning synchronization, products, marketing preferences and timesheet administration now wait for their initial data before showing results. Returning to the media library loads the saved page once.
+
 ### Ludu Services
 
 - Ludu Services pages now wait for their initial data before displaying counts or empty states. The overview no longer briefly shows 0 / 0 healthy services while loading.

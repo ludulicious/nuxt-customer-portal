@@ -289,10 +289,11 @@ const save = async () => {
   }
 }
 if (props.createPage) {
-  onMounted(() => {
-    void openWizard()
+  // Optional sources must not delay opening a manual invoice.
+  if (senderInvoiceDetailsComplete.value) {
     void refreshAvailableProviders()
-  })
+  }
+  await openWizard()
 }
 </script>
 

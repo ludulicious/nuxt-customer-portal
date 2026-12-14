@@ -12,17 +12,17 @@ useHead(() => ({
 onBeforeUnmount(() => resizeObserver?.disconnect())
 const users = ref<Array<{ id: string; name: string; label: string; labelNl: string; image: string }>>([])
 const nl = computed(() => locale.value === 'nl')
-onMounted(async () => {
-  if (config.public.portalDemo?.enabled) {
+if (config.public.portalDemo?.enabled) {
+  onMounted(() => {
     if (banner.value) {
       const updateHeight = () => (bannerHeight.value = banner.value?.getBoundingClientRect().height ?? 0)
       updateHeight()
       resizeObserver = new ResizeObserver(updateHeight)
       resizeObserver.observe(banner.value)
     }
-    users.value = await $fetch<typeof users.value, string>('/api/demo/users')
-  }
-})
+  })
+  users.value = await $fetch<typeof users.value, string>('/api/demo/users').catch(() => [])
+}
 async function switchUser(id: string) {
   pending.value = true
   try {
