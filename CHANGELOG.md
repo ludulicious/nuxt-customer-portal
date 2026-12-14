@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Ludu Services
+
+- Ludu Services pages now wait for their initial data before displaying counts or empty states. The overview no longer briefly shows 0 / 0 healthy services while loading.
+
 ## 0.15.0 - 2026-12-13
 
 ### Ludu Services

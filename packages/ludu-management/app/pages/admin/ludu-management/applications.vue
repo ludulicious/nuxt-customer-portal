@@ -19,7 +19,7 @@ const {
   errorMessage,
   formatDateTime,
   loadApplications,
-  loadOverview,
+  loadPage,
   upsertApplication
 } = useLuduManagement()
 
@@ -132,10 +132,8 @@ useSeoMeta({
   title: () => `${t('luduManagement.applicationsTitle')} · ${t('luduManagement.navigation')}`
 })
 
-onMounted(() => {
-  const initialTenant = typeof route.query.tenantId === 'string' ? route.query.tenantId : undefined
-  void loadOverview(initialTenant)
-})
+const initialTenant = typeof route.query.tenantId === 'string' ? route.query.tenantId : undefined
+await loadPage('applications', initialTenant)
 </script>
 
 <template>

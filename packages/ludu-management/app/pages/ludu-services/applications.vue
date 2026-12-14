@@ -11,7 +11,6 @@ const {
   canManage,
   tenant,
   applications,
-  loading,
   errorMessage,
   formatDateTime,
   loadClientState,
@@ -111,9 +110,7 @@ useSeoMeta({
   title: () => `${t('luduManagement.applicationsTitle')} · ${t('luduManagement.navigation')}`
 })
 
-onMounted(() => {
-  void loadClientState()
-})
+await loadClientState('applications')
 </script>
 
 <template>
@@ -143,11 +140,6 @@ onMounted(() => {
       icon="i-lucide-alert-circle"
       :title="errorMessage"
     />
-
-    <div v-else-if="loading && !tenant" class="lm-tiles">
-      <USkeleton class="h-36 rounded-xl" />
-      <USkeleton class="h-36 rounded-xl" />
-    </div>
 
     <div v-else-if="!linked" class="lm-box">
       <UEmpty

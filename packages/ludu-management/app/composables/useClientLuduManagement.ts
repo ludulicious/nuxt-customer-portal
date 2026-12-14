@@ -24,7 +24,6 @@ export function useClientLuduManagement() {
   const applications = ref<LuduApplicationDto[]>([])
   const services = ref<LuduClientServiceCapabilityDto[]>([])
   const keys = ref<LuduApiKeyMetadataDto[]>([])
-  const loading = ref(false)
   const errorMessage = ref<string | null>(null)
 
   const activeKeyCount = computed(() => keys.value.filter((k) => !k.isRevoked).length)
@@ -53,7 +52,7 @@ export function useClientLuduManagement() {
     keys.value = res.keys
   }
 
-  async function loadClientState() {
+  async function loadClientState(page: 'applications' | 'credentials') {
     if (!isEnabled.value) {
       linked.value = false
       canManage.value = false
@@ -61,7 +60,6 @@ export function useClientLuduManagement() {
       return
     }
 
-    loading.value = true
     errorMessage.value = null
     try {
       const status = await apiFetch<LuduClientTenantStatusDto>('/api/ludu-management/me/tenant')
@@ -76,6 +74,11 @@ export function useClientLuduManagement() {
         return
       }
 
+      if (page === 'applications') {
+        await loadApplications()
+        return
+      }
+
       const [appRes, keyRes, capRes] = await Promise.all([
         apiFetch<{ applications: LuduApplicationDto[] }>('/api/ludu-management/me/applications'),
         apiFetch<{ keys: LuduApiKeyMetadataDto[] }>('/api/ludu-management/me/credentials'),
@@ -86,8 +89,6 @@ export function useClientLuduManagement() {
       services.value = capRes.services
     } catch (err) {
       errorMessage.value = err instanceof Error ? err.message : String(err)
-    } finally {
-      loading.value = false
     }
   }
 
@@ -169,7 +170,6 @@ export function useClientLuduManagement() {
     applications,
     services,
     keys,
-    loading,
     errorMessage,
     activeKeyCount,
     formatDateTime,
