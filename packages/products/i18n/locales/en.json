@@ -1065,6 +1065,12 @@
     "changes": "Allow plan changes",
     "fallback": "Free fallback plan slug (optional)",
     "graceDays": "Grace period in days",
-    "intervals": "Billing intervals"
+    "intervals": "Billing intervals",
+    "subscriptionInvoices": "Subscription invoices",
+    "bill_total": "Total",
+    "bill_tax": "Tax",
+    "bill_paid": "Paid",
+    "bill_refunded": "Refunded",
+    "bill_credited": "Credited"
   }
 }

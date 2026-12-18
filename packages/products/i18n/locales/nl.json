@@ -1065,6 +1065,12 @@
     "changes": "Abonnement wijzigen toestaan",
     "fallback": "Slug gratis terugvalplan (optioneel)",
     "graceDays": "Respijttermijn in dagen",
-    "intervals": "Facturatieperioden"
+    "intervals": "Facturatieperioden",
+    "subscriptionInvoices": "Abonnementsfacturen",
+    "bill_total": "Totaal",
+    "bill_tax": "Btw",
+    "bill_paid": "Betaald",
+    "bill_refunded": "Terugbetaald",
+    "bill_credited": "Gecrediteerd"
   }
 }

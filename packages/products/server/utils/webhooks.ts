@@ -1,3 +1,4 @@
+import { billingEvent } from './subscription-billing'
 import type Stripe from 'stripe'
 import { rows, transaction } from './database'
 import { stripeProvider } from './payments'
@@ -35,6 +36,10 @@ export async function handleWebhook(event: Stripe.Event) {
     return
   }
   try {
+    if (await billingEvent(event)) {
+      await rows('UPDATE products.webhook SET processed_at=now(),error=NULL WHERE id=$1', [event.id])
+      return
+    }
     let id: string | undefined
     if (
       ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.expired'].includes(

@@ -27,7 +27,7 @@ export async function cancellation(
 }
 export async function processBoundaries() {
   const due = await rows<Scope>(
-    `SELECT ${projection} FROM products.subscription WHERE
+    `SELECT ${projection} FROM products.subscription WHERE data->'billing' IS NULL AND
  (data->'scheduled'->>'at'<=$1 OR (data->>'status' IN ('active','trialing') AND data->>'end'<=$1)
  OR (data->>'status'='past_due' AND data->>'graceEnd'<=$1)) ORDER BY updated_at LIMIT 100`,
     [new Date().toISOString()]

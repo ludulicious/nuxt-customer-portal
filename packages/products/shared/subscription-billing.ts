@@ -1,0 +1,44 @@
+import type { Agreement, Terms } from './agreement'
+export interface BillingInvoice {
+  id: string
+  number: string
+  date: string
+  currency: string
+  total: number
+  tax: number
+  paid: number
+  refunded: number
+  credited: number
+  status: string
+  url: string | null
+}
+export function matchesPrice(
+  terms: Terms,
+  price: { unit_amount: number | null; currency: string; recurring: { interval: string } | null }
+) {
+  return (
+    terms.amount === price.unit_amount &&
+    terms.currency === price.currency.toUpperCase() &&
+    terms.interval === price.recurring?.interval
+  )
+}
+export function settlement(
+  data: Agreement,
+  status: string,
+  paid: boolean,
+  start: string,
+  end: string,
+  now: number
+): Agreement {
+  if (['canceled', 'incomplete_expired'].includes(status))
+    return { ...data, status: 'cancelled', end: new Date(now).toISOString(), scheduled: undefined }
+  if (status === 'active' && paid) {
+    return { ...data, start, end, status: 'active', graceEnd: undefined }
+  }
+  if (['past_due', 'unpaid', 'paused'].includes(status)) {
+    const graceEnd =
+      data.graceEnd ?? new Date(Date.parse(data.end || start) + data.terms.graceDays * 86400000).toISOString()
+    return { ...data, status: Date.parse(graceEnd) > now && data.end ? 'past_due' : 'suspended', graceEnd }
+  }
+  return data
+}

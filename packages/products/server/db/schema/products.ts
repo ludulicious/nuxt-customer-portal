@@ -20,6 +20,13 @@ import { organization, user } from '@nuxt-customer-portal/core/schema'
 import type { ProductData, OrderSnapshot, OrderLineSnapshot, CheckoutAppearance } from '../../../shared/types'
 
 const schema = pgSchema('products')
+export const subscriptionInvoice = schema.table('subscription_invoice', {
+  id: text('id').primaryKey(),
+  subscriptionId: text('subscription_id').notNull(),
+  remote: text('remote').notNull(),
+  data: jsonb('data').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull()
+})
 export const subscription = schema.table(
   'subscription',
   {
@@ -28,6 +35,8 @@ export const subscription = schema.table(
       .notNull()
       .references(() => organization.id),
     mode: text('mode').notNull(),
+    checkedAt: timestamp('checked_at', { withTimezone: true }),
+    billingError: text('billing_error'),
     family: text('family').notNull(),
     revision: integer('revision').notNull(),
     data: jsonb('data').notNull(),

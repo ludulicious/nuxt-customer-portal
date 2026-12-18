@@ -3,6 +3,9 @@ import { purchaseConfirmationEmail, storeOrderNotificationEmail } from './emails
 
 export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
   id: 'products',
+  surfaces: [
+    { id: 'subscription-invoices', surface: 'invoices.client.history', component: 'ProductsSubscriptionInvoices' }
+  ],
   emails: [purchaseConfirmationEmail, storeOrderNotificationEmail],
   apiScopes: [
     {

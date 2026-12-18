@@ -1,3 +1,4 @@
+import { retryBilling } from '../../utils/subscription-billing'
 import { processBoundaries } from '../../utils/subscription-free'
 import { deliverSubscriptionEvents } from '../../utils/subscriptions'
 import { cleanupMedia } from '../../utils/media'
@@ -15,6 +16,7 @@ export default defineTask({
     await processBoundaries()
     await deliverSubscriptionEvents()
     const paymentsConfigured = (await stripeSummary()).configured
+    if (paymentsConfigured) await retryBilling()
     const offerResult = await reconcileOfferReservations(paymentsConfigured)
     const orders = await rows<Order>(
       `SELECT * FROM products.orders WHERE (status IN ('paid','accepted') AND (processing<>'complete' OR NOT notified)) OR (status='pending' AND checkout_id IS NOT NULL AND created_at<now()-interval '1 minute') ORDER BY updated_at LIMIT 20`

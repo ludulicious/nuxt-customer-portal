@@ -27,6 +27,9 @@ export interface Agreement {
   start: string
   end: string | null
   trialUsed: boolean
+  previousFree?: Agreement
+  billing?: { checkout: string; remote?: string; customer?: string }
+  upgrade?: Terms
   scheduled?: { at: string; terms: Terms | null; choices: Record<string, string> }
   graceEnd?: string
   suspendedFrom?: Status
@@ -42,6 +45,7 @@ export interface Subscription extends Scope {
   data: Agreement
 }
 export function effectiveRights(data: Agreement, now = Date.now()) {
+  if (data.status === 'pending' && data.previousFree) return data.previousFree.terms.rights
   if (data.status === 'free') return data.terms.rights
   const until = data.status === 'past_due' ? data.graceEnd : data.end
   return ['active', 'trialing', 'past_due'].includes(data.status) && until && Date.parse(until) > now

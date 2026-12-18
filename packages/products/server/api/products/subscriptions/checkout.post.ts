@@ -1,0 +1,58 @@
+import { createHash } from 'node:crypto'
+import { manager, actor, conflict, changeSubscription } from '../../../utils/subscriptions'
+import { selection, selectedOffer } from '../../../utils/subscription-offers'
+import { parseInput } from '../../../utils/validation'
+import { getStore } from '../../../utils/access'
+import { createBillingCheckout, billingClient } from '../../../utils/subscription-billing'
+
+export default defineEventHandler(async (event) => {
+  const { session, organizationId } = await manager(event)
+  const input = parseInput(selection, await readBody(event))
+  const store = await getStore(true)
+  if (input.organizationId !== organizationId) conflict()
+  const scope = { organizationId, mode: store.mode, family: input.family }
+  let url: string | null = null
+  const key = createHash('sha256')
+    .update(JSON.stringify([organizationId, input.version, input.revision]))
+    .digest('hex')
+  await changeSubscription(
+    scope,
+    actor(session),
+    'Stripe Checkout',
+    async (current, tx) => {
+      const terms = await selectedOffer(input, store, tx)
+      if (terms.interval === 'free' || !store.online_payment) conflict()
+      if (current?.data.status === 'pending' && current.data.terms.version === input.version && current.data.billing) {
+        const checkout = await (
+          await billingClient(store.mode)
+        ).checkout.sessions.retrieve(current.data.billing.checkout)
+        if (checkout.status !== 'open' || !checkout.url) conflict()
+        url = checkout.url
+        return null
+      }
+      if (
+        (current?.revision ?? 0) !== input.revision ||
+        (current &&
+          (!['free', 'cancelled', 'expired'].includes(current.data.status) ||
+            current.data.billing ||
+            (current.data.status === 'free' && !current.data.terms.changes)))
+      )
+        conflict()
+      return {
+        terms,
+        status: 'pending',
+        start: new Date().toISOString(),
+        end: null,
+        trialUsed: current?.data.trialUsed ?? false,
+        previousFree: current?.data.status === 'free' ? current.data : undefined
+      }
+    },
+    input.choices,
+    true,
+    async (data, id) => {
+      url = await createBillingCheckout(data, store, id, key, session.user.email)
+    },
+    key
+  )
+  return { url: url as string | null }
+})

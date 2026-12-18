@@ -13,3 +13,9 @@ Server plugins can call `organizationRights({organizationId,mode,family})` with 
 ## Free plans
 
 Publish the free plan first. Use its slug as the fallback for paid plans of the same family, or leave fallback empty to end access. Cancellation snapshots the destination and takes effect at the exclusive period end. The reconciliation task replaces rights without deleting customer data. Trial history survives fallback.
+
+## Stripe Billing
+
+Use Store mode sandbox with a Stripe test secret, matching signing secret and Stripe Tax configured. Live mode requires the corresponding live account. Subscribe the signed Store endpoint `/api/store/webhooks/stripe` to the events in `pnpm stripe:listen`. Include Checkout completion and expiry, invoice paid, failed, finalized and voided, subscription updated and deleted, credit notes and refunds. Use Stripe retry rules. Enable payment recovery emails in Stripe.
+
+Checkout is organization-bound. The return URL grants no access. Signed events and the reconciliation worker retrieve current subscription and invoice state. The Store mirrors each Stripe invoice once by ID for display in Invoices. Stripe remains the issuer. Do not configure a second recurring invoice schedule for the same service. Monitor products.webhook.error and products.subscription.billing_error. Re-deliver failed events after restoring keys or connectivity. Check the Stripe dashboard before intervening in pending upgrades.

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { randomUUID, createHash } from 'node:crypto'
 import { createError, type H3Event } from 'h3'
 import type { PoolClient } from 'pg'
@@ -91,7 +92,9 @@ export async function changeSubscription(
   reason: string,
   change: (current: Subscription | undefined, tx: PoolClient, id: string) => Promise<Agreement | null>,
   choices: Record<string, string> = {},
-  validate = true
+  validate = true,
+  beforeSave?: (data: Agreement, id: string, current?: Subscription) => Promise<void>,
+  initialId?: string
 ) {
   return transaction(async (tx) => {
     const { organizationId, mode, family } = scope
@@ -99,15 +102,16 @@ export async function changeSubscription(
       JSON.stringify([organizationId, mode, family])
     ])
     const current = await readSubscription(scope, tx)
-    const id = current?.id ?? randomUUID()
+    const id = current?.id ?? initialId ?? randomUUID()
     const after = await change(structuredClone(current), tx, id)
-    if (!after || JSON.stringify(after) === JSON.stringify(current?.data)) return current
+    if (!after || isDeepStrictEqual(JSON.parse(JSON.stringify(after)), current?.data)) return current
     if (after.terms.family !== family || !reason.trim()) conflict()
     const targets: string[] = []
     for (const [name, ext] of subscriptionExtensions) {
       if (validate) await ext.validate?.(scope, current?.data ?? null, after, choices)
       if (ext.changed) targets.push(name)
     }
+    await beforeSave?.(after, id, current)
     const revision = (current?.revision ?? 0) + 1
     await tx.query(
       `INSERT INTO products.subscription(id,organization_id,mode,family,revision,data) VALUES($1,$2,$3,$4,$5,$6)
