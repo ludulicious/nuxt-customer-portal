@@ -145,6 +145,26 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
           data.terms = data.upgrade
           delete data.upgrade
         }
+        const scheduled = data.scheduled
+        if (
+          scheduled?.terms &&
+          scheduled.terms.interval !== 'free' &&
+          item.current_period_start * 1000 >= Date.parse(scheduled.at) &&
+          matchesPrice(scheduled.terms, item.price)
+        ) {
+          if (paid && remote.status === 'active') {
+            data.terms = scheduled.terms
+            delete data.scheduled
+          } else
+            return settlement(
+              data,
+              remote.status,
+              false,
+              iso(item.current_period_start),
+              iso(item.current_period_end),
+              Date.now()
+            )
+        }
         if (!matchesPrice(data.terms, item.price)) conflict('Unexpected billing terms')
         if (remote.status === 'trialing') {
           if (
@@ -263,9 +283,66 @@ export async function updateBilling(scope: Scope, current: Subscription, next: A
   if (!remote) return
   const stripe = await billingClient(scope.mode)
   const key = { idempotencyKey: 'action:' + current.id + ':' + current.revision }
-  if (next.scheduled && !current.data.scheduled)
-    await stripe.subscriptions.update(remote, { cancel_at_period_end: true }, key)
-  else if (next.status === 'cancelled' || next.status === 'free') await stripe.subscriptions.cancel(remote, {}, key)
+  if (next.status === 'cancelled') delete next.billing
+  const target = next.scheduled?.terms
+  if (next.scheduled && !current.data.scheduled && target && target.interval !== 'free') {
+    if (target.currency !== current.data.terms.currency || !current.data.end) conflict()
+    const source = await stripe.subscriptions.retrieve(remote)
+    const item = source.items.data[0]
+    if (
+      !item ||
+      !matchesPrice(current.data.terms, item.price) ||
+      item.current_period_end * 1000 !== Date.parse(current.data.end)
+    )
+      conflict()
+    const product = await stripe.products.create(
+      { name: target.title, tax_code: target.taxCode },
+      { idempotencyKey: 'plan:' + target.version }
+    )
+    const schedule = await stripe.subscriptionSchedules.create(
+      { from_subscription: remote },
+      { idempotencyKey: 'schedule:' + current.id + ':' + current.revision }
+    )
+    await stripe.subscriptionSchedules.update(
+      schedule.id,
+      {
+        end_behavior: 'release',
+        proration_behavior: 'none',
+        phases: [
+          {
+            start_date: schedule.current_phase!.start_date,
+            end_date: item.current_period_end,
+            items: [{ price: item.price.id, quantity: 1 }],
+            ...(source.status === 'trialing' ? { trial_end: item.current_period_end } : {}),
+            automatic_tax: { enabled: true }
+          },
+          {
+            duration: { interval: target.interval, interval_count: 1 },
+            proration_behavior: 'none',
+            items: [
+              {
+                price_data: {
+                  product: product.id,
+                  currency: target.currency.toLowerCase(),
+                  unit_amount: target.amount,
+                  tax_behavior: target.taxBehavior,
+                  recurring: { interval: target.interval }
+                },
+                quantity: 1
+              }
+            ],
+            automatic_tax: { enabled: true }
+          }
+        ]
+      },
+      key
+    )
+  } else if (next.scheduled && (!current.data.scheduled || !target || target.interval === 'free')) {
+    const source = await stripe.subscriptions.retrieve(remote)
+    const schedule = stripeId(source.schedule)
+    if (schedule) await stripe.subscriptionSchedules.release(schedule)
+    if (!source.cancel_at_period_end) await stripe.subscriptions.update(remote, { cancel_at_period_end: true }, key)
+  } else if (next.status === 'cancelled' || next.status === 'free') await stripe.subscriptions.cancel(remote, {}, key)
   else if (next.status === 'trialing' && next.end !== current.data.end && next.end)
     await stripe.subscriptions.update(
       remote,

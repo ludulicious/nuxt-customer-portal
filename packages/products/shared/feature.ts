@@ -66,6 +66,13 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
           audiences: ['providerAdmin']
         },
         {
+          id: 'subscriptions-admin',
+          icon: 'i-lucide-repeat',
+          labelKey: 'products.subscriptions',
+          to: '/admin/products/subscriptions',
+          audiences: ['providerAdmin']
+        },
+        {
           id: 'orders',
           icon: 'i-lucide-receipt-text',
           labelKey: 'products.orders',

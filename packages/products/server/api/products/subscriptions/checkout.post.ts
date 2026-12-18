@@ -22,7 +22,10 @@ export default defineEventHandler(async (event) => {
     actor(session),
     'Stripe Checkout',
     async (current, tx) => {
-      const terms = await selectedOffer(input, store, tx)
+      let terms = await selectedOffer(input, store, tx)
+      const assigned =
+        current?.data.status === 'pending' && !current.data.billing && current.data.terms.version === input.version
+      if (assigned && current) terms = current.data.terms
       if (trialLength(terms, current?.data) !== input.trialDays) conflict('Trial eligibility changed')
       if (terms.interval === 'free' || !store.online_payment) conflict()
       if (current?.data.status === 'pending' && current.data.terms.version === input.version && current.data.billing) {
@@ -36,7 +39,7 @@ export default defineEventHandler(async (event) => {
       if (
         (current?.revision ?? 0) !== input.revision ||
         (current &&
-          (!['free', 'cancelled', 'expired'].includes(current.data.status) ||
+          ((!assigned && !['free', 'cancelled', 'expired'].includes(current.data.status)) ||
             current.data.billing ||
             (current.data.status === 'free' && !current.data.terms.changes)))
       )
@@ -47,7 +50,7 @@ export default defineEventHandler(async (event) => {
         start: new Date().toISOString(),
         end: null,
         trialUsed: current?.data.trialUsed ?? false,
-        previousFree: current?.data.status === 'free' ? current.data : undefined
+        previousFree: current?.data.status === 'free' ? current.data : current?.data.previousFree
       }
     },
     input.choices,

@@ -1,0 +1,190 @@
+<script setup lang="ts">
+import { states } from '../../../../shared/agreement'
+import type { AdminRow, AdminOverview } from '../../../../shared/subscription-admin'
+import { formatMoney } from '../../../../shared/money'
+const api = useSubscriptions(),
+  route = useRoute(),
+  router = useRouter()
+const { locale, t } = useI18n()
+const resource = api.list()
+const overview = shallowRef<AdminOverview>(),
+  editing = ref(''),
+  failed = ref(false)
+const items = computed(() => resource.items.value as unknown as AdminRow[])
+const query = computed(() => ({
+  search: String(route.query.search || ''),
+  sortBy: String(route.query.sortBy || 'updatedAt'),
+  sortDir: route.query.sortDir === 'asc' ? ('asc' as const) : ('desc' as const),
+  status: String(route.query.status || 'all')
+}))
+const search = ref(query.value.search)
+const update = (key: string, value?: string) =>
+  router.replace({ query: { ...route.query, [key]: value === 'all' || !value ? undefined : value, page: undefined } })
+let timer: ReturnType<typeof setTimeout>
+watch(search, (v) => {
+  clearTimeout(timer)
+  if (v !== query.value.search) timer = setTimeout(() => update('search', v), 300)
+})
+onUnmounted(() => clearTimeout(timer))
+async function load() {
+  editing.value = ''
+  search.value = query.value.search
+  await resource.loadPage(query.value, { page: Math.max(1, Number(route.query.page) || 1) })
+}
+async function refresh() {
+  failed.value = false
+  try {
+    overview.value = await api.overview(locale.value)
+    await load()
+  } catch {
+    failed.value = true
+  }
+}
+const scrollContainer = ref<HTMLElement | null>(null),
+  top = ref<HTMLElement | null>(null),
+  bottom = ref<HTMLElement | null>(null)
+let synced = ''
+async function more(back: boolean) {
+  const height = scrollContainer.value?.scrollHeight || 0
+  const result = await (back ? resource.loadPreviousPage() : resource.loadNextPage())
+  if (!result) return
+  await nextTick()
+  if (back && scrollContainer.value) scrollContainer.value.scrollTop += scrollContainer.value.scrollHeight - height
+  const next = { query: { ...route.query, page: String(result.pagination.page) } }
+  synced = router.resolve(next).fullPath
+  await router.replace(next)
+}
+useAutoPagination({
+  sentinel: top,
+  scrollContainer,
+  canLoadMore: () => resource.hasPreviousPage.value,
+  loading: () => resource.pending.value,
+  loadMore: () => more(true),
+  rootMargin: '240px 0px 0px 0px'
+})
+useAutoPagination({
+  sentinel: bottom,
+  scrollContainer,
+  canLoadMore: () => resource.hasNextPage.value,
+  loading: () => resource.pending.value,
+  loadMore: () => more(false)
+})
+watch(
+  () => route.fullPath,
+  (path) => {
+    if (path !== synced) void load()
+    synced = ''
+  }
+)
+const toggle = (id: string) => {
+  editing.value = editing.value === id ? '' : id
+}
+await refresh()
+</script>
+<template>
+  <ProductsShell
+    constrained
+    icon="i-lucide-repeat"
+    :title="t('products.subscriptions')"
+    :subtitle="t('products.sub_intro')"
+  >
+    <template #actions
+      ><UButton icon="i-lucide-plus" variant="outline" @click="toggle('new')">{{
+        t('products.sub_assign')
+      }}</UButton></template
+    >
+    <div ref="scrollContainer" class="h-full overflow-y-auto space-y-3">
+      <UAlert v-if="failed || resource.error.value" color="error" :title="t('products.loadFailed')" />
+      <template v-if="overview">
+        <div class="flex flex-wrap gap-4 rounded-lg bg-elevated p-4">
+          <div v-for="k in ['paid', 'free', 'trials', 'arrears', 'renewals', 'converted', 'churn'] as const" :key="k">
+            <p class="text-xs text-muted">{{ t('products.sub_' + k) }}</p>
+            <strong>{{ overview.metrics[k] }}</strong>
+          </div>
+          <div v-for="(value, currency) in overview.metrics.revenue" :key="currency">
+            <p class="text-xs text-muted">MRR / ARR · {{ currency }}</p>
+            <strong
+              >{{ formatMoney(value / 12, String(currency), locale) }} /
+              {{ formatMoney(value, String(currency), locale) }}</strong
+            >
+          </div>
+        </div>
+        <PortalListToolbar
+          v-model:search="search"
+          :search-placeholder="t('products.search')"
+          :filters="[
+            {
+              key: 'status',
+              placeholder: t('products.status'),
+              items: [
+                { value: 'all', label: t('products.allStatuses') },
+                ...states.map((value) => ({ value, label: t('products.sub_' + value) }))
+              ]
+            }
+          ]"
+          :filter-values="{ status: query.status }"
+          :sort-options="['updatedAt', 'title'].map((value) => ({ value, label: t('products.' + value) }))"
+          :sort-by="query.sortBy"
+          :sort-dir="query.sortDir"
+          @filter="update"
+          @sort="update('sortBy', $event)"
+          @toggle-direction="update('sortDir', query.sortDir === 'asc' ? 'desc' : 'asc')"
+        />
+        <ProductsSubscriptionForm
+          v-if="editing === 'new'"
+          :overview="overview"
+          @close="editing = ''"
+          @saved="refresh"
+        />
+        <p v-if="!items.length && !resource.pending.value" class="p-8 text-center text-muted">
+          {{ t('products.sub_empty') }}
+        </p>
+        <div v-if="resource.hasPreviousPage.value" ref="top" class="h-px" />
+        <template v-for="item in items" :key="item.id">
+          <UCard>
+            <button
+              class="flex w-full flex-wrap items-center justify-between gap-3 text-left"
+              :aria-expanded="editing === item.id"
+              @click="toggle(item.id)"
+            >
+              <div>
+                <strong>{{ item.name }} · {{ item.data.terms.title }}</strong>
+                <p class="text-sm text-muted">
+                  {{ item.family }} · {{ formatMoney(item.data.terms.amount, item.data.terms.currency, locale) }} /
+                  {{ t('products.' + (item.data.terms.interval === 'free' ? 'sub_free' : item.data.terms.interval)) }}
+                </p>
+              </div>
+              <span v-if="item.data.end"
+                >{{ t('products.sub_end') }} · {{ new Date(item.data.end).toLocaleDateString(locale) }}</span
+              >
+              <UBadge variant="subtle">{{ t('products.sub_' + item.data.status) }}</UBadge
+              ><UIcon name="i-lucide-chevron-down" />
+            </button>
+            <p v-if="item.data.scheduled">
+              {{ t('products.sub_schedule') }} · {{ item.data.scheduled.terms?.title || t('products.sub_cancel') }}
+            </p>
+            <UAlert v-if="item.failed" color="error" :title="t('products.sub_failed')" />
+            <ProductsSubscriptionInvoices :items="item.invoices" />
+            <details class="mt-2 text-sm">
+              <summary class="cursor-pointer">{{ t('products.sub_history') }}</summary>
+              <div v-for="(e, i) in item.history" :key="i" class="mt-2 break-words">
+                {{ new Date(e.date).toLocaleString(locale) }} · {{ e.actor.original }} → {{ e.actor.effective }} ·
+                {{ e.reason }} · {{ e.before }} → {{ e.after }}
+                <p>{{ e.previous?.title }} → {{ e.current.title }} · {{ e.current.rights.join(', ') }}</p>
+              </div>
+            </details>
+          </UCard>
+          <ProductsSubscriptionForm
+            v-if="editing === item.id"
+            :row="item"
+            :overview="overview"
+            @close="editing = ''"
+            @saved="refresh"
+          />
+        </template>
+        <div v-if="resource.hasNextPage.value" ref="bottom" class="h-px" />
+      </template>
+    </div>
+    <template #footer>{{ resource.pagination.value.total }} {{ t('products.subscriptions') }}</template>
+  </ProductsShell>
+</template>

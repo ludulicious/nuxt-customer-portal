@@ -23,3 +23,9 @@ Checkout is organization-bound. The return URL grants no access. Signed events a
 ## Trials and reminders
 
 Set trial days to zero for immediate billing. Otherwise, each organization can trial a family once per Store mode. Checkout confirms the applicable duration, collects a card when required and uses Stripe Billing for conversion. A missing payment method at conversion creates an invoice subject to payment recovery. Set reminder days lower than the trial duration. The portal sends one reminder per deadline and manager, plus a payment failure notice. Avoid duplicate reminders in your Stripe email settings. Sandbox email follows the existing development effects switch.
+
+## Provider administration
+
+Store → Subscriptions lists the current Store mode. Select an organization and plan, enter an audit reason and optionally override the paid amount in minor units before checkout. Free assignments activate immediately. A paid assignment waits for the customer to confirm and pay. Suspending access alone does not stop Stripe billing. Use cancellation to end renewal.
+
+ARR annualizes renewable active plans without scheduled termination, using the agreed catalogue amount and tax behavior. Monthly amounts count twelve times and yearly amounts once. MRR divides ARR by twelve. Currency totals are independent. Upcoming renewals cover the next 30 days. Conversion counts trial-to-active events and churn counts paid-to-ended or free transitions over the previous 30 days. These are counts, not percentages.
