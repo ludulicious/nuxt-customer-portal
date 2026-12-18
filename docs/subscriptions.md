@@ -33,3 +33,22 @@ ARR annualizes renewable active plans without scheduled termination, using the a
 ## Customer self-service
 
 Client owners and administrators open Purchases → Subscriptions. Confirm the organization, billing interval, rights, tax treatment and first payment before continuing to Stripe. Card updates use a hosted setup session. Changes with a higher annualized rate show a short-lived proration preview. Other paid changes are scheduled at the boundary. Payment and invoice links belong to the selected organization. Reload after checkout if the webhook has not arrived.
+
+## External storefront
+
+From a trusted server call GET `/api/store/v1/products?type=subscription&locale=nl&currency=EUR` with a provider Bearer key scoped to `products.catalog:read`. Without the subscription type the collection retains one-time results. Each published product has localized content and a `plans` array. Use each interval's full minor-unit amount and tax behavior. The free interval costs zero. An advertised trial is subject to eligibility.
+
+```ts
+const response = await fetch(new URL('/api/store/v1/products?type=subscription&locale=en&currency=EUR', portal), {
+  headers: { Authorization: 'Bearer ' + serverOnlyKey }
+})
+if (!response.ok) throw new Error('Store unavailable')
+for (const item of (await response.json()).items) {
+  for (const offer of item.plans) {
+    const action = offer.interval === 'free' ? 'Join free' : offer.trialDays ? 'Check trial eligibility' : 'Subscribe'
+    renderLink(item.title, action, offer.interval, offer.amount, offer.currency, offer.purchaseUrl)
+  }
+}
+```
+
+Use the supplied URL unchanged through login and organization selection. A link selects terms for review and never authorizes payment. On conflict reload the catalogue. Never replace a missing interval with a different price.

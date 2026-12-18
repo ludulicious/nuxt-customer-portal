@@ -14,10 +14,10 @@ export const selection = z.object({
   revision: z.number().int().nonnegative(),
   choices: z.record(z.string().max(80), z.string().max(500)).default({})
 })
-export async function offers(store: Store, locale: Locale) {
+export async function offers(store: Store, locale: Locale, selected = '') {
   const products = await rows<{ id: string }>(
-    `SELECT id FROM products.product WHERE store_id=$1 AND data->>'type'='subscription' AND data->>'status'='published' AND data->>'visibility'='listed' ORDER BY slug`,
-    [store.organization_id]
+    `SELECT id FROM products.product WHERE store_id=$1 AND data->>'type'='subscription' AND data->>'status'='published' AND (data->>'visibility'='listed' OR id=$2) ORDER BY slug`,
+    [store.organization_id, selected]
   )
   return (
     await Promise.all(

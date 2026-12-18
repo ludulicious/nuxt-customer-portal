@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Product, Page, ProductCategory } from '../../../../shared/types'
+import { planPrices } from '../../../../shared/subscriptions'
 import { formatMoney } from '../../../../shared/money'
 
 const { t, locale } = useI18n(),
@@ -302,7 +303,13 @@ function edit(product: Product) {
                     {{
                       product.isFree
                         ? t('products.freeProduct')
-                        : product.prices.map((p) => formatMoney(p.amount, p.currency, locale)).join(' · ')
+                        : product.subscription
+                          ? planPrices(product)
+                              .map(
+                                (p) => formatMoney(p.amount, p.currency, locale) + ' / ' + t(`products.${p.interval}`)
+                              )
+                              .join(' · ')
+                          : product.prices.map((p) => formatMoney(p.amount, p.currency, locale)).join(' · ')
                     }}
                   </p>
                 </div>

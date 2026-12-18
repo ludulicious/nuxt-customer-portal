@@ -256,7 +256,7 @@ async function applySession() {
 
 try {
   product.value = await api.catalog(String(route.params.slug), requestedLocale, currency)
-  if (!product.value.prices.length && currency) {
+  if (product.value.type !== 'subscription' && !product.value.prices.length && currency) {
     product.value = await api.catalog(String(route.params.slug), requestedLocale)
   }
   state.priceId = product.value.prices[0]?.id || ''
@@ -454,7 +454,22 @@ async function refreshCheckoutForm() {
         >{{ t(hold ? 'products.chooseAnotherSlot' : 'products.offers.reviewPrice') }}</UButton
       >
 
-      <div v-if="product" class="checkout-grid">
+      <section v-if="product?.type === 'subscription'" class="order-card space-y-4">
+        <h1 class="text-xl font-semibold">{{ product.title }}</h1>
+        <p>{{ product.summary }}</p>
+        <UAlert v-if="!product.plans?.length" :title="t('products.unavailable')" color="warning" />
+        <div v-for="p in product.plans" :key="p.version">
+          <UButton :to="p.purchaseUrl"
+            >{{
+              p.interval === 'free'
+                ? t('products.sub_free')
+                : formatMoney(p.amount, p.currency, product.locale) + ' / ' + t(`products.${p.interval}`)
+            }}
+            · {{ t('products.sub_review') }}</UButton
+          >
+        </div>
+      </section>
+      <div v-else-if="product" class="checkout-grid">
         <aside class="order-card" aria-labelledby="order-title">
           <p class="checkout-eyebrow">{{ t('products.yourSelection') }}</p>
           <div class="order-product">

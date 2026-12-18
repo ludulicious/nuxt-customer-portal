@@ -28,5 +28,7 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'X-Robots-Tag', 'noindex, nofollow')
     setHeader(event, 'Cache-Control', 'private, no-store')
   }
-  return publicProduct(product, q.locale, q.currency, at)
+  const item = await publicProduct(product, q.locale, q.currency, at)
+  if (item.type === 'subscription' && !item.plans?.length) throw createError({ statusCode: 404 })
+  return item
 })

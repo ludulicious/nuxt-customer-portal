@@ -1,3 +1,4 @@
+import { publicPlans } from './subscription-catalog'
 import { validateOptions } from './plan-options'
 import { orderedProductImagePlacements, orderedProductImageIds } from '../../shared/product-media'
 import { lockMediaStore } from './media-variants'
@@ -98,7 +99,8 @@ export async function listProducts(
   storeId: string,
   input: unknown,
   published = false,
-  listedOnly = published
+  listedOnly = published,
+  external = false
 ): Promise<Page<Product>> {
   const q = parseInput(listSchema, input),
     params: unknown[] = [storeId],
@@ -107,6 +109,7 @@ export async function listProducts(
     params.push(value)
     conditions.push(sql.replace('?', `$${params.length}`))
   }
+  if (external && q.type !== 'subscription') conditions.push("data->>'type'<>'subscription'")
   if (listedOnly) {
     conditions.push("COALESCE(data->>'visibility','listed')='listed'")
   }
@@ -132,7 +135,7 @@ export async function listProducts(
   }
   if (q.currency) {
     add(
-      'EXISTS(SELECT 1 FROM products.price pr WHERE pr.product_id=products.product.id AND pr.active AND pr.offer_id IS NULL AND pr.currency=?)',
+      "(EXISTS(SELECT 1 FROM products.price pr WHERE pr.product_id=products.product.id AND pr.active AND pr.offer_id IS NULL AND pr.currency=?) OR (data->>'type'='subscription' AND data->>'isFree'='true'))",
       q.currency
     )
   }
@@ -604,6 +607,7 @@ export async function publicProduct(
       : url
   }
   return {
+    ...(product.subscription ? { plans: publicPlans(regularProduct, store, locale, baseUrl(), currency) } : {}),
     thankYou: await productThankYouCopies(store.organization_id, product.slug, locale),
     storeMode: store.mode,
     visibility: product.visibility || 'listed',

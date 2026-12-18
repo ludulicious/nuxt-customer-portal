@@ -9,6 +9,7 @@ const { activeOrganizationId, activeOrganizationRole, activeOrganizationType } =
 const { t, locale } = useI18n()
 const api = useSubscriptions()
 const route = useRoute()
+definePageMeta({ key: (route) => route.fullPath })
 const account = shallowRef<SubscriptionAccount>()
 const error = ref(''),
   busy = ref(false),
@@ -56,9 +57,14 @@ async function refresh() {
   error.value = ''
   if (!allowed.value) return
   try {
-    const result = await api.account(locale.value)
+    const result = await api.account(locale.value, String(route.query.plan || ''))
     if (seq !== sequence || result.organizationId !== activeOrganizationId.value) return
     account.value = result
+    if (route.query.plan && !saved.value) {
+      const choice = result.plans.find((p) => p.productId === route.query.plan && p.version === route.query.version)
+      if (!choice) error.value = t('products.sub_stale')
+      else if (selectable(choice)) await review(choice)
+    }
   } catch {
     if (seq === sequence) error.value = t('products.loadFailed')
   }

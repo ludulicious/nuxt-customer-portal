@@ -1,14 +1,15 @@
 import { isDeepStrictEqual } from 'node:util'
-import { randomUUID, createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { createError, type H3Event } from 'h3'
 import type { PoolClient } from 'pg'
 import { requireFeatureAccess, type PortalSession } from '@nuxt-customer-portal/core/server/portal'
 import { productsFeature } from '../../shared/feature'
-import { planPrices } from '../../shared/subscriptions'
+import { productTerms } from './subscription-catalog'
+export { productTerms }
 import { effectiveRights, type Agreement, type Terms, type Subscription, type Scope } from '../../shared/agreement'
-import type { Product, Locale } from '../../shared/types'
+
 import { rows, transaction } from './database'
-import { getProduct, selectCopy } from './catalog'
+import { getProduct } from './catalog'
 import type { Store } from './access'
 
 export type Actor = { effective: string; original: string }
@@ -25,26 +26,6 @@ export async function manager(event: H3Event) {
   if (ctx.organizationType !== 'CLIENT' || !['admin', 'owner'].includes(ctx.role!))
     throw createError({ statusCode: 403, message: 'Organization manager required' })
   return ctx
-}
-export function productTerms(product: Product, store: Store, locale: Locale): Terms[] {
-  const p = product.subscription
-  if (!p || product.type !== 'subscription' || product.status !== 'published' || !store.enabled) return []
-  const { annual, intervals, options, ...settings } = p
-  return planPrices(product)
-    .filter((price) => price.interval === 'free' || (store.currencies.includes(price.currency) && price.amount > 0))
-    .map((price) => {
-      const version = createHash('sha256')
-        .update(JSON.stringify([product.id, product.taxCode, settings, price, store.mode]))
-        .digest('hex')
-      return {
-        ...settings,
-        ...price,
-        version,
-        taxCode: product.taxCode,
-        title: selectCopy(product, locale, store.default_locale).title,
-        productId: product.id
-      }
-    })
 }
 export async function resolveTerms(store: Store, productId: string, version: string, tx: PoolClient) {
   await tx.query('SELECT id FROM products.product WHERE id=$1 AND store_id=$2 FOR SHARE', [

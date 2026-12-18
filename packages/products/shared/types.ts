@@ -226,6 +226,21 @@ export interface CartLine {
   updated_at: string
 }
 export interface CatalogProduct {
+  plans?: {
+    family: string
+    version: string
+    amount: number
+    currency: string
+    interval: 'month' | 'year' | 'free'
+    taxBehavior: 'inclusive' | 'exclusive'
+    rights: string[]
+    trialDays: number
+    requireCard: boolean
+    renew: boolean
+    changes: boolean
+    available: boolean
+    purchaseUrl: string
+  }[]
   checkoutForm?: PublicCheckoutForm
   thankYou?: { free: ThankYouCopy; paid: ThankYouCopy }
   visibility?: 'listed' | 'unlisted'

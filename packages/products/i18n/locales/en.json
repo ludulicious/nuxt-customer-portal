@@ -1125,6 +1125,7 @@
     "sub_confirm": "Confirm",
     "sub_compare": "Compare plans",
     "sub_trial": "{days} trial days",
-    "sub_review": "Review terms"
+    "sub_review": "Review terms",
+    "sub_stale": "This offer has changed or is unavailable. Review current plans before continuing."
   }
 }

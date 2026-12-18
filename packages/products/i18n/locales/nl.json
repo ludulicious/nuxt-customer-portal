@@ -1125,6 +1125,7 @@
     "sub_confirm": "Bevestigen",
     "sub_compare": "Abonnementen vergelijken",
     "sub_trial": "{days} proefdagen",
-    "sub_review": "Voorwaarden bekijken"
+    "sub_review": "Voorwaarden bekijken",
+    "sub_stale": "Dit aanbod is gewijzigd of niet beschikbaar. Controleer de huidige abonnementen."
   }
 }

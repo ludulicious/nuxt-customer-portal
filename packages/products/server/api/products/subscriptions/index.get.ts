@@ -12,7 +12,7 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
     `SELECT ${projection},billing_error IS NOT NULL AS failed FROM products.subscription WHERE organization_id=$1 AND mode=$2 ORDER BY family`,
     [organizationId, store.mode]
   )
-  const plans = await offers(store, getQuery(event).locale === 'nl' ? 'nl' : 'en')
+  const plans = await offers(store, getQuery(event).locale === 'nl' ? 'nl' : 'en', String(getQuery(event).plan || ''))
   const choices = (
     await Promise.all([...subscriptionExtensions.values()].map((e) => e.choices?.(organizationId) ?? []))
   ).flat()

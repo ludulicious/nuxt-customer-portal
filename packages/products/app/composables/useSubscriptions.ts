@@ -8,8 +8,8 @@ export function useSubscriptions() {
   const request = useRequestFetch()
   const url = '/api/products/admin/subscriptions'
   return {
-    account: (locale: string) =>
-      request<SubscriptionAccount, string>('/api/products/subscriptions', { query: { locale } }),
+    account: (locale: string, plan: string) =>
+      request<SubscriptionAccount, string>('/api/products/subscriptions', { query: { locale, plan } }),
     change: (body: object) =>
       request<ChangePreview, string>('/api/products/subscriptions/change', { method: 'POST', body }),
     action: (action: 'free' | 'checkout' | 'method', body: object) =>
