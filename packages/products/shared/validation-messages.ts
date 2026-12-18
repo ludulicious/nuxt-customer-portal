@@ -11,6 +11,23 @@ export function productValidationMessage(issue: z.ZodIssue, value: unknown) {
     key: `products.validation.${key}`,
     params
   })
+  if (path[0] === 'subscription') {
+    if (field === 'family') {
+      return result(typeof input === 'string' && input.trim() ? 'family' : 'required')
+    }
+    if (field === 'reminderDays' && issue.code === 'custom') {
+      return result('reminderDays')
+    }
+    if (field === 'intervals' || field === 'annual') {
+      return result('prices')
+    }
+  }
+  if (
+    (path[1] === 'annual' && path[0] === 'subscription') ||
+    (field === 'amount' && (value as { type?: string } | null)?.type === 'subscription')
+  ) {
+    return result(typeof input === 'number' && input > 99999999 ? 'priceLimit' : 'positivePrice')
+  }
   if (issue.code === 'too_big') {
     return result(issue.origin === 'array' ? 'maxItems' : issue.origin === 'number' ? 'maxNumber' : 'maxLength', {
       max: Number(issue.maximum)

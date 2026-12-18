@@ -85,11 +85,27 @@ const validateProduct = (v: z.infer<ReturnType<typeof z.object<typeof productSha
       if (plan.reminderDays && plan.reminderDays >= plan.trialDays) {
         fail('reminderDays')
       }
-      if (!v.isFree && (!v.prices.length || v.prices.some((p) => p.amount <= 0 || p.amount > 99999999))) {
-        fail('intervals')
+      if (!v.isFree) {
+        if (!v.prices.length) {
+          fail('intervals')
+        }
+        v.prices.forEach((price, index) => {
+          if (price.amount === 0 || price.amount > 99999999) {
+            ctx.addIssue({ code: 'custom', path: ['prices', index, 'amount'], message: 'Invalid subscription price' })
+          }
+        })
       }
       if (plan.intervals === 'both' && !v.isFree) {
-        if (v.prices.some((p) => !plan.annual[p.currency]) || Object.keys(plan.annual).length !== v.prices.length) {
+        for (const price of v.prices) {
+          if (!(price.currency in plan.annual)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['subscription', 'annual', price.currency],
+              message: 'Missing annual price'
+            })
+          }
+        }
+        if (Object.keys(plan.annual).some((currency) => !v.prices.some((p) => p.currency === currency))) {
           fail('annual')
         }
       } else if (Object.keys(plan.annual).length) {
@@ -123,7 +139,7 @@ const validateProduct = (v: z.infer<ReturnType<typeof z.object<typeof productSha
   if (new Set(v.prices.map((p) => p.currency)).size !== v.prices.length) {
     ctx.addIssue({ code: 'custom', path: ['prices'], message: 'Only one price per currency' })
   }
-  if (v.status === 'published' && !v.isFree) {
+  if (v.status === 'published' && !v.isFree && v.type !== 'subscription') {
     v.prices.forEach((price, index) => {
       if (price.amount <= 0) {
         ctx.addIssue({

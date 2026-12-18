@@ -295,7 +295,12 @@ watch(state, () => (requestId = crypto.randomUUID()), { deep: true })
 
 const appearance = computed(() => product.value?.checkoutAppearance || defaultCheckoutAppearance())
 const checkoutReturnUrl = computed(() =>
-  resolveCheckoutReturnUrl(route.query.returnUrl, appearance.value.returnUrl, portalOrigin)
+  resolveCheckoutReturnUrl(
+    route.query.returnUrl,
+    appearance.value.returnUrl,
+    portalOrigin,
+    product.value?.type === 'subscription' ? '' : undefined
+  )
 )
 const productReturnUrl = computed(() => resolveProductReturnUrl(checkoutReturnUrl.value, portalOrigin))
 const themeStyle = computed(() => checkoutThemeStyle(appearance.value))
@@ -422,7 +427,7 @@ async function refreshCheckoutForm() {
 <template>
   <main class="checkout-theme checkout-page" :style="themeStyle">
     <div class="checkout-shell">
-      <header class="checkout-header">
+      <header class="checkout-header" :class="{ 'plan-header': product?.type === 'subscription' }">
         <button
           v-if="hold && product"
           type="button"
@@ -435,7 +440,15 @@ async function refreshCheckoutForm() {
         <a v-else-if="checkoutReturnUrl" :href="checkoutReturnUrl" class="checkout-back"
           >← {{ t(productReturnUrl ? 'products.backToProduct' : 'products.backToOffering') }}</a
         >
-        <img v-if="appearance.logoUrl" :src="appearance.logoUrl" :alt="appearance.hostName" class="checkout-logo" />
+        <span v-if="product?.type === 'subscription'" class="checkout-wordmark">{{
+          product.categoryDetails?.name || t('products.subscription')
+        }}</span>
+        <img
+          v-else-if="appearance.logoUrl"
+          :src="appearance.logoUrl"
+          :alt="appearance.hostName"
+          class="checkout-logo"
+        />
         <span v-else class="checkout-wordmark">{{ appearance.hostName }}</span>
         <span class="checkout-secure" :class="{ 'checkout-test': product?.storeMode === 'sandbox' }">{{
           t(product?.storeMode === 'sandbox' ? 'products.testCheckoutLabel' : 'products.secureCheckout')
@@ -454,21 +467,7 @@ async function refreshCheckoutForm() {
         >{{ t(hold ? 'products.chooseAnotherSlot' : 'products.offers.reviewPrice') }}</UButton
       >
 
-      <section v-if="product?.type === 'subscription'" class="order-card space-y-4">
-        <h1 class="text-xl font-semibold">{{ product.title }}</h1>
-        <ProductsMarkdown :html="product.summaryHtml" :theme="product.markdownStyle" />
-        <UAlert v-if="!product.plans?.length" :title="t('products.unavailable')" color="warning" />
-        <div v-for="p in product.plans" :key="p.version">
-          <UButton :to="p.purchaseUrl"
-            >{{
-              p.interval === 'free'
-                ? t('products.sub_free')
-                : formatMoney(p.amount, p.currency, product.locale) + ' / ' + t(`products.${p.interval}`)
-            }}
-            · {{ t('products.sub_review') }}</UButton
-          >
-        </div>
-      </section>
+      <ProductsSubscriptionOffer v-if="product?.type === 'subscription'" :product="product" />
       <div v-else-if="product" class="checkout-grid">
         <aside class="order-card" aria-labelledby="order-title">
           <p class="checkout-eyebrow">{{ t('products.yourSelection') }}</p>

@@ -34,6 +34,7 @@ const props = withDefaults(
   emit = defineEmits<{ saved: [product: Product]; cancel: []; dirty: [dirty: boolean] }>()
 const { t } = useI18n(),
   api = useProducts(),
+  saveError = useProductSaveError(),
   schema = useProductFormSchema(productSchema),
   pricingSchema = useProductFormSchema(productPricingSchema),
   contentSchema = useProductFormSchema(productContentSchema),
@@ -176,7 +177,7 @@ const visiblePrices = computed(() =>
     .filter(({ price }) => props.section === 'pricing' || !props.currency || price.currency === props.currency)
 )
 const pricingErrors = () =>
-  state.status === 'published' && !state.isFree && !hasRequiredPrices(state, currencies.value)
+  !state.subscription && state.status === 'published' && !state.isFree && !hasRequiredPrices(state, currencies.value)
     ? [{ name: 'prices', message: t('products.requiredPrices') }]
     : []
 watch(
@@ -299,7 +300,7 @@ watch(
   }
 )
 watch(
-  () => [state.isFree, state.subscription?.intervals],
+  () => state.isFree,
   () => {
     const p = state.subscription
     if (!p) {
@@ -309,8 +310,7 @@ watch(
       p.trialDays = 0
       p.reminderDays = 0
       p.fallback = ''
-    }
-    if (state.isFree || p.intervals !== 'both') {
+      p.inactivePrices = undefined
       p.annual = {}
     }
   }
@@ -389,13 +389,18 @@ async function save() {
   try {
     emit('saved', await api.save(state, props.product?.id))
   } catch (e) {
-    error.value = t('products.saveFailed')
-    const field = (e as { data?: { data?: { field?: string } } }).data?.data?.field
+    const { message, field } = saveError(e)
+    error.value = message
     if (field) {
       form.value?.setErrors([
         {
           name: field,
-          message: field.startsWith('fileNames.') ? t('products.fileNameRequired') : t('products.conflict')
+          message:
+            field === 'subscription.fallback'
+              ? message
+              : field.startsWith('fileNames.')
+                ? t('products.fileNameRequired')
+                : t('products.conflict')
         }
       ])
     }
@@ -659,6 +664,7 @@ function removeFile(id: string, index: number) {
       <ProductsPlanFields
         v-if="state.subscription && ['create', 'all', 'details', 'pricing'].includes(section)"
         v-model="state.subscription"
+        :product-id="product?.id"
         :free="state.isFree"
         :prices="state.prices"
       />

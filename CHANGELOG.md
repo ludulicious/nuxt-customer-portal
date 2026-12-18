@@ -5,6 +5,7 @@
 ### Store subscriptions
 
 - Providers can publish free, monthly and yearly plans, set trial and fallback terms, manage organization agreements and report recurring revenue by currency.
+- The product editor remembers monthly and annual prices separately and lists eligible free fallback plans. Public subscription pages show product images, descriptions, trial terms and tax treatment.
 - Client managers can review and change plans, manage payment methods and see Stripe invoices. The external Store API supports opt-in subscription listings. Extensions can report usage and receive lifecycle events.
 - Apply Products migrations 0031–0033 and configure Stripe Billing webhooks before accepting payments. See the [subscription guide](docs/subscriptions.md) for setup and testing.
 

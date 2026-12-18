@@ -1,10 +1,43 @@
 <script setup lang="ts">
-import type { Plan } from '../../shared/subscriptions'
+import { changeIntervals, type FallbackPlan, type Plan } from '../../shared/subscriptions'
 import { currencyScale } from '../../shared/money'
 
 const plan = defineModel<Plan>({ required: true })
-defineProps<{ free: boolean; prices: { currency: string; amount: number }[] }>()
+const props = defineProps<{ productId?: string; free: boolean; prices: { currency: string; amount: number }[] }>()
 const { t } = useI18n()
+const api = useProducts()
+const fallbacks = ref<FallbackPlan[]>([])
+const loading = ref(true)
+const failed = ref(false)
+onMounted(async () => {
+  try {
+    fallbacks.value = await api.fallbacks()
+  } catch {
+    failed.value = true
+  } finally {
+    loading.value = false
+  }
+})
+const eligible = computed(() =>
+  fallbacks.value.filter((p) => p.id !== props.productId && p.family === plan.value.family.trim())
+)
+const invalidFallback = computed(
+  () =>
+    !loading.value &&
+    !failed.value &&
+    !!plan.value.fallback &&
+    !eligible.value.some((p) => p.slug === plan.value.fallback)
+)
+const fallbackItems = computed(() => [
+  { label: t('products.noFallback'), value: '__none' },
+  ...eligible.value.map((p) => ({
+    label: p.title === p.slug ? p.title : p.title + ' (' + p.slug + ')',
+    value: p.slug
+  })),
+  ...(plan.value.fallback && !eligible.value.some((p) => p.slug === plan.value.fallback)
+    ? [{ label: plan.value.fallback, value: plan.value.fallback, disabled: true }]
+    : [])
+])
 const rights = ref(plan.value.rights.join(', '))
 watch(rights, (v) => {
   plan.value.rights = v
@@ -24,14 +57,15 @@ watch(rights, (v) => {
     /></UFormField>
     <USwitch v-model="plan.changes" :label="t('products.changes')" />
     <template v-if="!free">
-      <UFormField name="subscription.intervals" :label="t('products.intervals')"
+      <UFormField name="subscription.intervals" :help="t('products.intervalHelp')" :label="t('products.intervals')"
         ><USelect
-          v-model="plan.intervals"
+          :model-value="plan.intervals"
           class="w-full"
-          :items="['month', 'year', 'both'].map((value) => ({ value, label: t(`products.${value}`) }))"
+          :items="(['month', 'year', 'both'] as const).map((value) => ({ value, label: t(`products.${value}`) }))"
+          @update:model-value="changeIntervals(plan, prices, $event)"
       /></UFormField>
       <UFormField name="subscription.annual">
-        <div v-for="(price, i) in prices" :key="price.currency" class="grid gap-3">
+        <div v-for="(price, i) in prices" :key="price.currency + plan.intervals" class="grid gap-3">
           <UFormField
             :name="'prices.' + i + '.amount'"
             :label="price.currency + ' / ' + t(`products.${plan.intervals === 'year' ? 'year' : 'month'}`)"
@@ -64,9 +98,20 @@ watch(rights, (v) => {
         ><UInputNumber v-model="plan[key]" :min="0"
       /></UFormField>
       <USwitch v-if="plan.trialDays" v-model="plan.requireCard" :label="t('products.requireCard')" />
-      <UFormField name="subscription.fallback" :label="t('products.fallback')"
-        ><UInput v-model="plan.fallback" class="w-full"
-      /></UFormField>
+      <UFormField
+        name="subscription.fallback"
+        :label="t('products.fallback')"
+        :help="t(failed ? 'products.fallbackLoadFailed' : 'products.fallbackHelp')"
+        :error="invalidFallback ? t('products.invalidFallback') : undefined"
+      >
+        <USelect
+          :model-value="plan.fallback || '__none'"
+          :items="fallbackItems"
+          :loading="loading"
+          class="w-full"
+          @update:model-value="plan.fallback = $event === '__none' ? '' : $event"
+        />
+      </UFormField>
     </template>
   </div>
 </template>

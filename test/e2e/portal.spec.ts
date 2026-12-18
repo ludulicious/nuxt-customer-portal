@@ -485,10 +485,17 @@ test('subscription publication, client access, cancellation and tenant boundarie
       }
     })
     expect(publish.ok(), await publish.text()).toBeTruthy()
+    const fallbacks = '/api/products/admin/fallbacks'
+    expect(await (await page.request.get(fallbacks)).json()).toContainEqual({ id, slug: family, family, title: family })
+    await page.goto('/store/' + family)
+    await expect(page.getByRole('heading', { name: family })).toBeVisible()
+    await expect(page.getByText(copy.description)).toBeVisible()
+    await expect(page.getByRole('link', { name: /Review terms/ })).toHaveAttribute('href', /subscriptions.*version=/)
     await page.goto('/admin/products/subscriptions')
     await expect(page.getByRole('heading', { name: 'Subscriptions' })).toBeVisible()
     await switchTo(customer)
     expect((await page.request.get('/api/products/admin/subscriptions')).status()).toBe(403)
+    expect((await page.request.get(fallbacks)).status()).toBe(403)
     const account = await (await page.request.get('/api/products/subscriptions')).json()
     const plan = account.plans.find((p: { family: string }) => p.family === family)
     expect(plan).toBeTruthy()

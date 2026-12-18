@@ -11,7 +11,7 @@ export const states = [
   'expired'
 ] as const
 export type Status = (typeof states)[number]
-export interface Terms extends Omit<Plan, 'annual' | 'intervals' | 'options'> {
+export interface Terms extends Omit<Plan, 'annual' | 'intervals' | 'options' | 'inactivePrices'> {
   fallbackTerms?: Terms
   productId: string
   version: string

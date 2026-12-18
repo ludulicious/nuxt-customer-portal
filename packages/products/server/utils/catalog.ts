@@ -412,6 +412,9 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
       if (existing && (existing.data.type === 'subscription') !== (data.type === 'subscription')) {
         throw createError({ statusCode: 409, message: 'Create a separate subscription product' })
       }
+      if (data.visibility === 'unlisted') {
+        data.slug = existing?.data.visibility === 'unlisted' ? existing.data.slug : randomBytes(24).toString('hex')
+      }
       if (data.subscription) {
         if (
           !data.isFree &&
@@ -441,19 +444,23 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
             data.status !== 'published' ||
             plan.family !== existing.data.subscription.family)
         ) {
-          const linked = await tx.query(
-            `SELECT 1 FROM products.product WHERE store_id=$1 AND data->'subscription'->>'fallback'=$2 AND data->>'status'<>'archived'
-        UNION ALL SELECT 1 FROM products.subscription WHERE data->'terms'->>'fallback'=$2 AND data->>'status' NOT IN ('cancelled','expired')`,
-            [storeId, existing.data.slug]
+          const linked = await tx.query<{ title: string }>(
+            `SELECT COALESCE(NULLIF(data->'content'->($3::text)->>'title',''),slug) AS title
+               FROM products.product WHERE store_id=$1 AND data->'subscription'->>'fallback'=$2 AND data->>'status'<>'archived'
+             UNION SELECT data->'terms'->>'title' AS title FROM products.subscription
+               WHERE data->'terms'->>'fallback'=$2 AND data->>'status' NOT IN ('cancelled','expired')
+             ORDER BY title`,
+            [storeId, existing.data.slug, store.default_locale]
           )
           if (linked.rowCount) {
-            throw createError({ statusCode: 409, message: 'This plan is a fallback' })
+            throw createError({
+              statusCode: 409,
+              message: 'This plan is a fallback',
+              data: { code: 'fallbackInUse', plans: linked.rows.map((r) => r.title) }
+            })
           }
         }
         await validateOptions(plan)
-      }
-      if (data.visibility === 'unlisted') {
-        data.slug = existing?.data.visibility === 'unlisted' ? existing.data.slug : randomBytes(24).toString('hex')
       }
       if (existing?.data.isFree && !data.isFree) {
         for (const currency of currentStore!.currencies) {

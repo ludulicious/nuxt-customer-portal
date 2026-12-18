@@ -24,6 +24,12 @@
   border-bottom: 1px solid var(--checkout-border);
   margin-bottom: 32px;
 }
+.checkout-header.plan-header {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: 12px;
+}
 .checkout-logo {
   width: auto;
   max-width: 190px;
