@@ -412,7 +412,34 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
             prices.some((p) => !currentStore!.currencies.includes(p.currency)))
         )
           throw createError({ statusCode: 400, message: 'Invalid plan currencies' })
-        await validateOptions(data.subscription)
+        const plan = data.subscription
+        if (plan.fallback) {
+          const valid = await tx.query(
+            `SELECT 1 FROM products.product WHERE store_id=$1 AND slug=$2 AND id<>$3 AND data->>'type'='subscription' AND data->>'isFree'='true' AND data->>'status'='published' AND data->'subscription'->>'family'=$4 FOR SHARE`,
+            [storeId, plan.fallback, id, plan.family]
+          )
+          if (!valid.rowCount)
+            throw createError({
+              statusCode: 409,
+              message: 'Select a published free plan in this family',
+              data: { field: 'subscription.fallback' }
+            })
+        }
+        if (
+          existing?.data.subscription &&
+          (existing.data.slug !== data.slug ||
+            !data.isFree ||
+            data.status !== 'published' ||
+            plan.family !== existing.data.subscription.family)
+        ) {
+          const linked = await tx.query(
+            `SELECT 1 FROM products.product WHERE store_id=$1 AND data->'subscription'->>'fallback'=$2 AND data->>'status'<>'archived'
+        UNION ALL SELECT 1 FROM products.subscription WHERE data->'terms'->>'fallback'=$2 AND data->>'status' NOT IN ('cancelled','expired')`,
+            [storeId, existing.data.slug]
+          )
+          if (linked.rowCount) throw createError({ statusCode: 409, message: 'This plan is a fallback' })
+        }
+        await validateOptions(plan)
       }
       if (data.visibility === 'unlisted') {
         data.slug = existing?.data.visibility === 'unlisted' ? existing.data.slug : randomBytes(24).toString('hex')
@@ -506,7 +533,8 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
   return getProduct(storeId, id)
 }
 export async function deletion(storeId: string, id: string) {
-  await getProduct(storeId, id)
+  const product = await getProduct(storeId, id)
+  if (product.subscription && product.status !== 'draft') return { eligible: false }
   const [r] = await rows<{ exists: boolean }>(
     'SELECT EXISTS(SELECT 1 FROM products.order_line WHERE product_id=$1) AS exists',
     [id]

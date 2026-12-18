@@ -1,3 +1,4 @@
+import { processBoundaries } from '../../utils/subscription-free'
 import { deliverSubscriptionEvents } from '../../utils/subscriptions'
 import { cleanupMedia } from '../../utils/media'
 import { rows } from '../../utils/database'
@@ -11,6 +12,7 @@ import { stripeSummary } from '../../utils/stripe-configuration'
 export default defineTask({
   meta: { name: 'products:reconcile', description: 'Retry unfinished purchases and failed payment notifications' },
   async run() {
+    await processBoundaries()
     await deliverSubscriptionEvents()
     const paymentsConfigured = (await stripeSummary()).configured
     const offerResult = await reconcileOfferReservations(paymentsConfigured)

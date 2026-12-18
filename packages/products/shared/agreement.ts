@@ -82,3 +82,26 @@ export function lifecycle(
   }
   throw new Error('Invalid subscription transition')
 }
+
+export function freeAgreement(previous: Agreement | undefined, terms: Terms, now: number): Agreement {
+  if (terms.interval !== 'free' || terms.amount !== 0 || terms.trialDays) throw new Error('Invalid free plan')
+  return {
+    terms,
+    status: 'free',
+    start: new Date(now).toISOString(),
+    end: null,
+    trialUsed: previous?.trialUsed ?? false
+  }
+}
+export function applyBoundary(data: Agreement, now: number): Agreement | null {
+  if (data.scheduled && Date.parse(data.scheduled.at) <= now) {
+    const { at, terms } = data.scheduled
+    if (terms?.interval === 'free') return freeAgreement(data, terms, Date.parse(at))
+    if (!terms) return { ...data, end: at, scheduled: undefined, status: 'cancelled' }
+  }
+  if (data.status === 'past_due' && data.graceEnd && Date.parse(data.graceEnd) <= now)
+    return { ...data, status: 'suspended' }
+  if (data.end && Date.parse(data.end) <= now && ['active', 'trialing'].includes(data.status))
+    return { ...data, status: 'expired' }
+  return null
+}
