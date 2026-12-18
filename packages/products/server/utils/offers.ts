@@ -77,6 +77,7 @@ export async function saveOffer(storeId: string, productId: string, input: unkno
     if (!product) {
       throw createError({ statusCode: 404, message: 'Product not found' })
     }
+    if (product.data.type === 'subscription') throw createError({ statusCode: 409, message: 'Use subscription prices' })
     const offers = await productOffers(productId, tx)
     const existing = offers.find((o) => o.id === offerId)
     if (offerId && (!existing || existing.archived || !existing.enabled || Date.parse(existing.endsAt) <= Date.now())) {

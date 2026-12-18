@@ -225,7 +225,7 @@ function edit(product: Product) {
         {
           key: 'type',
           placeholder: t('products.type'),
-          items: [{ value: 'all', label: t('products.allTypes') }, ...options(['digital', 'service'])]
+          items: [{ value: 'all', label: t('products.allTypes') }, ...options(['digital', 'service', 'subscription'])]
         },
         {
           key: 'categoryId',

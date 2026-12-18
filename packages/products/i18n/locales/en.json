@@ -1051,6 +1051,20 @@
       "remove": "Remove image {number}",
       "preview": "Preview {title}",
       "pageHelp": "Choose and arrange the images shown with this product."
-    }
+    },
+    "subscription": "Subscription",
+    "month": "Month",
+    "year": "Year",
+    "both": "Monthly and yearly",
+    "planFamily": "Family code",
+    "planRights": "Included rights (comma separated)",
+    "trialDays": "Trial days (0 disables trials)",
+    "reminderDays": "Reminder days before renewal (0 for none)",
+    "requireCard": "Require a payment method for trials",
+    "renew": "Renew automatically",
+    "changes": "Allow plan changes",
+    "fallback": "Free fallback plan slug (optional)",
+    "graceDays": "Grace period in days",
+    "intervals": "Billing intervals"
   }
 }

@@ -1,3 +1,4 @@
+import { validateOptions } from './plan-options'
 import { orderedProductImagePlacements, orderedProductImageIds } from '../../shared/product-media'
 import { lockMediaStore } from './media-variants'
 import { purchasedLinksSchema, type PurchasedLink } from '../../shared/links'
@@ -186,6 +187,8 @@ export async function saveProductPricing(storeId: string, id: string, input: unk
     if (!product) {
       throw createError({ statusCode: 404, message: 'Product not found' })
     }
+    if (product.data.type === 'subscription')
+      throw createError({ statusCode: 409, message: 'Edit the complete subscription terms' })
     await validateOutstandingOffers(id, { isFree: data.isFree, prices }, store.currencies, tx)
     await tx.query(
       "UPDATE products.product SET data=jsonb_set(data,'{isFree}',to_jsonb($3::boolean)),updated_at=now() WHERE id=$1 AND store_id=$2",
@@ -399,6 +402,17 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
         (await tx.query('SELECT 1 FROM products.product WHERE id=$1 AND store_id=$2', [id, storeId])).rowCount !== 1
       ) {
         throw createError({ statusCode: 404, message: 'Product not found' })
+      }
+      if (existing && (existing.data.type === 'subscription') !== (data.type === 'subscription'))
+        throw createError({ statusCode: 409, message: 'Create a separate subscription product' })
+      if (data.subscription) {
+        if (
+          !data.isFree &&
+          (!hasRequiredPrices({ prices }, currentStore!.currencies) ||
+            prices.some((p) => !currentStore!.currencies.includes(p.currency)))
+        )
+          throw createError({ statusCode: 400, message: 'Invalid plan currencies' })
+        await validateOptions(data.subscription)
       }
       if (data.visibility === 'unlisted') {
         data.slug = existing?.data.visibility === 'unlisted' ? existing.data.slug : randomBytes(24).toString('hex')

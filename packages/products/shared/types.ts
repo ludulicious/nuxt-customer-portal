@@ -22,7 +22,8 @@ export interface ProductData {
   visibility?: 'listed' | 'unlisted'
   isFree?: boolean
   slug: string
-  type: 'digital' | 'service'
+  type: 'digital' | 'service' | 'subscription'
+  subscription?: import('./subscriptions').Plan
   status: 'draft' | 'published' | 'archived'
   content: Record<Locale, ProductCopy>
   taxCode: string

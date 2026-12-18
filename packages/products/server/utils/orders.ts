@@ -167,7 +167,7 @@ export async function createCheckout(event: H3Event, body: unknown) {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`product:${input.productId}`])
     const regularProduct = await getProduct(store.organization_id, input.productId, false, tx)
     const product = effectivePricing(regularProduct, new Date())
-    if (product.status !== 'published') {
+    if (product.type === 'subscription' || product.status !== 'published') {
       throw createError({ statusCode: 404, message: 'Product is not available' })
     }
     if (!hasRequiredPrices(regularProduct, currentStore!.currencies)) {

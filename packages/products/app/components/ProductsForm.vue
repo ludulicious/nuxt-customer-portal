@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { newPlan } from '../../shared/subscriptions'
 import { orderedProductImageIds, orderedProductImagePlacements } from '../../shared/product-media'
 
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
@@ -129,7 +130,7 @@ const selectedLanguage = ref<'en' | 'nl'>(props.language || 'en')
 const defaultLanguage = ref<'en' | 'nl'>('en')
 const createSchema = computed(() =>
   useProductFormSchema(
-    z.object({ ...productCreateSchema.shape }).superRefine((value, context) => {
+    productCreateSchema.superRefine((value, context) => {
       if (!value.content[defaultLanguage.value].title.trim()) {
         context.addIssue({ code: 'custom', path: ['content', defaultLanguage.value, 'title'], message: 'required' })
       }
@@ -234,7 +235,11 @@ const planningPolicy = computed({
     ) as typeof state.planning.policyOverrides
   }
 })
-const types = computed(() => ['digital', 'service'].map((value) => ({ value, label: t(`products.${value}`) })))
+const types = computed(() =>
+  (props.product && !props.product.subscription ? ['digital', 'service'] : ['digital', 'service', 'subscription']).map(
+    (value) => ({ value, label: t(`products.${value}`) })
+  )
+)
 async function loadInitialData() {
   try {
     planningProviders.value = await $fetch<typeof planningProviders.value, string>('/api/planning/admin/providers')
@@ -287,6 +292,25 @@ async function loadInitialData() {
   }
 }
 await loadInitialData()
+watch(
+  () => state.type,
+  (type) => {
+    state.subscription = type === 'subscription' ? newPlan() : undefined
+  }
+)
+watch(
+  () => [state.isFree, state.subscription?.intervals],
+  () => {
+    const p = state.subscription
+    if (!p) return
+    if (state.isFree) {
+      p.trialDays = 0
+      p.reminderDays = 0
+      p.fallback = ''
+    }
+    if (state.isFree || p.intervals !== 'both') p.annual = {}
+  }
+)
 const initialStateSnapshot = JSON.stringify(toRaw(state))
 watch(
   () => JSON.stringify(state),
@@ -298,7 +322,7 @@ async function save() {
   if (props.section === 'planning' && appointmentSetupRequired.value) {
     return
   }
-  if (['basic', 'pricing'].includes(props.section) && props.product) {
+  if ((props.section === 'basic' || (props.section === 'pricing' && !state.subscription)) && props.product) {
     saving.value = true
     error.value = ''
     try {
@@ -418,7 +442,7 @@ function removeFile(id: string, index: number) {
           ? createSchema
           : section === 'planning'
             ? planningSchema
-            : section === 'pricing'
+            : section === 'pricing' && !state.subscription
               ? pricingSchema
               : section === 'basic'
                 ? contentSchema
@@ -559,7 +583,7 @@ function removeFile(id: string, index: number) {
                 @click="categoriesOpen = true"
               /></div></UFormField
           ><UFormField name="type" :label="t('products.type')" :required="section === 'create'"
-            ><USelect v-model="state.type" :items="types" class="w-full"
+            ><USelect :disabled="product?.type === 'subscription'" v-model="state.type" :items="types" class="w-full"
           /></UFormField>
           <UFormField
             name="requiresFulfillment"
@@ -628,7 +652,13 @@ function removeFile(id: string, index: number) {
           ><UInput v-model="state.taxCode" class="w-full sm:max-w-xs"
         /></UFormField>
       </template>
-      <template v-if="section === 'all' || section === 'pricing'">
+      <ProductsPlanFields
+        v-if="state.subscription && ['create', 'all', 'details', 'pricing'].includes(section)"
+        v-model="state.subscription"
+        :free="state.isFree"
+        :prices="state.prices"
+      />
+      <template v-if="!state.subscription && (section === 'all' || section === 'pricing')">
         <UFormField
           v-if="!state.isFree"
           name="prices"

@@ -1051,6 +1051,20 @@
       "remove": "Afbeelding {number} verwijderen",
       "preview": "{title} bekijken",
       "pageHelp": "Kies de afbeeldingen voor dit product en bepaal de volgorde."
-    }
+    },
+    "subscription": "Abonnement",
+    "month": "Maand",
+    "year": "Jaar",
+    "both": "Maandelijks en jaarlijks",
+    "planFamily": "Familiecode",
+    "planRights": "Inbegrepen rechten (komma-gescheiden)",
+    "trialDays": "Proefdagen (0 voor geen proefperiode)",
+    "reminderDays": "Herinneringsdagen vooraf (0 voor geen)",
+    "requireCard": "Betaalmethode vereist bij proefperiode",
+    "renew": "Automatisch verlengen",
+    "changes": "Abonnement wijzigen toestaan",
+    "fallback": "Slug gratis terugvalplan (optioneel)",
+    "graceDays": "Respijttermijn in dagen",
+    "intervals": "Facturatieperioden"
   }
 }

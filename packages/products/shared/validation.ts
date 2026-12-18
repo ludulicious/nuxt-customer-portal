@@ -1,3 +1,4 @@
+import { planSchema } from './subscriptions'
 import { z } from 'zod'
 import { checkoutFormSubmissionSchema } from './checkout-forms'
 import { purchasedLinksSchema, type PurchasedLink } from './links'
@@ -42,6 +43,7 @@ export const priceSchema = z.object({
   taxBehavior: z.enum(['inclusive', 'exclusive'])
 })
 const productShape = {
+  subscription: planSchema.optional(),
   requiresFulfillment: z.boolean().default(false),
   visibility: z.enum(['listed', 'unlisted']).default('listed'),
   planning: productPlanningSchema.default(defaultPlanning()),
@@ -49,7 +51,7 @@ const productShape = {
   slug: text(120)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     .or(z.literal('')),
-  type: z.enum(['digital', 'service']),
+  type: z.enum(['digital', 'service', 'subscription']),
   categoryId: text(100).min(1).nullable().default(null),
   status: z.enum(['draft', 'published', 'archived']),
   content: z.object({ en: copy, nl: copy }),
@@ -70,6 +72,22 @@ const productShape = {
   prices: z.array(priceSchema.extend({ amount: z.number().int().nonnegative().max(100000000) })).max(30)
 }
 const validateProduct = (v: z.infer<ReturnType<typeof z.object<typeof productShape>>>, ctx: z.RefinementCtx) => {
+  if (v.type === 'subscription') {
+    const plan = v.subscription
+    const fail = (field: string) =>
+      ctx.addIssue({ code: 'custom', path: ['subscription', field], message: 'Invalid plan terms' })
+    if (!plan) fail('family')
+    else {
+      if (v.isFree && (plan.trialDays || plan.fallback || v.prices.some((p) => p.amount !== 0))) fail('trialDays')
+      if (plan.reminderDays && plan.reminderDays >= plan.trialDays) fail('reminderDays')
+      if (!v.isFree && (!v.prices.length || v.prices.some((p) => p.amount <= 0 || p.amount > 99999999)))
+        fail('intervals')
+      if (plan.intervals === 'both' && !v.isFree) {
+        if (v.prices.some((p) => !plan.annual[p.currency]) || Object.keys(plan.annual).length !== v.prices.length)
+          fail('annual')
+      } else if (Object.keys(plan.annual).length) fail('annual')
+    }
+  } else if (v.subscription) ctx.addIssue({ code: 'custom', path: ['type'], message: 'Unexpected plan' })
   if (v.visibility === 'listed' && !v.slug) {
     ctx.addIssue({ code: 'custom', path: ['slug'], message: 'A slug is required' })
   }
@@ -203,7 +221,7 @@ export const listSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   search: text(200).default(''),
   status: z.enum(['draft', 'published', 'archived']).optional(),
-  type: z.enum(['digital', 'service']).optional(),
+  type: z.enum(['digital', 'service', 'subscription']).optional(),
   category: text(100).optional(),
   categoryId: text(100).min(1).optional(),
   sortBy: z.enum(['title', 'updatedAt']).default('updatedAt'),
