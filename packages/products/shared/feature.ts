@@ -1,3 +1,4 @@
+import { subscriptionNotice } from './subscription-trial'
 import type { PortalFeatureDefinition } from '@nuxt-customer-portal/core/shared/types/feature'
 import { purchaseConfirmationEmail, storeOrderNotificationEmail } from './emails'
 
@@ -6,7 +7,7 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
   surfaces: [
     { id: 'subscription-invoices', surface: 'invoices.client.history', component: 'ProductsSubscriptionInvoices' }
   ],
-  emails: [purchaseConfirmationEmail, storeOrderNotificationEmail],
+  emails: [subscriptionNotice, purchaseConfirmationEmail, storeOrderNotificationEmail],
   apiScopes: [
     {
       id: 'products.media',

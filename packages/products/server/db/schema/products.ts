@@ -20,6 +20,11 @@ import { organization, user } from '@nuxt-customer-portal/core/schema'
 import type { ProductData, OrderSnapshot, OrderLineSnapshot, CheckoutAppearance } from '../../../shared/types'
 
 const schema = pgSchema('products')
+export const subscriptionNoticeLog = schema.table('subscription_notice', {
+  id: text('id').primaryKey(),
+  subscriptionId: text('subscription_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+})
 export const subscriptionInvoice = schema.table('subscription_invoice', {
   id: text('id').primaryKey(),
   subscriptionId: text('subscription_id').notNull(),

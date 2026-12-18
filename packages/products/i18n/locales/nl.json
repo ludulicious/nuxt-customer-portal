@@ -1071,6 +1071,7 @@
     "bill_tax": "Btw",
     "bill_paid": "Betaald",
     "bill_refunded": "Terugbetaald",
-    "bill_credited": "Gecrediteerd"
+    "bill_credited": "Gecrediteerd",
+    "subscriptionNotice": "Proef- en betalingsherinnering"
   }
 }

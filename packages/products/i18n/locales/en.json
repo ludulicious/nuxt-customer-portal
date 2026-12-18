@@ -1071,6 +1071,7 @@
     "bill_tax": "Tax",
     "bill_paid": "Paid",
     "bill_refunded": "Refunded",
-    "bill_credited": "Credited"
+    "bill_credited": "Credited",
+    "subscriptionNotice": "Trial and payment reminder"
   }
 }

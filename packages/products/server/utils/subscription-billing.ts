@@ -1,3 +1,4 @@
+import { trialLength } from '../../shared/subscription-trial'
 import Stripe from 'stripe'
 import type { PoolClient } from 'pg'
 import { createError } from 'h3'
@@ -21,6 +22,7 @@ export async function createBillingCheckout(data: Agreement, store: Store, id: s
   const stripe = await billingClient(store.mode)
   const t = data.terms
   if (!store.online_payment || t.interval === 'free') conflict()
+  const trial = trialLength(t, data)
   const metadata = { portalAgreement: id, version: t.version }
   const session = await stripe.checkout.sessions.create(
     {
@@ -31,7 +33,16 @@ export async function createBillingCheckout(data: Agreement, store: Store, id: s
       payment_method_types: ['card'],
       billing_address_collection: 'required',
       automatic_tax: { enabled: true },
-      subscription_data: { metadata },
+      payment_method_collection: trial && !t.requireCard ? 'if_required' : 'always',
+      subscription_data: {
+        metadata,
+        ...(trial
+          ? {
+              trial_period_days: trial,
+              trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' as const } }
+            }
+          : {})
+      },
       line_items: [
         {
           quantity: 1,
@@ -135,6 +146,24 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
           delete data.upgrade
         }
         if (!matchesPrice(data.terms, item.price)) conflict('Unexpected billing terms')
+        if (remote.status === 'trialing') {
+          if (
+            !data.terms.trialDays ||
+            !remote.trial_end ||
+            !remote.trial_start ||
+            (data.terms.requireCard && !remote.default_payment_method)
+          )
+            conflict('Trial prerequisites missing')
+          return {
+            ...data,
+            trialUsed: true,
+            previousFree: undefined,
+            start: iso(remote.trial_start),
+            end: iso(remote.trial_end),
+            status: data.suspendedFrom ? 'suspended' : 'trialing'
+          }
+        }
+        if (remote.trial_start) data.trialUsed = true
         if (!data.terms.renew && !remote.cancel_at_period_end && remote.status === 'active')
           await stripe.subscriptions.update(
             remote.id,

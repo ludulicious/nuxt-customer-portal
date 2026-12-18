@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { trialLength } from '../../../../shared/subscription-trial'
 import { createHash } from 'node:crypto'
 import { manager, actor, conflict, changeSubscription } from '../../../utils/subscriptions'
 import { selection, selectedOffer } from '../../../utils/subscription-offers'
@@ -7,7 +9,7 @@ import { createBillingCheckout, billingClient } from '../../../utils/subscriptio
 
 export default defineEventHandler(async (event) => {
   const { session, organizationId } = await manager(event)
-  const input = parseInput(selection, await readBody(event))
+  const input = parseInput(selection.extend({ trialDays: z.number().int().nonnegative() }), await readBody(event))
   const store = await getStore(true)
   if (input.organizationId !== organizationId) conflict()
   const scope = { organizationId, mode: store.mode, family: input.family }
@@ -21,6 +23,7 @@ export default defineEventHandler(async (event) => {
     'Stripe Checkout',
     async (current, tx) => {
       const terms = await selectedOffer(input, store, tx)
+      if (trialLength(terms, current?.data) !== input.trialDays) conflict('Trial eligibility changed')
       if (terms.interval === 'free' || !store.online_payment) conflict()
       if (current?.data.status === 'pending' && current.data.terms.version === input.version && current.data.billing) {
         const checkout = await (
