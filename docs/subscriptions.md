@@ -3,3 +3,9 @@
 In Store → Products create a Subscription. Use the same lower-case family code (for example `maintenance`) for mutually exclusive plans. Add localized titles, descriptions, category and media as for a service. Set the full monthly or yearly amount for each Store currency. When offering both, enter the annual total separately. Configure rights as comma-separated names, renewal, changes and optional trial days. Free plans have no trial. Publish using the normal checklist and archive to retire.
 
 The primary amount uses the existing versioned Store price. Additional annual amounts and options live in product JSON. Each agreement snapshots the selected interval and terms. Existing orders and one-time products require no conversion. Server plugins may register additional checks with `registerPlanValidator` from the products server utility `plan-options`.
+
+## Agreements and integrations
+
+Subscriptions ship in the Products layer and follow its module switch, migration runner and minute reconciliation task. The unique key is client organization, Store mode and family. Revisions retain actors and previous and resulting terms, including a version digest, scheduled changes and trial use. Access ends at the exclusive UTC end timestamp. Pending and suspended plans have no rights.
+
+Server plugins can call `organizationRights({organizationId,mode,family})` with a verified scope, or `registerSubscriptionExtension(name, { validate, changed })` from the products server utility `subscriptions`. Validate before voluntary changes. Consume ordered changes idempotently by event ID. A transaction records each pending recipient with the change and a failed recipient retries independently. A crash between delivery and acknowledgement can replay an ID. Keep callbacks short.
