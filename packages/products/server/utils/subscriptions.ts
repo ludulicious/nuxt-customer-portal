@@ -58,6 +58,7 @@ export async function resolveTerms(store: Store, productId: string, version: str
   )
 }
 export interface SubscriptionExtension {
+  choices?: (organizationId: string) => Promise<import('../../shared/subscription-account').PlanChoice[]>
   validate?: (
     scope: Scope,
     before: Agreement | null,

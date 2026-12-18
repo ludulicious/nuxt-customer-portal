@@ -98,7 +98,7 @@ await refresh()
       <template v-if="overview">
         <div class="flex flex-wrap gap-4 rounded-lg bg-elevated p-4">
           <div v-for="k in ['paid', 'free', 'trials', 'arrears', 'renewals', 'converted', 'churn'] as const" :key="k">
-            <p class="text-xs text-muted">{{ t('products.sub_' + k) }}</p>
+            <p class="text-xs text-muted">{{ t(`products.sub_${k}`) }}</p>
             <strong>{{ overview.metrics[k] }}</strong>
           </div>
           <div v-for="(value, currency) in overview.metrics.revenue" :key="currency">
@@ -118,12 +118,12 @@ await refresh()
               placeholder: t('products.status'),
               items: [
                 { value: 'all', label: t('products.allStatuses') },
-                ...states.map((value) => ({ value, label: t('products.sub_' + value) }))
+                ...states.map((value) => ({ value, label: t(`products.sub_${value}`) }))
               ]
             }
           ]"
           :filter-values="{ status: query.status }"
-          :sort-options="['updatedAt', 'title'].map((value) => ({ value, label: t('products.' + value) }))"
+          :sort-options="['updatedAt', 'title'].map((value) => ({ value, label: t(`products.${value}`) }))"
           :sort-by="query.sortBy"
           :sort-dir="query.sortDir"
           @filter="update"
@@ -151,13 +151,13 @@ await refresh()
                 <strong>{{ item.name }} · {{ item.data.terms.title }}</strong>
                 <p class="text-sm text-muted">
                   {{ item.family }} · {{ formatMoney(item.data.terms.amount, item.data.terms.currency, locale) }} /
-                  {{ t('products.' + (item.data.terms.interval === 'free' ? 'sub_free' : item.data.terms.interval)) }}
+                  {{ t(`products.${item.data.terms.interval === 'free' ? 'sub_free' : item.data.terms.interval}`) }}
                 </p>
               </div>
               <span v-if="item.data.end"
                 >{{ t('products.sub_end') }} · {{ new Date(item.data.end).toLocaleDateString(locale) }}</span
               >
-              <UBadge variant="subtle">{{ t('products.sub_' + item.data.status) }}</UBadge
+              <UBadge variant="subtle">{{ t(`products.sub_${item.data.status}`) }}</UBadge
               ><UIcon name="i-lucide-chevron-down" />
             </button>
             <p v-if="item.data.scheduled">

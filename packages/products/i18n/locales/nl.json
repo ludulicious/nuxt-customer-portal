@@ -1109,6 +1109,22 @@
     "sub_end": "Einde periode",
     "sub_manage": "Beheren",
     "sub_required": "Vul dit veld in.",
-    "sub_nextPeriod": "De nieuwe prijs en rechten gelden vanaf de volgende factuurperiode."
+    "sub_nextPeriod": "De nieuwe prijs en rechten gelden vanaf de volgende factuurperiode.",
+    "sub_restricted": "Kies een organisatie die je beheert om de abonnementen te bekijken.",
+    "sub_return": "Controleer de status hieronder. Vernieuw als de betaling nog in behandeling is.",
+    "sub_abandoned": "Afrekenen geannuleerd. Je kunt een open betaling hervatten.",
+    "sub_remaining": "Nog {days} dagen",
+    "sub_noCard": "Geen kaart nodig om te starten.",
+    "sub_method": "Betaalmethode wijzigen",
+    "sub_due": "Bedrag bij wijziging",
+    "sub_ends": "Toegang eindigt",
+    "sub_conversion": "Na {days} proefdagen start het betaalde abonnement automatisch. Verwachte eerste betaling op {date}.",
+    "sub_automatic": "Automatische verlenging. Zeg vóór verlenging op via Abonnementen.",
+    "sub_once": "Eindigt na één betaalde periode.",
+    "sub_agree": "Ik ga akkoord met de getoonde voorwaarden en kosten.",
+    "sub_confirm": "Bevestigen",
+    "sub_compare": "Abonnementen vergelijken",
+    "sub_trial": "{days} proefdagen",
+    "sub_review": "Voorwaarden bekijken"
   }
 }

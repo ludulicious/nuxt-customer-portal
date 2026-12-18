@@ -30,7 +30,7 @@ watch(
       <ULink :to="i.url || undefined" target="_blank" rel="noopener noreferrer">{{ i.number }}</ULink>
       <span>{{ new Date(i.date).toLocaleDateString(locale) }} · {{ i.status }}</span>
       <span v-for="key in ['total', 'tax', 'paid', 'refunded', 'credited'] as const" :key="key"
-        >{{ t('products.bill_' + key) }} {{ formatMoney(i[key], i.currency, locale) }}</span
+        >{{ t(`products.bill_${key}`) }} {{ formatMoney(i[key], i.currency, locale) }}</span
       >
     </div>
   </details>

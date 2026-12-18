@@ -26,13 +26,13 @@ watch(rights, (v) => {
         ><USelect
           v-model="plan.intervals"
           class="w-full"
-          :items="['month', 'year', 'both'].map((value) => ({ value, label: t('products.' + value) }))"
+          :items="['month', 'year', 'both'].map((value) => ({ value, label: t(`products.${value}`) }))"
       /></UFormField>
       <UFormField name="subscription.annual">
         <div v-for="(price, i) in prices" :key="price.currency" class="grid gap-3">
           <UFormField
             :name="'prices.' + i + '.amount'"
-            :label="price.currency + ' / ' + t('products.' + (plan.intervals === 'year' ? 'year' : 'month'))"
+            :label="price.currency + ' / ' + t(`products.${plan.intervals === 'year' ? 'year' : 'month'}`)"
             ><UInputNumber
               :model-value="price.amount / currencyScale(price.currency)"
               :step="1 / currencyScale(price.currency)"
@@ -58,7 +58,7 @@ watch(rights, (v) => {
         v-for="key in ['trialDays', 'reminderDays', 'graceDays'] as const"
         :key="key"
         :name="'subscription.' + key"
-        :label="t('products.' + key)"
+        :label="t(`products.${key}`)"
         ><UInputNumber v-model="plan[key]" :min="0"
       /></UFormField>
       <USwitch v-if="plan.trialDays" v-model="plan.requireCard" :label="t('products.requireCard')" />

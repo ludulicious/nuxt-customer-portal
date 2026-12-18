@@ -42,7 +42,7 @@ const plans = computed(() =>
         ' · ' +
         formatMoney(p.amount, p.currency, locale.value) +
         ' / ' +
-        t('products.' + (p.interval === 'free' ? 'sub_free' : p.interval)),
+        t(`products.${p.interval === 'free' ? 'sub_free' : p.interval}`),
       value: p.version
     }))
 )
@@ -92,7 +92,7 @@ async function submit() {
       <UFormField name="action" :label="t('products.sub_action')"
         ><USelect
           v-model="state.action"
-          :items="actions.map((value) => ({ value, label: t('products.sub_' + value) }))"
+          :items="actions.map((value) => ({ value, label: t(`products.sub_${value}`) }))"
           class="w-full"
       /></UFormField>
       <template v-if="state.action === 'assign'">

@@ -218,6 +218,45 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
 export async function billingEvent(event: Stripe.Event) {
   const object = event.data.object
   let key: string | undefined, invoice: string | undefined
+  if (
+    object.object === 'checkout.session' &&
+    object.mode === 'setup' &&
+    object.metadata?.portalAgreement &&
+    event.type === 'checkout.session.completed'
+  ) {
+    const mode = event.livemode ? 'live' : 'sandbox'
+    const stripe = await billingClient(mode)
+    const session = await stripe.checkout.sessions.retrieve(object.id, { expand: ['setup_intent'] })
+    const [current] = await rows<Subscription>(
+      `SELECT ${projection} FROM products.subscription WHERE id=$1 AND mode=$2`,
+      [session.metadata?.portalAgreement, mode]
+    )
+    const b = current?.data.billing
+    if (
+      !current ||
+      !b?.remote ||
+      !b.customer ||
+      session.metadata?.remote !== b.remote ||
+      stripeId(session.customer) !== b.customer
+    )
+      return true
+    const intent = session.setup_intent
+    if (
+      !intent ||
+      typeof intent === 'string' ||
+      intent.status !== 'succeeded' ||
+      stripeId(intent.customer) !== b.customer ||
+      !intent.payment_method
+    )
+      conflict()
+    await stripe.subscriptions.update(
+      b.remote,
+      { default_payment_method: stripeId(intent.payment_method) },
+      { idempotencyKey: 'method:' + session.id }
+    )
+    await reconcileBilling(current)
+    return true
+  }
   if (object.object === 'checkout.session' && object.mode === 'subscription') key = object.id
   if (object.object === 'subscription') key = object.id
   if (object.object === 'invoice') {

@@ -1,0 +1,37 @@
+import type { Agreement, Terms } from './agreement'
+export interface PlanChoice {
+  key: string
+  label: string
+  options: string[]
+}
+export interface AccountPlan {
+  family: string
+  revision: number
+  data: Omit<Agreement, 'billing' | 'previousFree'>
+  canPay: boolean
+  failed: boolean
+}
+export interface SubscriptionAccount {
+  organizationId: string
+  plans: Terms[]
+  subscriptions: AccountPlan[]
+  choices: PlanChoice[]
+  mode: string
+}
+export interface ChangePreview {
+  at: string
+  amount: number
+  currency: string
+  target: Terms | null
+  date: number
+  immediate: boolean
+}
+export function upgradeNow(data: AccountPlan['data'], target: Terms) {
+  const yearly = (t: Terms) => t.amount * (t.interval === 'month' ? 12 : 1)
+  return (
+    data.status === 'active' &&
+    target.interval !== 'free' &&
+    target.currency === data.terms.currency &&
+    yearly(target) > yearly(data.terms)
+  )
+}

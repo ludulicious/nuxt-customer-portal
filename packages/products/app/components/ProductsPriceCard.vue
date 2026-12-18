@@ -57,7 +57,7 @@ const { t } = useI18n()
         <p class="text-2xl font-semibold">
           {{ formatMoney(price?.amount ?? 0, currency, language) }}
           <span v-if="!isFree" class="text-sm font-normal text-muted">{{ currency }}</span>
-          <small v-if="plan">/ {{ t('products.' + (plan.intervals === 'year' ? 'year' : 'month')) }}</small>
+          <small v-if="plan">/ {{ t(`products.${plan.intervals === 'year' ? 'year' : 'month'}`) }}</small>
         </p>
         <p v-if="plan?.intervals === 'both'">
           {{ formatMoney(plan.annual[currency] || 0, currency, language) }} / {{ t('products.year') }}

@@ -1109,6 +1109,22 @@
     "sub_end": "End of period",
     "sub_manage": "Manage",
     "sub_required": "Complete this field.",
-    "sub_nextPeriod": "The new price and rights apply at the next billing boundary."
+    "sub_nextPeriod": "The new price and rights apply at the next billing boundary.",
+    "sub_restricted": "Select an organization you manage to view its subscriptions.",
+    "sub_return": "Check the status below. Refresh if payment confirmation is still pending.",
+    "sub_abandoned": "Checkout was cancelled. You can resume an open checkout.",
+    "sub_remaining": "{days} days remaining",
+    "sub_noCard": "No card required to start.",
+    "sub_method": "Update payment method",
+    "sub_due": "Charge at change",
+    "sub_ends": "Access ends",
+    "sub_conversion": "After {days} trial days the paid plan starts automatically. Estimated first charge on {date}.",
+    "sub_automatic": "Renews automatically. Cancel here under Subscriptions before renewal.",
+    "sub_once": "Ends after one paid period.",
+    "sub_agree": "I agree to the displayed terms and charges.",
+    "sub_confirm": "Confirm",
+    "sub_compare": "Compare plans",
+    "sub_trial": "{days} trial days",
+    "sub_review": "Review terms"
   }
 }

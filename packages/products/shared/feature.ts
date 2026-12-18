@@ -107,9 +107,16 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
       labelKey: 'products.purchasesModule',
       icon: 'i-lucide-library',
       to: '/purchases',
-      routePrefixes: ['/purchases', '/invoices'],
+      routePrefixes: ['/purchases', '/invoices', '/subscriptions'],
       audiences: ['clientAuthenticated'],
       menuItems: [
+        {
+          id: 'subscriptions',
+          labelKey: 'products.subscriptions',
+          icon: 'i-lucide-repeat',
+          to: '/subscriptions',
+          audiences: ['clientAdmin']
+        },
         {
           id: 'purchases',
           icon: 'i-lucide-library',
