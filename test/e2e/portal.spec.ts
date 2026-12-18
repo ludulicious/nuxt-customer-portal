@@ -470,8 +470,23 @@ test('subscription publication, client access, cancellation and tenant boundarie
     expect(created.ok(), await created.text()).toBeTruthy()
     const { id } = await created.json()
     expect((await page.request.get('/api/store/product/' + family)).status()).toBe(404)
+    await pool.query('INSERT INTO products.media_upload(id,store_id,committed_media_id) VALUES($1,$2,$1)', [
+      family,
+      provider
+    ])
     await pool.query(
-      `INSERT INTO products.asset(id,product_id,name,content_type,size,visibility,object_key,ready) VALUES($1,$2,'test.png','image/png',100,'public',$1,true)`,
+      `INSERT INTO products.media_file(id,store_id,upload_id,role,name,content_type,size,object_key,ready)
+       VALUES($1,$2,$1,'original','test.png','image/png',100,$1,true)`,
+      [family, provider]
+    )
+    await pool.query(
+      `INSERT INTO products.media(id,store_id,title,alt,original_file_id,image_file_id)
+       VALUES($1,$2,'Maintenance','Maintenance',$1,$1)`,
+      [family, provider]
+    )
+    await pool.query(
+      `INSERT INTO products.asset(id,product_id,name,content_type,size,visibility,object_key,ready,media_id,media_variant,image_purpose)
+       VALUES($1,$2,'test.png','image/png',100,'public',$1,true,$1,'image','detail')`,
       [family, id]
     )
     const publish = await page.request.put('/api/products/admin/products/' + id, {
@@ -487,7 +502,16 @@ test('subscription publication, client access, cancellation and tenant boundarie
     expect(publish.ok(), await publish.text()).toBeTruthy()
     const fallbacks = '/api/products/admin/fallbacks'
     expect(await (await page.request.get(fallbacks)).json()).toContainEqual({ id, slug: family, family, title: family })
+    // Serve fixture bytes without provisioning an external media bucket.
+    await page.route('**/api/store/media/' + family, (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15"/></svg>'
+      })
+    )
     await page.goto('/store/' + family)
+    await expect(page.getByText('Maintenance', { exact: true })).toBeVisible()
+    await expect(page.getByRole('img', { name: family })).toHaveJSProperty('naturalWidth', 32)
     await expect(page.getByRole('heading', { name: family })).toBeVisible()
     await expect(page.getByText(copy.description)).toBeVisible()
     await expect(page.getByRole('link', { name: /Review terms/ })).toHaveAttribute('href', /subscriptions.*version=/)
@@ -564,6 +588,8 @@ test('subscription publication, client access, cancellation and tenant boundarie
       family
     ])
     await pool.query('DELETE FROM products.product WHERE slug=$1', [family])
+    await pool.query('DELETE FROM products.media WHERE id=$1', [family])
+    await pool.query('DELETE FROM products.media_upload WHERE id=$1', [family])
     await pool.query('DELETE FROM products.category WHERE id=$1', [family])
     await pool.query('UPDATE products.store SET enabled=$1,mode=$2,currencies=$3', [
       originalStore?.enabled ?? false,

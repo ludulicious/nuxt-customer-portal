@@ -589,14 +589,18 @@ export async function publicProduct(
   locale = store.languages.includes(locale) ? locale : store.default_locale
   const copy = selectCopy(product, locale, store.default_locale)
   const [category] = product.categoryId
-    ? await rows<{ code: string; content: Record<Locale, { name: string; description: string }> }>(
-        'SELECT code,content FROM products.category WHERE store_id=$1 AND id=$2',
-        [store.organization_id, product.categoryId]
-      )
+    ? await rows<{
+        code: string
+        name: string
+        content: Partial<Record<Locale, { name: string; description: string }>>
+      }>('SELECT code,name,content FROM products.category WHERE store_id=$1 AND id=$2', [
+        store.organization_id,
+        product.categoryId
+      ])
     : []
-  const categoryCopy = category?.content[locale].name
+  const categoryCopy = category?.content?.[locale]?.name
     ? category.content[locale]
-    : category?.content[store.default_locale]
+    : category?.content?.[store.default_locale]
   const imageAssets = product.imageIds.length
     ? await rows<{ id: string; object_key: string; media_id: string | null }>(
         "SELECT id,object_key,media_id FROM products.asset WHERE ready AND visibility='public' AND id=ANY($1::text[])",
@@ -632,7 +636,9 @@ export async function publicProduct(
       ...(store.online_payment !== false ? ['online'] : []),
       ...(store.invoice_payment ? ['invoice'] : [])
     ],
-    categoryDetails: category && categoryCopy ? { code: category.code, ...categoryCopy } : undefined,
+    categoryDetails: category
+      ? { code: category.code, name: categoryCopy?.name || category.name, description: categoryCopy?.description || '' }
+      : undefined,
     isFree: product.isFree || (!!currency && product.prices.find((p) => p.currency === currency)?.amount === 0),
     pricingComplete: !!hasRequiredPrices(regularProduct, store.currencies),
     id: product.id,
