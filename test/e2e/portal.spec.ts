@@ -394,3 +394,175 @@ test('startup branding is compact while originals remain editable', async ({ pag
     await pool.end()
   }
 })
+
+test('subscription publication, client access, cancellation and tenant boundaries', async ({ page, baseURL }, info) => {
+  test.skip(info.project.name.startsWith('demo'))
+  const connectionString = process.env.E2E_DATABASE_URL!
+  expect(new URL(connectionString).pathname).toMatch(/_e2e$/)
+  const pool = new Pool({ connectionString })
+  const suffix = randomBytes(5).toString('hex')
+  const family = 'maintenance-' + suffix
+  const headers = {
+    origin: baseURL!,
+    'x-forwarded-for': info.project.name === 'portal-mobile' ? '192.0.2.72' : '192.0.2.71'
+  }
+  const switchTo = async (organizationId: string) => {
+    const response = await page.request.post('/api/auth/organization/set-active', { headers, data: { organizationId } })
+    expect(response.ok(), await response.text()).toBeTruthy()
+  }
+  const provider = (await pool.query("SELECT id FROM organization WHERE organization_type='PROVIDER'")).rows[0].id
+  const customer = 'customer-' + suffix
+  const originalStore = (await pool.query('SELECT enabled,mode,currencies FROM products.store')).rows[0]
+  let saved
+  try {
+    const signed = await page.request.post('/api/auth/sign-in/email', {
+      headers,
+      data: { email: 'owner@example.test', password: 'Portal-e2e-password-2026!' }
+    })
+    expect(signed.ok(), await signed.text()).toBeTruthy()
+    await switchTo(provider)
+    const state = await (await page.request.get('/api/portal/bootstrap')).json()
+    if (!state.completed) {
+      const response = await page.request.post('/api/admin/portal-settings/complete', {
+        data: { settings: defaultPortalSettings('Test Portal') }
+      })
+      expect(response.ok(), await response.text()).toBeTruthy()
+    }
+    saved = (await (await page.request.get('/api/admin/portal-settings')).json()).settings
+    const settings = {
+      ...saved,
+      enabledModules: [...new Set([...saved.enabledModules, 'products', 'invoice-products'])]
+    }
+    const enabled = await page.request.put('/api/admin/portal-settings', { data: { settings } })
+    expect(enabled.ok(), await enabled.text()).toBeTruthy()
+    await pool.query("UPDATE products.store SET enabled=true,mode='sandbox',currencies=ARRAY['EUR']")
+    await pool.query(
+      "INSERT INTO organization(id,name,slug,organization_type,created_at) VALUES($1,$1,$1,'CLIENT',now())",
+      [customer]
+    )
+    await pool.query(
+      `INSERT INTO member(id,organization_id,user_id,role,created_at) SELECT $1,$1,id,'owner',now() FROM "user" WHERE email='owner@example.test'`,
+      [customer]
+    )
+    await pool.query("INSERT INTO products.category(id,store_id,code,name) VALUES($1,$2,$1,'Maintenance')", [
+      family,
+      provider
+    ])
+    const { emptyProduct } = await import('../../packages/products/shared/validation')
+    const { newPlan } = await import('../../packages/products/shared/subscriptions')
+    const copy = { title: family, description: 'Maintenance plan', summary: 'Basic support' }
+    const product = {
+      ...emptyProduct(),
+      type: 'subscription',
+      isFree: true,
+      slug: family,
+      categoryId: family,
+      prices: [],
+      subscription: { ...newPlan(), family, rights: ['Support'] },
+      content: { en: copy, nl: copy }
+    }
+    const invalid = await page.request.post('/api/products/admin/products', {
+      data: { ...product, isFree: false, subscription: { ...product.subscription, intervals: 'both' } }
+    })
+    expect(invalid.status()).toBe(400)
+    expect((await page.request.get('/api/store/v1/products?type=subscription')).status()).toBe(401)
+    const created = await page.request.post('/api/products/admin/products', { data: product })
+    expect(created.ok(), await created.text()).toBeTruthy()
+    const { id } = await created.json()
+    expect((await page.request.get('/api/store/product/' + family)).status()).toBe(404)
+    await pool.query(
+      `INSERT INTO products.asset(id,product_id,name,content_type,size,visibility,object_key,ready) VALUES($1,$2,'test.png','image/png',100,'public',$1,true)`,
+      [family, id]
+    )
+    const publish = await page.request.put('/api/products/admin/products/' + id, {
+      data: {
+        ...product,
+        status: 'published',
+        imageIds: [family],
+        thumbnailImageId: family,
+        galleryImageIds: [family],
+        detailImageIds: [family]
+      }
+    })
+    expect(publish.ok(), await publish.text()).toBeTruthy()
+    await page.goto('/admin/products/subscriptions')
+    await expect(page.getByRole('heading', { name: 'Subscriptions' })).toBeVisible()
+    await switchTo(customer)
+    expect((await page.request.get('/api/products/admin/subscriptions')).status()).toBe(403)
+    const account = await (await page.request.get('/api/products/subscriptions')).json()
+    const plan = account.plans.find((p: { family: string }) => p.family === family)
+    expect(plan).toBeTruthy()
+    const selection = { family, organizationId: customer, version: plan.version, productId: id, revision: 0 }
+    const stale = await page.request.post('/api/products/subscriptions/free', {
+      data: { ...selection, version: '0'.repeat(64) }
+    })
+    expect(stale.status()).toBe(409)
+    const denied = await page.request.post('/api/products/subscriptions/free', {
+      data: { ...selection, organizationId: provider }
+    })
+    expect(denied.status()).toBe(409)
+    await page.goto('/subscriptions?plan=' + id + '&version=' + plan.version)
+    await page.getByRole('checkbox', { name: /I agree/ }).click()
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Cancel subscription' })).toBeVisible()
+    const duplicate = await page.request.post('/api/products/subscriptions/free', { data: selection })
+    expect(duplicate.ok(), await duplicate.text()).toBeTruthy()
+    await switchTo(provider)
+    const adminUrl = '/api/products/admin/subscriptions'
+    const command = {
+      ...selection,
+      revision: 1,
+      action: 'suspend',
+      days: 1,
+      reason: 'Test suspension',
+      amount: null,
+      rights: ''
+    }
+    const suspended = await page.request.post(adminUrl, { data: command })
+    expect(suspended.ok(), await suspended.text()).toBeTruthy()
+    expect((await page.request.post(adminUrl, { data: command })).status()).toBe(409)
+    const found = await page.request.get(adminUrl + '?status=suspended&search=' + family)
+    expect(found.ok(), await found.text()).toBeTruthy()
+    const { items } = await found.json()
+    expect(items).toHaveLength(1)
+    expect(items[0].history[0].reason).toContain('Test suspension')
+    expect(items[0].history[0].actor.original).toBe(items[0].history[0].actor.effective)
+    const restored = await page.request.post(adminUrl, {
+      data: { ...command, action: 'restore', revision: 2, reason: 'Restore access' }
+    })
+    expect(restored.ok(), await restored.text()).toBeTruthy()
+    await switchTo(customer)
+    await page.reload()
+    await page.getByRole('button', { name: 'Cancel subscription' }).click()
+    await page.getByRole('checkbox', { name: /I agree/ }).click()
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible()
+    const record = await pool.query('SELECT revision FROM products.subscription WHERE organization_id=$1', [customer])
+    expect(record.rows[0].revision).toBe(4)
+    await pool.query("UPDATE member SET role='member' WHERE organization_id=$1", [customer])
+    expect((await page.request.get('/api/products/subscriptions')).status()).toBe(403)
+  } finally {
+    await switchTo(provider)
+    if (saved) {
+      await page.request.put('/api/admin/portal-settings', { data: { settings: saved } })
+    }
+    await pool.query(
+      'DELETE FROM products.subscription_event WHERE subscription_id IN (SELECT id FROM products.subscription WHERE organization_id=$1)',
+      [customer]
+    )
+    await pool.query('DELETE FROM products.subscription WHERE organization_id=$1', [customer])
+    await pool.query('DELETE FROM member WHERE organization_id=$1', [customer])
+    await pool.query('DELETE FROM organization WHERE id=$1', [customer])
+    await pool.query('DELETE FROM products.price WHERE product_id IN (SELECT id FROM products.product WHERE slug=$1)', [
+      family
+    ])
+    await pool.query('DELETE FROM products.product WHERE slug=$1', [family])
+    await pool.query('DELETE FROM products.category WHERE id=$1', [family])
+    await pool.query('UPDATE products.store SET enabled=$1,mode=$2,currencies=$3', [
+      originalStore?.enabled ?? false,
+      originalStore?.mode ?? 'sandbox',
+      originalStore?.currencies ?? ['EUR']
+    ])
+    await pool.end()
+  }
+})

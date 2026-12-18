@@ -18,7 +18,9 @@ export default defineTask({
     await processBoundaries()
     await deliverSubscriptionEvents()
     const paymentsConfigured = (await stripeSummary()).configured
-    if (paymentsConfigured) await retryBilling()
+    if (paymentsConfigured) {
+      await retryBilling()
+    }
     await subscriptionNotices()
     await notifyThresholds()
     const offerResult = await reconcileOfferReservations(paymentsConfigured)

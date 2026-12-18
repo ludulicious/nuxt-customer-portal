@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { BillingInvoice } from '../../shared/subscription-billing'
 import { formatMoney } from '../../shared/money'
+
 const props = defineProps<{ items?: BillingInvoice[] }>()
 const { activeOrganizationId, activeOrganizationRole, activeOrganizationType } = usePortalSession()
 const { t, locale } = useI18n()
@@ -10,17 +11,20 @@ watch(
   [activeOrganizationId, activeOrganizationRole],
   async ([id, role]) => {
     history.value = []
-    if (props.items || !id || activeOrganizationType.value !== 'CLIENT' || !['owner', 'admin'].includes(role || ''))
+    if (props.items || !id || activeOrganizationType.value !== 'CLIENT' || !['owner', 'admin'].includes(role || '')) {
       return
+    }
     const result = await api<{ organizationId: string; invoices: BillingInvoice[] }, string>(
       '/api/products/subscriptions/invoices'
     ).catch(() => null)
-    if (result && result.organizationId === activeOrganizationId.value && role === activeOrganizationRole.value)
+    if (result && result.organizationId === activeOrganizationId.value && role === activeOrganizationRole.value) {
       history.value = result.invoices
+    }
   },
   { immediate: true }
 )
 </script>
+
 <template>
   <details v-if="(items || history).length" class="max-h-60 overflow-y-auto rounded-lg border border-default p-3">
     <summary class="cursor-pointer font-medium">

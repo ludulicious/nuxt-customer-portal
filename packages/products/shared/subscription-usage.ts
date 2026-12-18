@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Scope } from './agreement'
+
 export const metricSchema = z.object({
   name: z.string().min(1).max(100),
   unit: z.string().max(40),
@@ -32,7 +33,9 @@ export function monthlyPeriod(start: string, now: number) {
     return d
   }
   let offset = (today.getUTCFullYear() - anchor.getUTCFullYear()) * 12 + today.getUTCMonth() - anchor.getUTCMonth()
-  if (boundary(offset).getTime() > now) offset--
+  if (boundary(offset).getTime() > now) {
+    offset--
+  }
   return { start: boundary(offset).toISOString(), reset: boundary(offset + 1).toISOString() }
 }
 export async function collectUsage(

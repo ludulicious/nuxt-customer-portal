@@ -9,9 +9,14 @@ import { createBillingCheckout, billingClient } from '../../../utils/subscriptio
 
 export default defineEventHandler(async (event) => {
   const { session, organizationId } = await manager(event)
-  const input = parseInput(selection.extend({ trialDays: z.number().int().nonnegative() }), await readBody(event))
+  const input = parseInput(
+    selection.extend({ trialDays: z.number().int().nonnegative(), amount: z.number().int().positive() }),
+    await readBody(event)
+  )
   const store = await getStore(true)
-  if (input.organizationId !== organizationId) conflict()
+  if (input.organizationId !== organizationId) {
+    conflict()
+  }
   const scope = { organizationId, mode: store.mode, family: input.family }
   let url: string | null = null
   const key = createHash('sha256')
@@ -25,14 +30,25 @@ export default defineEventHandler(async (event) => {
       let terms = await selectedOffer(input, store, tx)
       const assigned =
         current?.data.status === 'pending' && !current.data.billing && current.data.terms.version === input.version
-      if (assigned && current) terms = current.data.terms
-      if (trialLength(terms, current?.data) !== input.trialDays) conflict('Trial eligibility changed')
-      if (terms.interval === 'free' || !store.online_payment) conflict()
+      if (assigned && current) {
+        terms = current.data.terms
+      }
+      if ((current?.data.status === 'pending' ? current.data.terms.amount : terms.amount) !== input.amount) {
+        conflict('Price changed')
+      }
+      if (trialLength(terms, current?.data) !== input.trialDays) {
+        conflict('Trial eligibility changed')
+      }
+      if (terms.interval === 'free' || !store.online_payment) {
+        conflict()
+      }
       if (current?.data.status === 'pending' && current.data.terms.version === input.version && current.data.billing) {
         const checkout = await (
           await billingClient(store.mode)
         ).checkout.sessions.retrieve(current.data.billing.checkout)
-        if (checkout.status !== 'open' || !checkout.url) conflict()
+        if (checkout.status !== 'open' || !checkout.url) {
+          conflict()
+        }
         url = checkout.url
         return null
       }
@@ -42,8 +58,9 @@ export default defineEventHandler(async (event) => {
           ((!assigned && !['free', 'cancelled', 'expired'].includes(current.data.status)) ||
             current.data.billing ||
             (current.data.status === 'free' && !current.data.terms.changes)))
-      )
+      ) {
         conflict()
+      }
       return {
         terms,
         status: 'pending',

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { monthlyPeriod, collectUsage, reached } from '../shared/subscription-usage'
+
 test('a yearly plan keeps monthly UTC boundaries through February', async () => {
   const period = monthlyPeriod('2024-01-31T12:00:00Z', Date.parse('2024-03-01T00:00:00Z'))
   assert.equal(period.start, '2024-02-29T12:00:00.000Z')

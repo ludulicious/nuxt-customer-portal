@@ -20,7 +20,9 @@ export default defineEventHandler(async (event) => {
   const visibility = q.status === 'draft' ? 'draft' : 'published'
   const store = await catalogAccess(event, visibility)
   setHeader(event, 'Cache-Control', 'private, no-store')
-  if (q.type === 'subscription' && visibility !== 'published') throw createError({ statusCode: 404 })
+  if (q.type === 'subscription' && visibility !== 'published') {
+    throw createError({ statusCode: 404 })
+  }
   const page = await listProducts(store.organization_id, { ...q, status: visibility }, false, true, true)
   return {
     ...page,

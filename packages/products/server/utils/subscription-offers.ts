@@ -1,8 +1,9 @@
+import { productTerms } from './subscription-catalog'
 import { z } from 'zod'
 import type { PoolClient } from 'pg'
 import type { Store } from './access'
 import { getProduct } from './catalog'
-import { productTerms, conflict, resolveTerms } from './subscriptions'
+import { conflict, resolveTerms } from './subscriptions'
 import { rows } from './database'
 import type { Locale } from '../../shared/types'
 
@@ -31,8 +32,12 @@ export async function selectedOffer(input: z.infer<typeof selection>, store: Sto
     [store.organization_id, store.mode],
     tx
   )
-  if (!active) conflict()
+  if (!active) {
+    conflict()
+  }
   const terms = await resolveTerms(active, input.productId, input.version, tx)
-  if (terms.family !== input.family) conflict()
+  if (terms.family !== input.family) {
+    conflict()
+  }
   return terms
 }

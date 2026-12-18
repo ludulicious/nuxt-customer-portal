@@ -1,4 +1,5 @@
 import type { Agreement, Terms } from './agreement'
+
 export interface BillingInvoice {
   id: string
   number: string
@@ -30,8 +31,9 @@ export function settlement(
   end: string,
   now: number
 ): Agreement {
-  if (['canceled', 'incomplete_expired'].includes(status))
+  if (['canceled', 'incomplete_expired'].includes(status)) {
     return { ...data, status: 'cancelled', end: new Date(now).toISOString(), scheduled: undefined }
+  }
   if (status === 'active' && paid) {
     return { ...data, start, end, status: 'active', graceEnd: undefined }
   }

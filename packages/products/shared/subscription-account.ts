@@ -1,4 +1,5 @@
 import type { Agreement, Terms } from './agreement'
+
 export interface PlanChoice {
   key: string
   label: string

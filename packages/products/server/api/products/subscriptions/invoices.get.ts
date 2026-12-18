@@ -2,6 +2,7 @@ import { manager } from '../../../utils/subscriptions'
 import { getStore } from '../../../utils/access'
 import { rows } from '../../../utils/database'
 import type { BillingInvoice } from '../../../../shared/subscription-billing'
+
 export default defineEventHandler(async (event) => {
   const { organizationId } = await manager(event)
   const { mode } = await getStore()

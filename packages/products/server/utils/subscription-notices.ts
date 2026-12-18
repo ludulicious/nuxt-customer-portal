@@ -12,7 +12,9 @@ export async function subscriptionNotices() {
   const [store] = await rows<{ default_locale: 'nl' | 'en'; mode: string }>(
     'SELECT default_locale,mode FROM products.store WHERE id=true'
   )
-  if (!store || (store.mode === 'sandbox' && !developmentSandboxEffectsEnabled())) return
+  if (!store || (store.mode === 'sandbox' && !developmentSandboxEffectsEnabled())) {
+    return
+  }
   const locale = store.default_locale
   const targets = await rows<Subscription>(
     `SELECT ${projection} FROM products.subscription WHERE mode=$1 AND data->>'status' IN ('trialing','past_due','suspended')`,
@@ -20,7 +22,9 @@ export async function subscriptionNotices() {
   )
   for (const { id, data, organizationId } of targets) {
     const reminder = trialReminder(data, Date.now())
-    if (!reminder && !(data.graceEnd && ['past_due', 'suspended'].includes(data.status))) continue
+    if (!reminder && !(data.graceEnd && ['past_due', 'suspended'].includes(data.status))) {
+      continue
+    }
     const people = await rows<{ id: string; email: string }>(
       `SELECT u.id,u.email FROM public.member m JOIN public."user" u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.role IN ('owner','admin')`,
       [organizationId]
@@ -35,7 +39,9 @@ export async function subscriptionNotices() {
             'INSERT INTO products.subscription_notice(id,subscription_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
             [key, id]
           )
-          if (!result.rowCount) return
+          if (!result.rowCount) {
+            return
+          }
           const action = reminder
             ? locale === 'nl'
               ? 'Je proefperiode gaat automatisch over in een betaald abonnement'

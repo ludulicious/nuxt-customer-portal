@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { applyBoundary, freeAgreement } from '../shared/agreement'
-import { example } from './subscription-lifecycle.test'
+import { example } from './subscription-fixture'
+
 test('trial cancellation replaces rights once, retaining trial history', () => {
   const terms = { ...example.terms, amount: 0, interval: 'free' as const, rights: ['basic'] }
   const end = Date.parse(example.end!)

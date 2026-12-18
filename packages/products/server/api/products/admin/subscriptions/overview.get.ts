@@ -3,6 +3,7 @@ import { offers } from '../../../../utils/subscription-offers'
 import { rows } from '../../../../utils/database'
 import type { Agreement } from '../../../../../shared/agreement'
 import { recurringMetrics } from '../../../../../shared/subscription-admin'
+
 export default defineEventHandler(async (event) => {
   await admin(event)
   const store = await getStore()

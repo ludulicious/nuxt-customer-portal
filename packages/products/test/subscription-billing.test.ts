@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { matchesPrice, settlement } from '../shared/subscription-billing'
-import { example } from './subscription-lifecycle.test'
+import { example } from './subscription-fixture'
+
 test('a checkout redirect cannot settle or extend an agreement', () => {
   const pending = { ...example, status: 'pending' as const, end: null }
   const now = Date.parse(example.start)

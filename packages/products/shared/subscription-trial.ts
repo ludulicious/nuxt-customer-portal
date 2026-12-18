@@ -1,9 +1,12 @@
 import type { Agreement, Terms } from './agreement'
+
 export function trialLength(terms: Terms, previous?: Agreement) {
   return terms.interval === 'free' || previous?.trialUsed ? 0 : terms.trialDays
 }
 export function trialReminder(data: Agreement, now: number) {
-  if (data.status !== 'trialing' || data.scheduled || !data.end || !data.terms.reminderDays) return false
+  if (data.status !== 'trialing' || data.scheduled || !data.end || !data.terms.reminderDays) {
+    return false
+  }
   const remaining = Date.parse(data.end) - now
   return remaining > 0 && remaining <= data.terms.reminderDays * 86400000
 }

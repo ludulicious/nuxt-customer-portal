@@ -3,9 +3,12 @@ import type { Product, Locale } from '../../shared/types'
 import type { Store } from './access'
 import type { Terms } from '../../shared/agreement'
 import { planPrices } from '../../shared/subscriptions'
+
 export function productTerms(product: Product, store: Store, locale: Locale): Terms[] {
   const p = product.subscription
-  if (!p || product.type !== 'subscription' || product.status !== 'published' || !store.enabled) return []
+  if (!p || product.type !== 'subscription' || product.status !== 'published' || !store.enabled) {
+    return []
+  }
   const settings = {
     family: p.family,
     rights: p.rights,

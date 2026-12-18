@@ -5,6 +5,7 @@ import type { Store } from '../server/utils/access'
 import type { Product } from '../shared/types'
 import { newPlan } from '../shared/subscriptions'
 import { emptyProduct } from '../shared/validation'
+
 test('the external catalog projects only public values and pins each amount', () => {
   const store = {
     mode: 'sandbox',

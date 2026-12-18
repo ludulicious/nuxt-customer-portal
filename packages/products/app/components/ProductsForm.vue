@@ -302,13 +302,17 @@ watch(
   () => [state.isFree, state.subscription?.intervals],
   () => {
     const p = state.subscription
-    if (!p) return
+    if (!p) {
+      return
+    }
     if (state.isFree) {
       p.trialDays = 0
       p.reminderDays = 0
       p.fallback = ''
     }
-    if (state.isFree || p.intervals !== 'both') p.annual = {}
+    if (state.isFree || p.intervals !== 'both') {
+      p.annual = {}
+    }
   }
 )
 const initialStateSnapshot = JSON.stringify(toRaw(state))
@@ -583,7 +587,7 @@ function removeFile(id: string, index: number) {
                 @click="categoriesOpen = true"
               /></div></UFormField
           ><UFormField name="type" :label="t('products.type')" :required="section === 'create'"
-            ><USelect :disabled="product?.type === 'subscription'" v-model="state.type" :items="types" class="w-full"
+            ><USelect v-model="state.type" :disabled="product?.type === 'subscription'" :items="types" class="w-full"
           /></UFormField>
           <UFormField
             name="requiresFulfillment"

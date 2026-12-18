@@ -12,6 +12,7 @@ export const states = [
 ] as const
 export type Status = (typeof states)[number]
 export interface Terms extends Omit<Plan, 'annual' | 'intervals' | 'options'> {
+  fallbackTerms?: Terms
   productId: string
   version: string
   title: string
@@ -28,7 +29,7 @@ export interface Agreement {
   end: string | null
   trialUsed: boolean
   previousFree?: Agreement
-  billing?: { checkout: string; remote?: string; customer?: string }
+  billing?: { setup?: string; checkout: string; remote?: string; customer?: string }
   upgrade?: Terms
   scheduled?: { at: string; terms: Terms | null; choices: Record<string, string> }
   graceEnd?: string
@@ -45,8 +46,12 @@ export interface Subscription extends Scope {
   data: Agreement
 }
 export function effectiveRights(data: Agreement, now = Date.now()) {
-  if (data.status === 'pending' && data.previousFree) return data.previousFree.terms.rights
-  if (data.status === 'free') return data.terms.rights
+  if (data.status === 'pending' && data.previousFree) {
+    return data.previousFree.terms.rights
+  }
+  if (data.status === 'free') {
+    return data.terms.rights
+  }
   const until = data.status === 'past_due' ? data.graceEnd : data.end
   return ['active', 'trialing', 'past_due'].includes(data.status) && until && Date.parse(until) > now
     ? data.terms.rights
@@ -58,15 +63,17 @@ export function lifecycle(
   now: number,
   days = 0
 ): Agreement {
-  if (action === 'suspend' && ['free', 'active', 'past_due', 'trialing'].includes(data.status))
+  if (action === 'suspend' && ['free', 'active', 'past_due', 'trialing'].includes(data.status)) {
     return { ...data, status: 'suspended', suspendedFrom: data.status }
+  }
   if (
     action === 'restore' &&
     data.status === 'suspended' &&
     data.suspendedFrom &&
     (!data.end || Date.parse(data.end) > now)
-  )
+  ) {
     return { ...data, status: data.suspendedFrom, suspendedFrom: undefined }
+  }
   if (
     action === 'extend' &&
     data.status === 'trialing' &&
@@ -80,15 +87,18 @@ export function lifecycle(
     return { ...data, end, scheduled: data.scheduled ? { ...data.scheduled, at: end } : undefined }
   }
   if (action === 'cancel' && !['cancelled', 'expired', 'pending'].includes(data.status)) {
-    if (data.end && Date.parse(data.end) > now)
+    if (data.end && Date.parse(data.end) > now) {
       return { ...data, scheduled: { at: data.end, terms: null, choices: {} } }
+    }
     return { ...data, status: 'cancelled', end: new Date(now).toISOString(), scheduled: undefined }
   }
   throw new Error('Invalid subscription transition')
 }
 
 export function freeAgreement(previous: Agreement | undefined, terms: Terms, now: number): Agreement {
-  if (terms.interval !== 'free' || terms.amount !== 0 || terms.trialDays) throw new Error('Invalid free plan')
+  if (terms.interval !== 'free' || terms.amount !== 0 || terms.trialDays) {
+    throw new Error('Invalid free plan')
+  }
   return {
     terms,
     status: 'free',
@@ -100,12 +110,18 @@ export function freeAgreement(previous: Agreement | undefined, terms: Terms, now
 export function applyBoundary(data: Agreement, now: number): Agreement | null {
   if (data.scheduled && Date.parse(data.scheduled.at) <= now) {
     const { at, terms } = data.scheduled
-    if (terms?.interval === 'free') return freeAgreement(data, terms, Date.parse(at))
-    if (!terms) return { ...data, end: at, scheduled: undefined, status: 'cancelled' }
+    if (terms?.interval === 'free') {
+      return freeAgreement(data, terms, Date.parse(at))
+    }
+    if (!terms) {
+      return { ...data, end: at, scheduled: undefined, status: 'cancelled' }
+    }
   }
-  if (data.status === 'past_due' && data.graceEnd && Date.parse(data.graceEnd) <= now)
+  if (data.status === 'past_due' && data.graceEnd && Date.parse(data.graceEnd) <= now) {
     return { ...data, status: 'suspended' }
-  if (data.end && Date.parse(data.end) <= now && ['active', 'trialing'].includes(data.status))
+  }
+  if (data.end && Date.parse(data.end) <= now && ['active', 'trialing'].includes(data.status)) {
     return { ...data, status: 'expired' }
+  }
   return null
 }

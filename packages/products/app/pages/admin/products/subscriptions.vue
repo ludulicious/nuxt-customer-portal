@@ -2,6 +2,7 @@
 import { states } from '../../../../shared/agreement'
 import type { AdminRow, AdminOverview } from '../../../../shared/subscription-admin'
 import { formatMoney } from '../../../../shared/money'
+
 const api = useSubscriptions(),
   route = useRoute(),
   router = useRouter()
@@ -23,7 +24,9 @@ const update = (key: string, value?: string) =>
 let timer: ReturnType<typeof setTimeout>
 watch(search, (v) => {
   clearTimeout(timer)
-  if (v !== query.value.search) timer = setTimeout(() => update('search', v), 300)
+  if (v !== query.value.search) {
+    timer = setTimeout(() => update('search', v), 300)
+  }
 })
 onUnmounted(() => clearTimeout(timer))
 async function load() {
@@ -47,9 +50,13 @@ let synced = ''
 async function more(back: boolean) {
   const height = scrollContainer.value?.scrollHeight || 0
   const result = await (back ? resource.loadPreviousPage() : resource.loadNextPage())
-  if (!result) return
+  if (!result) {
+    return
+  }
   await nextTick()
-  if (back && scrollContainer.value) scrollContainer.value.scrollTop += scrollContainer.value.scrollHeight - height
+  if (back && scrollContainer.value) {
+    scrollContainer.value.scrollTop += scrollContainer.value.scrollHeight - height
+  }
   const next = { query: { ...route.query, page: String(result.pagination.page) } }
   synced = router.resolve(next).fullPath
   await router.replace(next)
@@ -72,7 +79,9 @@ useAutoPagination({
 watch(
   () => route.fullPath,
   (path) => {
-    if (path !== synced) void load()
+    if (path !== synced) {
+      void load()
+    }
     synced = ''
   }
 )
@@ -81,6 +90,7 @@ const toggle = (id: string) => {
 }
 await refresh()
 </script>
+
 <template>
   <ProductsShell
     constrained

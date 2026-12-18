@@ -76,18 +76,29 @@ const validateProduct = (v: z.infer<ReturnType<typeof z.object<typeof productSha
     const plan = v.subscription
     const fail = (field: string) =>
       ctx.addIssue({ code: 'custom', path: ['subscription', field], message: 'Invalid plan terms' })
-    if (!plan) fail('family')
-    else {
-      if (v.isFree && (plan.trialDays || plan.fallback || v.prices.some((p) => p.amount !== 0))) fail('trialDays')
-      if (plan.reminderDays && plan.reminderDays >= plan.trialDays) fail('reminderDays')
-      if (!v.isFree && (!v.prices.length || v.prices.some((p) => p.amount <= 0 || p.amount > 99999999)))
+    if (!plan) {
+      fail('family')
+    } else {
+      if (v.isFree && (plan.trialDays || plan.fallback || v.prices.some((p) => p.amount !== 0))) {
+        fail('trialDays')
+      }
+      if (plan.reminderDays && plan.reminderDays >= plan.trialDays) {
+        fail('reminderDays')
+      }
+      if (!v.isFree && (!v.prices.length || v.prices.some((p) => p.amount <= 0 || p.amount > 99999999))) {
         fail('intervals')
+      }
       if (plan.intervals === 'both' && !v.isFree) {
-        if (v.prices.some((p) => !plan.annual[p.currency]) || Object.keys(plan.annual).length !== v.prices.length)
+        if (v.prices.some((p) => !plan.annual[p.currency]) || Object.keys(plan.annual).length !== v.prices.length) {
           fail('annual')
-      } else if (Object.keys(plan.annual).length) fail('annual')
+        }
+      } else if (Object.keys(plan.annual).length) {
+        fail('annual')
+      }
     }
-  } else if (v.subscription) ctx.addIssue({ code: 'custom', path: ['type'], message: 'Unexpected plan' })
+  } else if (v.subscription) {
+    ctx.addIssue({ code: 'custom', path: ['type'], message: 'Unexpected plan' })
+  }
   if (v.visibility === 'listed' && !v.slug) {
     ctx.addIssue({ code: 'custom', path: ['slug'], message: 'A slug is required' })
   }

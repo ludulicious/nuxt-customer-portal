@@ -29,6 +29,8 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'Cache-Control', 'private, no-store')
   }
   const item = await publicProduct(product, q.locale, q.currency, at)
-  if (item.type === 'subscription' && !item.plans?.length) throw createError({ statusCode: 404 })
+  if (item.type === 'subscription' && !item.plans?.length) {
+    throw createError({ statusCode: 404 })
+  }
   return item
 })

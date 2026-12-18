@@ -66,7 +66,7 @@ await listing.load()
       <p class="mt-1 hidden text-sm text-muted sm:block">{{ t('features.invoices.clientInvoices.subtitle') }}</p>
     </header>
     <section class="flex min-h-0 flex-1 flex-col gap-5 pt-5">
-      <component v-for="entry in historyContributions" :is="entry.component" :key="entry.id" />
+      <component :is="entry.component" v-for="entry in historyContributions" :key="entry.id" />
       <InvoicesAdminListToolbar
         v-model:search="listing.search.value"
         :filters="filters"

@@ -1,8 +1,7 @@
 import type { PoolClient } from 'pg'
-import type { Agreement, Scope, Terms } from '../../shared/agreement'
+import type { Agreement, Scope } from '../../shared/agreement'
 import { lifecycle, freeAgreement, applyBoundary } from '../../shared/agreement'
-import { getProduct } from './catalog'
-import { changeSubscription, conflict, productTerms, projection, system } from './subscriptions'
+import { changeSubscription, fallbackOffer, projection, system } from './subscriptions'
 import { rows } from './database'
 import type { Store } from './access'
 
@@ -14,14 +13,10 @@ export async function cancellation(
   now = Date.now()
 ) {
   const result = lifecycle(data, 'cancel', now)
-  let fallback: Terms | null = null
-  if (data.terms.fallback) {
-    const product = await getProduct(store.organization_id, data.terms.fallback, true, tx)
-    const [target] = productTerms(product, { ...store, enabled: true }, store.default_locale)
-    if (!target || target.family !== data.terms.family || target.interval !== 'free') conflict('Invalid fallback')
-    fallback = target
+  const fallback = data.terms.fallbackTerms ?? (data.terms.fallback ? await fallbackOffer(data.terms, store, tx) : null)
+  if (!result.scheduled) {
+    return fallback ? freeAgreement(data, fallback, now) : result
   }
-  if (!result.scheduled) return fallback ? freeAgreement(data, fallback, now) : result
   result.scheduled = { ...result.scheduled, terms: fallback, choices }
   return result
 }

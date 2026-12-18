@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { recurringMetrics } from '../shared/subscription-admin'
-import { example } from './subscription-lifecycle.test'
+import { example } from './subscription-fixture'
+
 test('annualized minor units separate currencies and exclude trials and free plans', () => {
   const monthly = { ...example, terms: { ...example.terms, interval: 'month' as const, amount: 900 } }
   const usd = { ...monthly, terms: { ...monthly.terms, currency: 'USD' } }

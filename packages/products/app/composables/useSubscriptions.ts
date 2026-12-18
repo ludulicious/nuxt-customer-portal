@@ -4,6 +4,7 @@ import {
   usePaginatedResource,
   type PaginatedResult
 } from '@nuxt-customer-portal/core/app/composables/usePaginatedResource'
+
 export function useSubscriptions() {
   const request = useRequestFetch()
   const url = '/api/products/admin/subscriptions'

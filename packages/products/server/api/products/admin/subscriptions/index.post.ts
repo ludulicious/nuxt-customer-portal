@@ -6,6 +6,7 @@ import { cancellation } from '../../../../utils/subscription-free'
 import { updateBilling, reconcileBilling } from '../../../../utils/subscription-billing'
 import { adminCommand } from '../../../../../shared/subscription-admin'
 import { freeAgreement, lifecycle } from '../../../../../shared/agreement'
+
 export default defineEventHandler(async (event) => {
   const { session } = await admin(event)
   const store = await getStore()
@@ -14,7 +15,9 @@ export default defineEventHandler(async (event) => {
   const scope = { organizationId, mode: store.mode, family }
   if (action === 'retry') {
     const current = await readSubscription(scope)
-    if (!current?.data.billing) conflict()
+    if (!current?.data.billing) {
+      conflict()
+    }
     await reconcileBilling(current)
     return { ok: true }
   }
@@ -26,7 +29,9 @@ export default defineEventHandler(async (event) => {
       const client = await tx.query("SELECT id FROM public.organization WHERE id=$1 AND organization_type='CLIENT'", [
         organizationId
       ])
-      if (!client.rowCount || (current?.revision ?? 0) !== input.revision) conflict()
+      if (!client.rowCount || (current?.revision ?? 0) !== input.revision) {
+        conflict()
+      }
       const data = current?.data
       const now = Date.now()
       if (action === 'assign') {
@@ -38,22 +43,32 @@ export default defineEventHandler(async (event) => {
           !data.scheduled &&
           !data.upgrade
         ) {
-          if (input.amount !== null && terms.interval !== 'free') terms.amount = input.amount
-          if (input.rights)
+          if (input.amount !== null && terms.interval !== 'free') {
+            terms.amount = input.amount
+          }
+          if (input.rights) {
             terms.rights = input.rights
               .split(',')
               .map((r) => r.trim())
               .filter(Boolean)
+          }
           return { ...data, scheduled: { at: data.end, terms, choices: {} } }
         }
-        if (data?.billing || (data && !['cancelled', 'free', 'expired', 'pending'].includes(data.status))) conflict()
-        if (terms.interval === 'free') return freeAgreement(data, terms, now)
-        if (input.amount !== null) terms.amount = input.amount
-        if (input.rights)
+        if (data?.billing || (data && !['cancelled', 'free', 'expired', 'pending'].includes(data.status))) {
+          conflict()
+        }
+        if (terms.interval === 'free') {
+          return freeAgreement(data, terms, now)
+        }
+        if (input.amount !== null) {
+          terms.amount = input.amount
+        }
+        if (input.rights) {
           terms.rights = input.rights
             .split(',')
             .map((r) => r.trim())
             .filter(Boolean)
+        }
         return {
           terms,
           status: 'pending',
@@ -63,8 +78,10 @@ export default defineEventHandler(async (event) => {
           previousFree: data?.status === 'free' ? data : data?.previousFree
         }
       }
-      if (!data || data.status === 'pending') conflict()
-      if (action === 'rights')
+      if (!data || data.status === 'pending') {
+        conflict()
+      }
+      if (action === 'rights') {
         return {
           ...data,
           terms: {
@@ -75,7 +92,10 @@ export default defineEventHandler(async (event) => {
               .filter(Boolean)
           }
         }
-      if (action === 'cancel') return cancellation(data, store, tx, {})
+      }
+      if (action === 'cancel') {
+        return cancellation(data, store, tx, {})
+      }
       try {
         return lifecycle(data, action, now, input.days)
       } catch {
@@ -85,7 +105,9 @@ export default defineEventHandler(async (event) => {
     {},
     true,
     async (next, _id, current) => {
-      if (current) await updateBilling(scope, current, next)
+      if (current) {
+        await updateBilling(scope, current, next)
+      }
     }
   )
   return { ok: true }

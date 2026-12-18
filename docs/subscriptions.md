@@ -12,7 +12,7 @@ Server plugins can call `organizationRights({organizationId,mode,family})` with 
 
 ## Free plans
 
-Publish the free plan first. Use its slug as the fallback for paid plans of the same family, or leave fallback empty to end access. Cancellation snapshots the destination and takes effect at the exclusive period end. The reconciliation task replaces rights without deleting customer data. Trial history survives fallback.
+Publish the free plan first. Use its slug as the fallback for paid plans of the same family, or leave fallback empty to end access. Cancellation snapshots the destination and takes effect at the exclusive period end. Plans that end after one paid period record the fallback when the customer accepts the terms. The reconciliation task replaces rights without deleting customer data. Trial history survives fallback.
 
 ## Stripe Billing
 
@@ -58,3 +58,33 @@ Use the supplied URL unchanged through login and organization selection. A link 
 An extension may provide `usage(context)` with a list of named metrics. Context contains the verified organization, mode, family, version, effective rights and UTC monthly start and reset. Month ends clamp to the last day and return to the original day when possible. A metric supplies a unit, consumed quantity and allowance. Use null for missing quantities and `unlimited` for no cap. Empty lists hide usage and provider failures display as unavailable.
 
 Optional outcomes are allow, warn or block. The integration owns enforcement. A numeric threshold triggers the extension's `threshold(id, context, metric)` callback once per plan, month and metric threshold. Use the ID for retries. No usage reading authorizes additional charges.
+
+## Installation, verification and rollback
+
+Use the standard source or Docker release with Products, Invoices and Invoice Products enabled. No separate subscription package or service-specific catalogue is needed. A Store without published subscriptions can keep selling one-time products.
+
+1. Back up the database and application configuration. Run `pnpm portal doctor`, `pnpm db:status`, `pnpm db:migrate` and `pnpm db:status` with the target database configured. The Docker entrypoint performs these checks on startup. Products 0031–0033 add agreements, event delivery, billing history and notice deduplication.
+2. Keep sandbox and live keys separate. Confirm that the minute task runs, checkout uses the expected account, and the Stripe signing secret matches the endpoint. Test an eligible organization and a second organization before enabling sales.
+3. Check failed webhooks, billing errors and events with pending recipients. Reconcile from the provider card after an outage. A retry retrieves Stripe state. A completed browser redirect alone is insufficient. Verify the Stripe invoice ID, amount and period before taking any manual action.
+4. To roll back, first stop new sales and record outstanding Stripe subscriptions and deliveries. Archiving products does not cancel Stripe renewals. Coordinate any pause in collections in Stripe. Keep processing webhook deliveries or retain them for replay. Restore the earlier application only after reconciling outstanding agreements. Retain the additive tables and their migration history. Restore a database backup only with a plan for replaying financial events since that backup.
+
+## Testing by issue
+
+All issues are on one branch. Test at the branch tip for the complete UI. Individual commits identify the implementation steps and depend on earlier commits. Use `git log --reverse --oneline origin/master..HEAD` for the revision list.
+
+| Issue | What to check                                                                                                                       | Automated coverage                                                    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| #288  | Create a maintenance family in English and Dutch. Publish a free plan, a monthly plan and a yearly option. Change the annual total. | Subscription product validation and portal browser test               |
+| #289  | Switch organizations, suspend and restore access, retry an interrupted delivery.                                                    | Lifecycle and upgrade integration tests                               |
+| #290  | Search by customer and status, compare MRR and ARR by currency, review change reasons.                                              | Reporting fixtures and provider page load                             |
+| #291  | Enrol twice, cancel and confirm the free fallback on expiry.                                                                        | Free plan, concurrent enrolment and browser tests                     |
+| #292  | In Stripe test mode verify signed webhooks, one invoice per renewal, credit notes, payment failure and recovery.                    | Signature tests and simulated Stripe reconciliation with PostgreSQL   |
+| #293  | Check first charge, reminders and cancellation before a 31-day trial ends.                                                          | Simulated time, eligibility and reconciliation fixtures               |
+| #294  | Review, confirm and cancel as an owner. Check access as a member.                                                                   | Desktop and mobile Playwright tests and upgrade preview fixtures      |
+| #295  | Use an external link after a price edit. Review the current offer and currency before checkout.                                     | Public projection, stale version and authentication checks            |
+| #296  | Run with no extension, then supply monthly metrics on an annual plan.                                                               | Monthly boundary, concurrent threshold and unavailable provider tests |
+| #297  | Run fresh and upgrade verification before releasing.                                                                                | Release workflow, portal doctor, build and E2E tests                  |
+
+Run `pnpm test`, `pnpm typecheck`, `pnpm format:check` and `pnpm verify:saas-boundary`. Use a disposable database ending in `_test` for `PORTAL_TEST_DATABASE_URL` with `pnpm test:db`. Point the same variable at a **separate empty** database ending in `_upgrade_test` for `pnpm test:subscriptions`. Run `pnpm build` then `pnpm test:e2e` with `E2E_DATABASE_URL` pointing to an isolated database named `portal_subscriptions_e2e`. Never use a customer database for these commands.
+
+The simulated billing fixture exercises reconciliation without credentials. Before release also complete hosted Stripe test-mode sessions, advance the billing clock, verify proration and payment-method replacement, and confirm reminder delivery with a controlled mailbox. Docker publication remains gated by source release verification.

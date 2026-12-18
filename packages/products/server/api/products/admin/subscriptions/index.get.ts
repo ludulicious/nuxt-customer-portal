@@ -5,6 +5,7 @@ import { parseInput } from '../../../../utils/validation'
 import { rows } from '../../../../utils/database'
 import { states } from '../../../../../shared/agreement'
 import type { AdminRow } from '../../../../../shared/subscription-admin'
+
 export default defineEventHandler(async (event) => {
   await admin(event)
   const { mode } = await getStore()

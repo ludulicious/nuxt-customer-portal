@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { Summary } from '../../shared/subscription-usage'
+
 defineProps<{ metrics: Summary[] }>()
 const { locale, t } = useI18n()
 </script>
+
 <template>
   <ul v-if="metrics.length" class="my-3 space-y-2 text-sm">
     <li v-for="metric in metrics" :key="metric.source + ':' + metric.name" class="rounded-md bg-elevated p-3">

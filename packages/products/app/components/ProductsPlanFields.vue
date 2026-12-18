@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Plan } from '../../shared/subscriptions'
 import { currencyScale } from '../../shared/money'
+
 const plan = defineModel<Plan>({ required: true })
 defineProps<{ free: boolean; prices: { currency: string; amount: number }[] }>()
 const { t } = useI18n()
@@ -12,6 +13,7 @@ watch(rights, (v) => {
     .filter(Boolean)
 })
 </script>
+
 <template>
   <div class="space-y-4">
     <UFormField name="subscription.family" :label="t('products.planFamily')" required

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Store subscriptions
+
+- Providers can publish free, monthly and yearly plans, set trial and fallback terms, manage organization agreements and report recurring revenue by currency.
+- Client managers can review and change plans, manage payment methods and see Stripe invoices. The external Store API supports opt-in subscription listings. Extensions can report usage and receive lifecycle events.
+- Apply Products migrations 0031–0033 and configure Stripe Billing webhooks before accepting payments. See the [subscription guide](docs/subscriptions.md) for setup and testing.
+
 ### Portal
 
 - Clients, invoices, organization settings, planning synchronization, products, marketing preferences and timesheet administration now wait for their initial data before showing results. Returning to the media library loads the saved page once.

@@ -2,6 +2,7 @@
 import { adminCommand, type AdminOverview, type AdminRow } from '../../shared/subscription-admin'
 import { formatMoney } from '../../shared/money'
 import type { z } from 'zod'
+
 const props = defineProps<{ row?: AdminRow; overview: AdminOverview }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const { t, locale } = useI18n()
@@ -11,7 +12,9 @@ const busy = ref(false),
 const root = ref<HTMLElement>()
 const actions = computed(() => {
   const d = props.row?.data
-  if (!d) return ['assign']
+  if (!d) {
+    return ['assign']
+  }
   return [
     ...(!d.billing ? ['assign'] : ['retry']),
     ...(d.billing && ['active', 'trialing'].includes(d.status) && !d.scheduled ? ['assign'] : []),
@@ -78,6 +81,7 @@ async function submit() {
   }
 }
 </script>
+
 <template>
   <div ref="root" class="scroll-mt-24 rounded-lg border border-default p-4" @keydown.esc="emit('close')">
     <UForm :schema="schema" :state="state" novalidate class="grid gap-4 sm:grid-cols-2" @submit="submit">

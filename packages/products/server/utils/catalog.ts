@@ -109,7 +109,9 @@ export async function listProducts(
     params.push(value)
     conditions.push(sql.replace('?', `$${params.length}`))
   }
-  if (external && q.type !== 'subscription') conditions.push("data->>'type'<>'subscription'")
+  if (external && q.type !== 'subscription') {
+    conditions.push("data->>'type'<>'subscription'")
+  }
   if (listedOnly) {
     conditions.push("COALESCE(data->>'visibility','listed')='listed'")
   }
@@ -190,8 +192,9 @@ export async function saveProductPricing(storeId: string, id: string, input: unk
     if (!product) {
       throw createError({ statusCode: 404, message: 'Product not found' })
     }
-    if (product.data.type === 'subscription')
+    if (product.data.type === 'subscription') {
       throw createError({ statusCode: 409, message: 'Edit the complete subscription terms' })
+    }
     await validateOutstandingOffers(id, { isFree: data.isFree, prices }, store.currencies, tx)
     await tx.query(
       "UPDATE products.product SET data=jsonb_set(data,'{isFree}',to_jsonb($3::boolean)),updated_at=now() WHERE id=$1 AND store_id=$2",
@@ -406,27 +409,30 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
       ) {
         throw createError({ statusCode: 404, message: 'Product not found' })
       }
-      if (existing && (existing.data.type === 'subscription') !== (data.type === 'subscription'))
+      if (existing && (existing.data.type === 'subscription') !== (data.type === 'subscription')) {
         throw createError({ statusCode: 409, message: 'Create a separate subscription product' })
+      }
       if (data.subscription) {
         if (
           !data.isFree &&
           (!hasRequiredPrices({ prices }, currentStore!.currencies) ||
             prices.some((p) => !currentStore!.currencies.includes(p.currency)))
-        )
+        ) {
           throw createError({ statusCode: 400, message: 'Invalid plan currencies' })
+        }
         const plan = data.subscription
         if (plan.fallback) {
           const valid = await tx.query(
             `SELECT 1 FROM products.product WHERE store_id=$1 AND slug=$2 AND id<>$3 AND data->>'type'='subscription' AND data->>'isFree'='true' AND data->>'status'='published' AND data->'subscription'->>'family'=$4 FOR SHARE`,
             [storeId, plan.fallback, id, plan.family]
           )
-          if (!valid.rowCount)
+          if (!valid.rowCount) {
             throw createError({
               statusCode: 409,
               message: 'Select a published free plan in this family',
               data: { field: 'subscription.fallback' }
             })
+          }
         }
         if (
           existing?.data.subscription &&
@@ -440,7 +446,9 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
         UNION ALL SELECT 1 FROM products.subscription WHERE data->'terms'->>'fallback'=$2 AND data->>'status' NOT IN ('cancelled','expired')`,
             [storeId, existing.data.slug]
           )
-          if (linked.rowCount) throw createError({ statusCode: 409, message: 'This plan is a fallback' })
+          if (linked.rowCount) {
+            throw createError({ statusCode: 409, message: 'This plan is a fallback' })
+          }
         }
         await validateOptions(plan)
       }
@@ -537,7 +545,9 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
 }
 export async function deletion(storeId: string, id: string) {
   const product = await getProduct(storeId, id)
-  if (product.subscription && product.status !== 'draft') return { eligible: false }
+  if (product.subscription && product.status !== 'draft') {
+    return { eligible: false }
+  }
   const [r] = await rows<{ exists: boolean }>(
     'SELECT EXISTS(SELECT 1 FROM products.order_line WHERE product_id=$1) AS exists',
     [id]

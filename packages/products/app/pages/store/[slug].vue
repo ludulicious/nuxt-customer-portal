@@ -456,7 +456,7 @@ async function refreshCheckoutForm() {
 
       <section v-if="product?.type === 'subscription'" class="order-card space-y-4">
         <h1 class="text-xl font-semibold">{{ product.title }}</h1>
-        <p>{{ product.summary }}</p>
+        <ProductsMarkdown :html="product.summaryHtml" :theme="product.markdownStyle" />
         <UAlert v-if="!product.plans?.length" :title="t('products.unavailable')" color="warning" />
         <div v-for="p in product.plans" :key="p.version">
           <UButton :to="p.purchaseUrl"

@@ -168,8 +168,8 @@ onMounted(() => {
             </template>
           </ProductsDetailsCard>
           <ProductsPriceCard
-            :plan="product.subscription"
             v-model:currency="currency"
+            :plan="product.subscription"
             :is-free="!!product.isFree"
             :currencies="currencyOptions"
             :price="selectedPrice"

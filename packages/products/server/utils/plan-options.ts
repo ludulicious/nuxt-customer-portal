@@ -7,5 +7,7 @@ export function registerPlanValidator(validate: PlanValidator) {
   return () => validators.delete(validate)
 }
 export async function validateOptions(plan: Plan) {
-  for (const validate of validators) await validate(structuredClone(plan))
+  for (const validate of validators) {
+    await validate(structuredClone(plan))
+  }
 }

@@ -37,7 +37,9 @@ export function newPlan(): Plan {
 
 export function planPrices(product: Pick<Product, 'subscription' | 'prices' | 'isFree'>) {
   const plan = product.subscription
-  if (!plan) return []
+  if (!plan) {
+    return []
+  }
   return product.prices.flatMap<{
     amount: number
     currency: string
@@ -45,7 +47,9 @@ export function planPrices(product: Pick<Product, 'subscription' | 'prices' | 'i
     interval: 'free' | 'month' | 'year'
   }>((p) => {
     const entry = { currency: p.currency, taxBehavior: p.taxBehavior, amount: p.amount }
-    if (product.isFree) return [{ ...entry, interval: 'free' as const, amount: 0 }]
+    if (product.isFree) {
+      return [{ ...entry, interval: 'free' as const, amount: 0 }]
+    }
     return [
       { ...entry, interval: plan.intervals === 'year' ? ('year' as const) : ('month' as const) },
       ...(plan.intervals === 'both' ? [{ ...entry, interval: 'year' as const, amount: plan.annual[p.currency]! }] : [])

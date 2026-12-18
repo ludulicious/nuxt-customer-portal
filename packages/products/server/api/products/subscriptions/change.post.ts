@@ -19,20 +19,28 @@ export default defineEventHandler(async (event) => {
   const { session, organizationId } = await manager(event)
   const input = parseInput(command, await readBody(event))
   const store = await getStore()
-  if (input.organizationId !== organizationId) conflict()
+  if (input.organizationId !== organizationId) {
+    conflict()
+  }
   const scope = { organizationId, mode: store.mode, family: input.family }
   let preview: ChangePreview | undefined
   const now = Date.now(),
     date = input.date ?? Math.floor(now / 1000)
-  if (date > now / 1000 || now / 1000 - date > 300) conflict()
+  if (date > now / 1000 || now / 1000 - date > 300) {
+    conflict()
+  }
   await changeSubscription(
     scope,
     actor(session),
     input.cancel ? 'Customer cancellation' : 'Customer plan change',
     async (current, tx) => {
-      if (!current || current.revision !== input.revision || current.data.upgrade) conflict()
+      if (!current || current.revision !== input.revision || current.data.upgrade) {
+        conflict()
+      }
       const data = current.data
-      if (['pending', 'expired', 'cancelled'].includes(data.status)) conflict()
+      if (['pending', 'expired', 'cancelled'].includes(data.status)) {
+        conflict()
+      }
       const target = input.cancel ? null : await selectedOffer(input, store, tx)
       if (
         target &&
@@ -41,8 +49,9 @@ export default defineEventHandler(async (event) => {
           !['active', 'trialing', 'free'].includes(data.status) ||
           target.version === data.terms.version ||
           (target.interval !== 'free' && (!store.online_payment || target.currency !== data.terms.currency)))
-      )
+      ) {
         conflict()
+      }
       const immediate = !!target && upgradeNow(data, target)
       const amount = immediate ? (await upgradePrice(current, target!, date, true))! : 0
       const next = input.cancel
@@ -65,16 +74,25 @@ export default defineEventHandler(async (event) => {
         at: next.scheduled?.at ?? new Date(now).toISOString(),
         target: destination
       }
-      if (!input.confirm) return null
-      if (input.amount !== amount || input.targetVersion !== (destination?.version ?? '')) conflict()
+      if (!input.confirm) {
+        return null
+      }
+      if (input.amount !== amount || input.targetVersion !== (destination?.version ?? '')) {
+        conflict()
+      }
       return next
     },
     input.choices,
     true,
     async (next, _id, current) => {
-      if (!current) conflict()
-      if (next.upgrade) await upgradePrice(current, next.upgrade, date, false)
-      else await updateBilling(scope, current, next)
+      if (!current) {
+        conflict()
+      }
+      if (next.upgrade) {
+        await upgradePrice(current, next.upgrade, date, false)
+      } else {
+        await updateBilling(scope, current, next)
+      }
     }
   )
   return preview

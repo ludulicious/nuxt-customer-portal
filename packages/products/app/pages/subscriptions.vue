@@ -55,18 +55,27 @@ async function refresh() {
   account.value = undefined
   reset()
   error.value = ''
-  if (!allowed.value) return
+  if (!allowed.value) {
+    return
+  }
   try {
     const result = await api.account(locale.value, String(route.query.plan || ''))
-    if (seq !== sequence || result.organizationId !== activeOrganizationId.value) return
+    if (seq !== sequence || result.organizationId !== activeOrganizationId.value) {
+      return
+    }
     account.value = result
     if (route.query.plan && !saved.value) {
       const choice = result.plans.find((p) => p.productId === route.query.plan && p.version === route.query.version)
-      if (!choice) error.value = t('products.sub_stale')
-      else if (selectable(choice)) await review(choice)
+      if (!choice) {
+        error.value = t('products.sub_stale')
+      } else if (selectable(choice)) {
+        await review(choice)
+      }
     }
   } catch {
-    if (seq === sequence) error.value = t('products.loadFailed')
+    if (seq === sequence) {
+      error.value = t('products.loadFailed')
+    }
   }
 }
 watch(
@@ -77,7 +86,6 @@ watch(
   },
   { flush: 'sync' }
 )
-await refresh()
 const payload = (p: Terms) => ({
   productId: p.productId,
   version: p.version,
@@ -85,6 +93,7 @@ const payload = (p: Terms) => ({
   revision: current(p)?.revision ?? 0,
   organizationId: account.value?.organizationId,
   trialDays: trial(p),
+  amount: p.amount,
   choices: state.choices
 })
 function isChange(p: Terms) {
@@ -103,21 +112,27 @@ async function review(plan: Terms, cancel = false) {
   const seq = sequence
   try {
     const result = cancel || isChange(plan) ? await api.change({ ...payload(plan), cancel, confirm: false }) : undefined
-    if (seq !== sequence) return
+    if (seq !== sequence) {
+      return
+    }
     preview.value = result
     selected.value = plan
     cancelling.value = cancel
     await nextTick()
     confirmation.value?.focus()
   } catch {
-    if (seq === sequence) error.value = t('products.sub_failed')
+    if (seq === sequence) {
+      error.value = t('products.sub_failed')
+    }
   } finally {
     busy.value = false
   }
 }
 async function execute(method?: AccountPlan) {
   const plan = method?.data.terms || selected.value
-  if (!plan || busy.value || account.value?.organizationId !== activeOrganizationId.value) return
+  if (!plan || busy.value || account.value?.organizationId !== activeOrganizationId.value) {
+    return
+  }
   busy.value = true
   const seq = sequence
   error.value = ''
@@ -135,22 +150,30 @@ async function execute(method?: AccountPlan) {
       })
     } else {
       const result = await api.action(method ? 'method' : plan.interval === 'free' ? 'free' : 'checkout', body)
-      if (result.url && seq === sequence) return await navigateTo(result.url, { external: true })
+      if (result.url && seq === sequence) {
+        return await navigateTo(result.url, { external: true })
+      }
     }
     if (seq === sequence) {
       saved.value = true
       await refresh()
     }
   } catch {
-    if (seq === sequence) error.value = t('products.sub_failed')
+    if (seq === sequence) {
+      error.value = t('products.sub_failed')
+    }
   } finally {
     busy.value = false
   }
 }
 function selectable(plan: Terms) {
   const s = current(plan)
-  if (!s || ['cancelled', 'expired'].includes(s.data.status)) return true
-  if (s.data.status === 'pending') return plan.version === s.data.terms.version
+  if (!s || ['cancelled', 'expired'].includes(s.data.status)) {
+    return true
+  }
+  if (s.data.status === 'pending') {
+    return plan.version === s.data.terms.version
+  }
   return (
     !s.data.upgrade &&
     !s.data.scheduled &&
@@ -160,7 +183,9 @@ function selectable(plan: Terms) {
     (s.data.status === 'free' || plan.interval === 'free' || s.data.terms.currency === plan.currency)
   )
 }
+await refresh()
 </script>
+
 <template>
   <ProductsShell icon="i-lucide-repeat" :title="t('products.subscriptions')">
     <template #actions

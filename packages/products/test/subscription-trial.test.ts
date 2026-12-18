@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { trialReminder, trialLength } from '../shared/subscription-trial'
-import { example } from './subscription-lifecycle.test'
+import { example } from './subscription-fixture'
+
 test('trial eligibility survives retries and reminders stop at the deadline', () => {
   const now = Date.parse(example.start)
   for (const days of [0, 7, 31]) {

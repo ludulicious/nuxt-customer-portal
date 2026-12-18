@@ -42,12 +42,20 @@ export function recurringMetrics(items: Agreement[], now: number) {
       paid++
       if (t.renew && !item.scheduled) {
         revenue[t.currency] = (revenue[t.currency] ?? 0) + t.amount * (t.interval === 'year' ? 1 : 12)
-        if (Date.parse(item.end) <= now + 30 * 86400000) renewals++
+        if (Date.parse(item.end) <= now + 30 * 86400000) {
+          renewals++
+        }
       }
     }
-    if (item.status === 'trialing') trials++
-    if (item.status === 'free') free++
-    if (item.status === 'past_due') arrears++
+    if (item.status === 'trialing') {
+      trials++
+    }
+    if (item.status === 'free') {
+      free++
+    }
+    if (item.status === 'past_due') {
+      arrears++
+    }
   }
   return { paid, free, trials, arrears, renewals, revenue }
 }

@@ -6,6 +6,7 @@ import { offers } from '../../../utils/subscription-offers'
 import { rows } from '../../../utils/database'
 import type { Subscription } from '../../../../shared/agreement'
 import type { SubscriptionAccount } from '../../../../shared/subscription-account'
+
 export default defineEventHandler(async (event): Promise<SubscriptionAccount> => {
   const { organizationId } = await manager(event)
   setHeader(event, 'Cache-Control', 'private, no-store')

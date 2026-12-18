@@ -29,6 +29,7 @@
     "test:e2e": "node --import tsx test/e2e/portal.setup.ts && playwright test",
     "verify:docs-links": "pnpm --filter @nuxt-customer-portal/docs verify:public-links",
     "verify:saas-boundary": "node --import tsx scripts/verify-saas-boundary.ts",
+    "test:subscriptions": "node --import tsx scripts/test/subscriptions.integration.ts",
     "test:db": "node --import tsx scripts/test/migrations.integration.ts"
   },
   "devDependencies": {
