@@ -187,7 +187,8 @@ function selectable(plan: Terms) {
             <h2 class="text-lg font-semibold">{{ s.data.terms.title }}</h2>
             <UBadge>{{ t(`products.sub_${s.data.status}`) }}</UBadge>
           </div>
-          <p>{{ price(s.data.terms) }} · {{ s.data.terms.rights.join(' · ') }}</p>
+          <p>{{ price(s.data.terms) }} · {{ s.rights.join(' · ') }}</p>
+          <ProductsSubscriptionUsage :metrics="s.usage" />
           <p v-if="s.data.end">
             {{ t('products.sub_end') }} · {{ date(s.data.end) }}
             <span v-if="s.data.status === 'trialing'"

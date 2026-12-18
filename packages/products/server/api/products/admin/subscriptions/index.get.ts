@@ -1,3 +1,4 @@
+import { subscriptionUsage } from '../../../../utils/subscription-usage'
 import { z } from 'zod'
 import { admin, getStore } from '../../../../utils/access'
 import { parseInput } from '../../../../utils/validation'
@@ -29,7 +30,7 @@ export default defineEventHandler(async (event) => {
     [...args, (q.page - 1) * 20]
   )
   return {
-    items,
+    items: await Promise.all(items.map(async (item) => ({ ...item, usage: await subscriptionUsage(item) }))),
     pagination: { total: count!.total, page: q.page, pageSize: 20, pageCount: Math.ceil(count!.total / 20) }
   }
 })

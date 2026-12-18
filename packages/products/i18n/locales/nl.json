@@ -1126,6 +1126,13 @@
     "sub_compare": "Abonnementen vergelijken",
     "sub_trial": "{days} proefdagen",
     "sub_review": "Voorwaarden bekijken",
-    "sub_stale": "Dit aanbod is gewijzigd of niet beschikbaar. Controleer de huidige abonnementen."
+    "sub_stale": "Dit aanbod is gewijzigd of niet beschikbaar. Controleer de huidige abonnementen.",
+    "sub_unavailable": "Niet beschikbaar",
+    "sub_unlimited": "Onbeperkt",
+    "sub_left": "Resterend",
+    "sub_reset": "Herstart",
+    "sub_allow": "Toegestaan",
+    "sub_warn": "Waarschuwing",
+    "sub_block": "Geblokkeerd"
   }
 }

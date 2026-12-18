@@ -164,7 +164,7 @@ await refresh()
               {{ t('products.sub_schedule') }} · {{ item.data.scheduled.terms?.title || t('products.sub_cancel') }}
             </p>
             <UAlert v-if="item.failed" color="error" :title="t('products.sub_failed')" />
-            <ProductsSubscriptionInvoices :items="item.invoices" />
+            <ProductsSubscriptionUsage :metrics="item.usage" /><ProductsSubscriptionInvoices :items="item.invoices" />
             <details class="mt-2 text-sm">
               <summary class="cursor-pointer">{{ t('products.sub_history') }}</summary>
               <div v-for="(e, i) in item.history" :key="i" class="mt-2 break-words">

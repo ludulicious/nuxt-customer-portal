@@ -1,3 +1,4 @@
+import type { UsageContext, UsageMetric, Summary } from '../../shared/subscription-usage'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { createError, type H3Event } from 'h3'
@@ -39,6 +40,8 @@ export async function resolveTerms(store: Store, productId: string, version: str
   )
 }
 export interface SubscriptionExtension {
+  usage?: (scope: UsageContext) => Promise<UsageMetric[]>
+  threshold?: (id: string, scope: UsageContext, metric: Summary) => Promise<void>
   choices?: (organizationId: string) => Promise<import('../../shared/subscription-account').PlanChoice[]>
   validate?: (
     scope: Scope,

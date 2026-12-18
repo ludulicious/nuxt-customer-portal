@@ -1126,6 +1126,13 @@
     "sub_compare": "Compare plans",
     "sub_trial": "{days} trial days",
     "sub_review": "Review terms",
-    "sub_stale": "This offer has changed or is unavailable. Review current plans before continuing."
+    "sub_stale": "This offer has changed or is unavailable. Review current plans before continuing.",
+    "sub_unavailable": "Unavailable",
+    "sub_unlimited": "Unlimited",
+    "sub_left": "Remaining",
+    "sub_reset": "Resets",
+    "sub_allow": "Allowed",
+    "sub_warn": "Warning",
+    "sub_block": "Blocked"
   }
 }

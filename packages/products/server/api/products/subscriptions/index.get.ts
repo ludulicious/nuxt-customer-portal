@@ -1,3 +1,5 @@
+import { subscriptionUsage } from '../../../utils/subscription-usage'
+import { effectiveRights } from '../../../../shared/agreement'
 import { manager, projection, subscriptionExtensions } from '../../../utils/subscriptions'
 import { getStore } from '../../../utils/access'
 import { offers } from '../../../utils/subscription-offers'
@@ -25,9 +27,20 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
       .map(
         (t) => current.find((c) => c.data.status === 'pending' && c.data.terms.version === t.version)?.data.terms ?? t
       ),
-    subscriptions: current.map(({ family, revision, data, failed }) => {
-      const { billing, previousFree, ...safe } = data
-      return { family, revision, data: safe, failed, canPay: !!billing?.remote }
-    })
+    subscriptions: await Promise.all(
+      current.map(async (record) => {
+        const { family, revision, data, failed } = record
+        const { billing, previousFree, ...safe } = data
+        return {
+          family,
+          revision,
+          data: safe,
+          failed,
+          rights: effectiveRights(data),
+          usage: await subscriptionUsage(record),
+          canPay: !!billing?.remote
+        }
+      })
+    )
   }
 })

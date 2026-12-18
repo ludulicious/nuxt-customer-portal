@@ -52,3 +52,9 @@ for (const item of (await response.json()).items) {
 ```
 
 Use the supplied URL unchanged through login and organization selection. A link selects terms for review and never authorizes payment. On conflict reload the catalogue. Never replace a missing interval with a different price.
+
+## Optional usage
+
+An extension may provide `usage(context)` with a list of named metrics. Context contains the verified organization, mode, family, version, effective rights and UTC monthly start and reset. Month ends clamp to the last day and return to the original day when possible. A metric supplies a unit, consumed quantity and allowance. Use null for missing quantities and `unlimited` for no cap. Empty lists hide usage and provider failures display as unavailable.
+
+Optional outcomes are allow, warn or block. The integration owns enforcement. A numeric threshold triggers the extension's `threshold(id, context, metric)` callback once per plan, month and metric threshold. Use the ID for retries. No usage reading authorizes additional charges.

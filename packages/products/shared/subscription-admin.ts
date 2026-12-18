@@ -15,6 +15,7 @@ export const adminCommand = z.object({
   rights: z.string().trim().max(2000)
 })
 export interface AdminRow extends Subscription {
+  usage: import('./subscription-usage').Summary[]
   name: string
   failed: boolean
   invoices: BillingInvoice[]
