@@ -500,6 +500,12 @@ test('subscription publication, client access, cancellation and tenant boundarie
       }
     })
     expect(publish.ok(), await publish.text()).toBeTruthy()
+    const roleLookups: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/get-active-member-role')) {
+        roleLookups.push(request.url())
+      }
+    })
     const fallbacks = '/api/products/admin/fallbacks'
     expect(await (await page.request.get(fallbacks)).json()).toContainEqual({ id, slug: family, family, title: family })
     // Serve fixture bytes without provisioning an external media bucket.
@@ -558,18 +564,39 @@ test('subscription publication, client access, cancellation and tenant boundarie
     expect(items).toHaveLength(1)
     expect(items[0].history[0].reason).toContain('Test suspension')
     expect(items[0].history[0].actor.original).toBe(items[0].history[0].actor.effective)
+    await page.goto('/admin/products/subscriptions')
+    const card = page.getByRole('button', { name: new RegExp(customer + ' .*' + family) })
+    await card.click()
+    await page.getByRole('combobox', { name: 'Action' }).click()
+    await expect(page.getByRole('option', { name: 'Restore access' })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'Assign plan' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const duplicateAssignment = await page.request.post(adminUrl, {
+      data: { ...command, action: 'assign', revision: 0 }
+    })
+    expect(duplicateAssignment.status()).toBe(409)
+    expect((await duplicateAssignment.json()).data.code).toBe('subscriptionExists')
     const restored = await page.request.post(adminUrl, {
       data: { ...command, action: 'restore', revision: 2, reason: 'Restore access' }
     })
     expect(restored.ok(), await restored.text()).toBeTruthy()
     await switchTo(customer)
-    await page.reload()
+    await page.goto('/subscriptions')
     await page.getByRole('button', { name: 'Cancel subscription' }).click()
     await page.getByRole('checkbox', { name: /I agree/ }).click()
     await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(page.getByText('Cancelled', { exact: true })).toBeVisible()
     const record = await pool.query('SELECT revision FROM products.subscription WHERE organization_id=$1', [customer])
     expect(record.rows[0].revision).toBe(4)
+    await switchTo(provider)
+    const assigned = await page.request.post(adminUrl, {
+      data: { ...command, action: 'assign', revision: 4, rights: 'Support, Priority' }
+    })
+    expect(assigned.ok(), await assigned.text()).toBeTruthy()
+    await switchTo(customer)
+    await page.reload()
+    await expect(page.getByText('Free · Support · Priority', { exact: true })).toBeVisible()
+    expect(roleLookups).toEqual([])
     await pool.query("UPDATE member SET role='member' WHERE organization_id=$1", [customer])
     expect((await page.request.get('/api/products/subscriptions')).status()).toBe(403)
   } finally {

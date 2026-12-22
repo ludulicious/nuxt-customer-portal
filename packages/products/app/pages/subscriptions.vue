@@ -230,7 +230,7 @@ await refresh()
             {{ s.data.scheduled.terms?.title || t('products.sub_cancel') }}
           </p>
           <p v-else-if="s.data.upgrade">{{ t('products.sub_pending') }} · {{ s.data.upgrade.title }}</p>
-          <p v-if="s.data.graceEnd">{{ t('products.graceDays') }} · {{ date(s.data.graceEnd) }}</p>
+          <p v-if="s.data.graceEnd">{{ t('products.sub_graceEnds') }} · {{ date(s.data.graceEnd) }}</p>
           <UAlert v-if="s.failed" color="warning" :title="t('products.sub_failed')" />
           <div class="mt-4 flex flex-wrap gap-2">
             <UButton v-if="s.canPay" variant="outline" :disabled="busy" @click="execute(s)">{{

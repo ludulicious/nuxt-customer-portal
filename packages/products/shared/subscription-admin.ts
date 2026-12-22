@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Subscription, Agreement, Terms } from './agreement'
+import { canRestore, type Subscription, type Agreement, type Terms } from './agreement'
 import type { BillingInvoice } from './subscription-billing'
 
 export const adminCommand = z.object({
@@ -14,6 +14,43 @@ export const adminCommand = z.object({
   amount: z.number().int().positive().max(99999999).nullable(),
   rights: z.string().trim().max(2000)
 })
+export type AdminAction = z.infer<typeof adminCommand>['action']
+
+export function adminActions(data?: Agreement, now = Date.now()): AdminAction[] {
+  if (!data) {
+    return ['assign']
+  }
+  const actions: AdminAction[] = []
+  if (data.billing) {
+    actions.push('retry')
+    if (data.end && ['active', 'trialing'].includes(data.status) && !data.scheduled && !data.upgrade) {
+      actions.push('assign')
+    }
+  } else if (['cancelled', 'free', 'expired', 'pending'].includes(data.status)) {
+    actions.push('assign')
+  }
+  if (data.status === 'trialing' && data.end && Date.parse(data.end) > now) {
+    actions.push('extend')
+  }
+  if (['active', 'trialing', 'free', 'past_due'].includes(data.status)) {
+    actions.push('suspend')
+  }
+  if (canRestore(data, now)) {
+    actions.push('restore')
+  }
+  if (!['pending', 'cancelled', 'expired'].includes(data.status)) {
+    actions.push('cancel', 'rights')
+  }
+  return actions
+}
+
+export function parseRights(value: string) {
+  return value
+    .split(',')
+    .map((r) => r.trim())
+    .filter(Boolean)
+}
+
 export interface AdminRow extends Subscription {
   usage: import('./subscription-usage').Summary[]
   name: string

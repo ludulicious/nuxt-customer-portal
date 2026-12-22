@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { adminCommand, type AdminOverview, type AdminRow } from '../../shared/subscription-admin'
+import { adminActions, adminCommand, type AdminOverview, type AdminRow } from '../../shared/subscription-admin'
 import { formatMoney } from '../../shared/money'
 import type { z } from 'zod'
 
@@ -8,24 +8,11 @@ const emit = defineEmits<{ close: []; saved: [] }>()
 const { t, locale } = useI18n()
 const api = useSubscriptions()
 const busy = ref(false),
-  failed = ref(false)
+  failure = ref('')
 const root = ref<HTMLElement>()
-const actions = computed(() => {
-  const d = props.row?.data
-  if (!d) {
-    return ['assign']
-  }
-  return [
-    ...(!d.billing ? ['assign'] : ['retry']),
-    ...(d.billing && ['active', 'trialing'].includes(d.status) && !d.scheduled ? ['assign'] : []),
-    ...(d.status === 'trialing' ? ['extend'] : []),
-    ...(['active', 'trialing', 'free', 'past_due'].includes(d.status) ? ['suspend'] : []),
-    ...(d.suspendedFrom ? ['restore'] : []),
-    ...(!['pending', 'cancelled', 'expired'].includes(d.status) ? ['cancel', 'rights'] : [])
-  ]
-})
+const actions = computed(() => adminActions(props.row?.data))
 const state = reactive<z.infer<typeof adminCommand>>({
-  action: actions.value[0] as z.infer<typeof adminCommand>['action'],
+  action: actions.value[0]!,
   organizationId: props.row?.organizationId || '',
   family: props.row?.family || '',
   version: '',
@@ -49,18 +36,21 @@ const plans = computed(() =>
       value: p.version
     }))
 )
+const selectedPlan = computed(() => props.overview.plans.find((p) => p.version === state.version))
 watch(
-  () => state.version,
-  (version) => {
-    const plan = props.overview.plans.find((p) => p.version === version)
-    if (plan) {
-      state.family = plan.family
-      state.productId = plan.productId
-      state.rights = plan.rights.join(', ')
-      state.amount = null
-    }
+  () => [state.organizationId, state.action, state.version],
+  () => {
+    failure.value = ''
   }
 )
+watch(selectedPlan, (plan) => {
+  if (plan) {
+    state.family = plan.family
+    state.productId = plan.productId
+    state.rights = plan.rights.join(', ')
+    state.amount = null
+  }
+})
 const schema = useProductFormSchema(
   adminCommand.refine((v) => v.action !== 'assign' || !!v.version, { path: ['version'] }),
   () => t('products.sub_required')
@@ -70,12 +60,14 @@ onMounted(() => {
   root.value?.querySelector<HTMLElement>('input:not(:disabled),button[role=combobox]')?.focus({ preventScroll: true })
 })
 async function submit() {
+  failure.value = ''
   busy.value = true
   try {
     await api.administer(state)
     emit('saved')
-  } catch {
-    failed.value = true
+  } catch (error) {
+    const code = (error as { data?: { data?: { code?: string } } })?.data?.data?.code
+    failure.value = code === 'subscriptionExists' ? 'products.sub_duplicate' : 'products.sub_failed'
   } finally {
     busy.value = false
   }
@@ -103,10 +95,21 @@ async function submit() {
         <UFormField
           name="version"
           :label="t('products.subscription')"
-          :help="t(row?.data.billing ? 'products.sub_nextPeriod' : 'products.sub_paidHelp')"
+          :help="
+            t(
+              row?.data.billing
+                ? 'products.sub_nextPeriod'
+                : selectedPlan?.interval === 'free'
+                  ? 'products.sub_freeHelp'
+                  : 'products.sub_paidHelp'
+            )
+          "
           ><USelect v-model="state.version" :items="plans" class="w-full"
         /></UFormField>
-        <UFormField name="amount" :label="t('products.sub_amount')"
+        <UFormField
+          v-if="selectedPlan && selectedPlan.interval !== 'free'"
+          name="amount"
+          :label="t('products.sub_amount')"
           ><UInputNumber
             :model-value="state.amount ?? undefined"
             :min="1"
@@ -122,7 +125,7 @@ async function submit() {
       <UFormField name="reason" :label="t('products.sub_reason')" required
         ><UInput v-model="state.reason" class="w-full"
       /></UFormField>
-      <UAlert v-if="failed" color="error" :title="t('products.sub_failed')" />
+      <UAlert v-if="failure" color="error" :title="t(failure)" role="alert" />
       <div class="flex justify-end gap-2 sm:col-span-2">
         <UButton color="neutral" variant="outline" @click="emit('close')">{{ t('products.cancel') }}</UButton
         ><UButton

@@ -45,17 +45,23 @@ export interface Subscription extends Scope {
   revision: number
   data: Agreement
 }
+function withinAccessPeriod(data: Agreement, status: Status, now: number) {
+  if (status === 'free') {
+    return true
+  }
+  const until = status === 'past_due' ? data.graceEnd : data.end
+  return ['active', 'trialing', 'past_due'].includes(status) && !!until && Date.parse(until) > now
+}
+
+export function canRestore(data: Agreement, now: number) {
+  return data.status === 'suspended' && !!data.suspendedFrom && withinAccessPeriod(data, data.suspendedFrom, now)
+}
+
 export function effectiveRights(data: Agreement, now = Date.now()) {
   if (data.status === 'pending' && data.previousFree) {
     return data.previousFree.terms.rights
   }
-  if (data.status === 'free') {
-    return data.terms.rights
-  }
-  const until = data.status === 'past_due' ? data.graceEnd : data.end
-  return ['active', 'trialing', 'past_due'].includes(data.status) && until && Date.parse(until) > now
-    ? data.terms.rights
-    : []
+  return withinAccessPeriod(data, data.status, now) ? data.terms.rights : []
 }
 export function lifecycle(
   data: Agreement,
@@ -66,12 +72,7 @@ export function lifecycle(
   if (action === 'suspend' && ['free', 'active', 'past_due', 'trialing'].includes(data.status)) {
     return { ...data, status: 'suspended', suspendedFrom: data.status }
   }
-  if (
-    action === 'restore' &&
-    data.status === 'suspended' &&
-    data.suspendedFrom &&
-    (!data.end || Date.parse(data.end) > now)
-  ) {
+  if (action === 'restore' && data.suspendedFrom && canRestore(data, now)) {
     return { ...data, status: data.suspendedFrom, suspendedFrom: undefined }
   }
   if (
