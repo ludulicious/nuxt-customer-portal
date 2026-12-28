@@ -23,6 +23,16 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
     organizationId,
     mode: store.mode,
     choices,
+    overriddenVersions: plans
+      .filter((t) =>
+        current.some(
+          (c) =>
+            c.data.status === 'pending' &&
+            c.data.terms.version === t.version &&
+            (c.data.terms.amount !== t.amount || JSON.stringify(c.data.terms.rights) !== JSON.stringify(t.rights))
+        )
+      )
+      .map((t) => t.version),
     plans: plans
       .filter((t) => store.online_payment || t.interval === 'free')
       .map(

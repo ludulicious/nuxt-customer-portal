@@ -17,6 +17,7 @@ export interface AccountPlan {
 export interface SubscriptionAccount {
   organizationId: string
   plans: Terms[]
+  overriddenVersions?: string[]
   subscriptions: AccountPlan[]
   choices: PlanChoice[]
   mode: string

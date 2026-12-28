@@ -19,6 +19,7 @@ const emit = defineEmits<{
 }>()
 
 const runtimeConfig = useRuntimeConfig()
+const route = useRoute()
 const toast = useToast()
 const { t } = useI18n()
 const userStore = useUserStore()
@@ -87,7 +88,9 @@ const switchOrganization = async (value: unknown) => {
     // Update the store's activeOrganizationId (this also calls authClient.organization.setActive)
     await userStore.setActiveOrganizationId(value)
     emit('switched')
-    navigateTo('/dashboard')
+    if (!route.meta.preserveOnOrganizationSwitch) {
+      await navigateTo('/dashboard')
+    }
   } catch (err: unknown) {
     const errorMessage = err instanceof Error ? err.message : 'Failed to switch organization'
     error.value = errorMessage

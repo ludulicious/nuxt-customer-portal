@@ -109,6 +109,12 @@ export async function listProducts(
     params.push(value)
     conditions.push(sql.replace('?', `$${params.length}`))
   }
+  if (external && q.type === 'subscription') {
+    conditions.push(`(data->>'isFree'='true' OR EXISTS (
+      SELECT 1 FROM products.store st JOIN products.price pr ON pr.currency=ANY(st.currencies)
+      WHERE st.organization_id=products.product.store_id AND st.online_payment
+      AND pr.product_id=products.product.id AND pr.active AND pr.offer_id IS NULL AND pr.amount>0))`)
+  }
   if (external && q.type !== 'subscription') {
     conditions.push("data->>'type'<>'subscription'")
   }
@@ -136,6 +142,12 @@ export async function listProducts(
     add("concat_ws(' ',data->'content'->'en'->>'title',data->'content'->'nl'->>'title',slug) ILIKE ?", `%${q.search}%`)
   }
   if (q.currency) {
+    if (external && q.type === 'subscription') {
+      add(
+        "(data->>'isFree'='true' OR EXISTS (SELECT 1 FROM products.store st WHERE st.organization_id=products.product.store_id AND ?=ANY(st.currencies)))",
+        q.currency
+      )
+    }
     add(
       "(EXISTS(SELECT 1 FROM products.price pr WHERE pr.product_id=products.product.id AND pr.active AND pr.offer_id IS NULL AND pr.currency=?) OR (data->>'type'='subscription' AND data->>'isFree'='true'))",
       q.currency

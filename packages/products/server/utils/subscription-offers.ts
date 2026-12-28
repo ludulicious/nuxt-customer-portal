@@ -36,7 +36,7 @@ export async function selectedOffer(input: z.infer<typeof selection>, store: Sto
     conflict()
   }
   const terms = await resolveTerms(active, input.productId, input.version, tx)
-  if (terms.family !== input.family) {
+  if (terms.family !== input.family || (terms.interval !== 'free' && !active.online_payment)) {
     conflict()
   }
   return terms

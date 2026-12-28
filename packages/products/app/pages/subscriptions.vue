@@ -10,7 +10,7 @@ const { activeOrganizationId, activeOrganizationRole, activeOrganizationType } =
 const { t, locale } = useI18n()
 const api = useSubscriptions()
 const route = useRoute()
-definePageMeta({ key: (route) => route.fullPath })
+definePageMeta({ key: (route) => route.fullPath, preserveOnOrganizationSwitch: true })
 const account = shallowRef<SubscriptionAccount>()
 const error = ref(''),
   busy = ref(false),
@@ -68,7 +68,7 @@ async function refresh() {
     account.value = result
     if (route.query.plan && !saved.value) {
       const choice = result.plans.find((p) => p.productId === route.query.plan && p.version === route.query.version)
-      if (!choice) {
+      if (!choice || result.overriddenVersions?.includes(choice.version)) {
         error.value = t('products.sub_stale')
       } else if (selectable(choice)) {
         await review(choice)

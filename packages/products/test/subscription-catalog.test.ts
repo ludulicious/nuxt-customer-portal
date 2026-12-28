@@ -29,6 +29,17 @@ test('the external catalog projects only public values and pins each amount', ()
   p.subscription!.annual.EUR = 10000
   assert.notEqual(read()[1]!.version, result[1]!.version)
   assert.equal(publicPlans(p, store, 'en', 'https://example.test', 'USD').length, 0)
+  const handoff = new URL(read()[1]!.purchaseUrl)
+  assert.equal(handoff.searchParams.get('locale'), 'nl')
+  assert.equal(handoff.searchParams.get('plan'), p.id)
+  assert.equal(handoff.searchParams.get('version'), read()[1]!.version)
+  assert.equal(handoff.pathname, '/subscriptions')
+  store.online_payment = false
+  assert.deepEqual(read(), [])
+  p.isFree = true
+  assert.equal(read()[0]?.interval, 'free')
+  store.online_payment = true
+  p.isFree = false
   p.status = 'draft'
   assert.deepEqual(read(), [])
   p.status = 'published'
