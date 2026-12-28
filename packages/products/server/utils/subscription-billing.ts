@@ -435,7 +435,8 @@ export async function retryBilling() {
 }
 export async function updateBilling(scope: Scope, current: Subscription, next: Agreement) {
   if (current.data.billing?.portal) {
-    if (current.data.billing.portal.intent || current.data.upgrade) conflict('Payment in progress')
+    if (current.data.billing.portal.intent || current.data.billing.portal.action || current.data.upgrade)
+      conflict('Payment in progress')
     if (next.status === 'cancelled') delete next.billing
     if (
       next.scheduled?.terms &&

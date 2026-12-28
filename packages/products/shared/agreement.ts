@@ -37,6 +37,7 @@ export interface PortalBilling {
   invoiceId?: string
   anchor?: number
   intent?: string
+  action?: { kind: 'upgrade' | 'recover' | 'method'; amount: number; start: string }
 }
 export interface Agreement {
   terms: Terms

@@ -1,3 +1,5 @@
+import { followUp, previewUpgrade } from '../../../utils/subscription-payments'
+import { billingClient } from '../../../utils/subscription-billing'
 import { z } from 'zod'
 import { manager, actor, conflict, changeSubscription } from '../../../utils/subscriptions'
 import { selectedOffer, selection } from '../../../utils/subscription-offers'
@@ -53,7 +55,11 @@ export default defineEventHandler(async (event) => {
         conflict()
       }
       const immediate = !!target && upgradeNow(data, target)
-      const amount = immediate ? (await upgradePrice(current, target!, date, true))! : 0
+      const amount = immediate
+        ? data.billing?.portal
+          ? previewUpgrade(data, target!, date)
+          : (await upgradePrice(current, target!, date, true))!
+        : 0
       const next = input.cancel
         ? await cancellation(data, store, tx, input.choices, now)
         : data.status === 'free' && target?.interval === 'free'
@@ -88,7 +94,15 @@ export default defineEventHandler(async (event) => {
       if (!current) {
         conflict()
       }
-      if (next.upgrade) {
+      if (next.upgrade && next.billing?.portal && preview) {
+        if (!session.user.emailVerified) conflict()
+        preview.url = await followUp(
+          await billingClient(store.mode),
+          { ...current, data: next },
+          { organizationId, userId: session.user.id, email: session.user.email ?? conflict() },
+          { amount: preview.amount, date }
+        )
+      } else if (next.upgrade) {
         await upgradePrice(current, next.upgrade, date, false)
       } else {
         await updateBilling(scope, current, next)

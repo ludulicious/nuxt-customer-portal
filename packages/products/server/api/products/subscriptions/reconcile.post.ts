@@ -25,9 +25,15 @@ export default defineEventHandler(async (event) => {
   }
   // The redirect is only a cue to check. Only Stripe and the stored agreement
   // determine which checkout to verify and whether access may be granted.
-  if (current.revision === input.revision && current.data.status === 'pending' && current.data.billing?.checkout) {
+  if (
+    current.revision === input.revision &&
+    ((current.data.status === 'pending' && current.data.billing?.checkout) || current.data.billing?.portal?.action)
+  ) {
     await reconcileBilling(current)
   }
   const latest = await readSubscription(scope)
-  return { pending: latest?.revision === input.revision && latest.data.status === 'pending' }
+  return {
+    pending:
+      latest?.revision === input.revision && (latest.data.status === 'pending' || !!latest.data.billing?.portal?.action)
+  }
 })

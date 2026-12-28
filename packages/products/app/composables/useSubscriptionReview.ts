@@ -133,7 +133,7 @@ export function useSubscriptionReview(enabled = true) {
       busy.value = false
     }
   }
-  async function execute(method?: AccountPlan) {
+  async function execute(method?: AccountPlan, abandon = false) {
     const plan = method?.data.terms || selected.value
     if (!plan || busy.value || account.value?.organizationId !== activeOrganizationId.value) {
       return
@@ -142,10 +142,10 @@ export function useSubscriptionReview(enabled = true) {
     const seq = sequence
     error.value = ''
     try {
-      const body = payload(plan)
+      const body = { ...payload(plan), abandon }
       if (!method && preview.value) {
         const { date, amount, target } = preview.value
-        await api.change({
+        const result = await api.change({
           ...body,
           date,
           amount,
@@ -153,6 +153,7 @@ export function useSubscriptionReview(enabled = true) {
           cancel: cancelling.value,
           confirm: true
         })
+        if (result.url && seq === sequence) return await navigateTo(result.url, { external: true })
       } else {
         const result = await api.action(method ? 'method' : plan.interval === 'free' ? 'free' : 'checkout', body)
         if (result.url && seq === sequence) {

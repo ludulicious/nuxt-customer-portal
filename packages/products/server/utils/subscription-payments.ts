@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg'
 import type { Agreement, PortalBilling, Subscription, Terms } from '../../shared/agreement'
 import { applyBoundary, freeAgreement } from '../../shared/agreement'
 import { settlement, type BillingInvoice } from '../../shared/subscription-billing'
-import { periodEnd, subscriptionRate } from '../../shared/subscription-period'
+import { periodEnd, subscriptionRate, upgradeTotal } from '../../shared/subscription-period'
 import type { Store } from './access'
 import { orderIntegration } from './contracts'
 import { rows, transaction } from './database'
@@ -103,15 +103,31 @@ export async function startPayment(
     return null
   }
   const customer = await subscriptionCustomer(stripe, store.mode, buyer, t.currency, key)
+  const session = await hostedPayment(stripe, id, customer.id, t, key, !!trial, totals(t, profile).total)
+  data.billing = { checkout: session.id, customer: customer.id, payer: buyer.userId, portal: profile }
+  return session.url
+}
+
+async function hostedPayment(
+  stripe: Stripe,
+  id: string,
+  customer: string,
+  t: Terms,
+  key: string,
+  setup: boolean,
+  amount: number,
+  expires?: number
+) {
   const metadata = { portalPayment: id, version: t.version }
   const session = await stripe.checkout.sessions.create(
     {
-      customer: customer.id,
+      customer,
+      expires_at: expires,
       client_reference_id: id,
       metadata,
       payment_method_types: ['card'],
       billing_address_collection: 'auto',
-      ...(trial
+      ...(setup
         ? { mode: 'setup' as const, currency: t.currency.toLowerCase(), setup_intent_data: { metadata } }
         : {
             mode: 'payment' as const,
@@ -122,7 +138,7 @@ export async function startPayment(
                 quantity: 1,
                 price_data: {
                   currency: t.currency.toLowerCase(),
-                  unit_amount: totals(t, profile).total,
+                  unit_amount: amount,
                   product_data: { name: t.title }
                 }
               }
@@ -134,15 +150,111 @@ export async function startPayment(
     { idempotencyKey: 'payment:' + key }
   )
   if (!session.url) conflict()
-  data.billing = { checkout: session.id, customer: customer.id, payer: buyer.userId, portal: profile }
+  return session
+}
+
+export function previewUpgrade(data: Agreement, target: Terms, date: number) {
+  const profile = data.billing?.portal
+  if (!profile || profile.intent || profile.action || !data.end || Date.parse(data.end) < Date.now() + 1900000)
+    conflict()
+  const amount = upgradeTotal(
+    totals(data.terms, profile).total,
+    totals(target, profile).total,
+    data.start,
+    data.end,
+    date * 1000,
+    target.interval === data.terms.interval
+  )
+  if (amount <= 0) conflict()
+  return amount
+}
+
+export async function followUp(
+  stripe: Stripe,
+  record: Subscription,
+  buyer: CheckoutBuyer,
+  upgrade?: { amount: number; date: number }
+) {
+  const data = record.data
+  const b = data.billing!
+  const profile = b.portal!
+  if (profile.intent || b.payer !== buyer.userId || data.status === 'pending' || data.suspendedFrom) conflict()
+  if (b.setup) {
+    const session = await stripe.checkout.sessions.retrieve(b.setup)
+    if (
+      session.status !== 'open' ||
+      providerId(session.customer) !== b.customer ||
+      session.metadata?.portalPayment !== record.id ||
+      !session.url
+    )
+      conflict()
+    return session.url
+  }
+  const key = 'action:' + record.id + ':' + record.revision
+  if (!b.customer) b.customer = (await subscriptionCustomer(stripe, record.mode, buyer, data.terms.currency, key)).id
+  const recover = ['past_due', 'suspended'].includes(data.status)
+  const target = data.upgrade ?? (recover ? data.scheduled?.terms : null) ?? data.terms
+  const amount = upgrade?.amount ?? (recover ? totals(target, profile).total : 0)
+  const kind = upgrade ? 'upgrade' : recover ? 'recover' : 'method'
+  if (amount && profile.issueInvoices) await orderIntegration().assertReady(profile.storeId)
+  const start = upgrade ? new Date(upgrade.date * 1000).toISOString() : data.end!
+  const expires = upgrade ? Math.floor(Math.min(Date.now() + 3600000, Date.parse(data.end!)) / 1000) : undefined
+  const session = await hostedPayment(stripe, record.id, b.customer, target, key, kind === 'method', amount, expires)
+  b.setup = session.id
+  profile.action = { kind, amount, start }
   return session.url
+}
+
+async function completeAction(stripe: Stripe, tx: PoolClient, record: Subscription) {
+  const data = record.data
+  const b = data.billing!
+  const profile = b.portal!
+  const action = profile.action!
+  const setup = action.kind === 'method'
+  const session = await stripe.checkout.sessions.retrieve(b.setup!, {
+    expand: [setup ? 'setup_intent' : 'payment_intent']
+  })
+  if (
+    session.id !== b.setup ||
+    session.livemode !== live(record.mode) ||
+    session.metadata?.portalPayment !== record.id ||
+    providerId(session.customer) !== b.customer
+  )
+    conflict()
+  if (session.status === 'open') return null
+  if (session.status === 'expired') {
+    delete data.upgrade
+    delete profile.action
+    delete b.setup
+    return data
+  }
+  if (session.status !== 'complete') return null
+  if (setup) {
+    profile.method = verifiedMethod(session, record)
+    delete profile.action
+    delete b.setup
+    return data
+  }
+  const intent = session.payment_intent
+  if (session.mode !== 'payment' || session.payment_status !== 'paid' || !intent || typeof intent === 'string')
+    return null
+  const target = data.upgrade ?? data.scheduled?.terms ?? data.terms
+  const start =
+    action.kind === 'recover' && data.status === 'suspended'
+      ? new Date(intent.created * 1000).toISOString()
+      : action.start
+  return paid(tx, record, intent, target, start)
 }
 
 async function paid(tx: PoolClient, record: Subscription, intent: Stripe.PaymentIntent, terms: Terms, start: string) {
   const data = record.data
   const billing = data.billing!
   const profile = billing.portal!
-  const { net, tax, total } = totals(terms, profile)
+  const upgrade = profile.action?.kind === 'upgrade'
+  const samePeriod = upgrade && data.terms.interval === terms.interval
+  const { net, tax, total } = upgrade
+    ? orderIntegration().subscriptionTotals!(profile.action!.amount, true, profile.rate)
+    : totals(terms, profile)
   const method = providerId(intent.payment_method)
   if (
     intent.status !== 'succeeded' ||
@@ -156,8 +268,10 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
     !method
   )
     conflict('Subscription payment does not match')
-  const anchor = profile.anchor ?? new Date(start).getUTCDate()
-  const end = periodEnd(start, terms.interval, anchor)
+  const anchor =
+    ((upgrade && !samePeriod) || data.status === 'suspended' ? undefined : profile.anchor) ??
+    new Date(start).getUTCDate()
+  const end = samePeriod ? data.end! : periodEnd(start, terms.interval, anchor)
   const invoice = orderIntegration().subscriptionInvoice
   if (!invoice) conflict()
   const title = terms.title + ' · ' + start.slice(0, 10) + ' – ' + end.slice(0, 10)
@@ -191,6 +305,9 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
     [intent.id, record.id, intent.id, receipt, receipt.date]
   )
   delete profile.intent
+  delete profile.action
+  delete billing.setup
+  if (samePeriod) start = data.start
   profile.anchor = anchor
   profile.method = method
   profile.invoiceId = document?.id
@@ -236,6 +353,7 @@ export async function collectPayment(
   const data = record.data
   const billing = data.billing!
   const profile = billing.portal!
+  if (profile.action && billing.setup) return completeAction(stripe, tx, record)
   if (data.status === 'pending') return initialPayment(stripe, tx, record)
   if (!data.end || Date.parse(data.end) > now || data.suspendedFrom) return null
   if (data.scheduled && (!data.scheduled.terms || data.scheduled.terms.interval === 'free')) {

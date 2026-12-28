@@ -26,6 +26,7 @@ export interface SubscriptionAccount {
   mode: string
 }
 export interface ChangePreview {
+  url?: string | null
   at: string
   amount: number
   currency: string

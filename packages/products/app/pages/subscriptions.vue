@@ -152,10 +152,24 @@ await refresh()
           <UAlert v-if="s.failed" color="warning" :title="t('products.sub_failed')" />
           <div class="mt-4 flex flex-wrap gap-2">
             <UButton v-if="s.canPay" variant="outline" :disabled="busy" @click="execute(s)">{{
-              t('products.sub_method')
+              t(
+                s.awaitingPayment
+                  ? 'products.resumePayment'
+                  : ['past_due', 'suspended'].includes(s.data.status)
+                    ? 'products.retryPayment'
+                    : 'products.sub_method'
+              )
             }}</UButton>
             <UButton
+              v-if="s.canPay && s.awaitingPayment"
+              variant="outline"
+              :disabled="busy"
+              @click="execute(s, true)"
+              >{{ t('products.discardPayment') }}</UButton
+            >
+            <UButton
               v-if="
+                !s.awaitingPayment &&
                 !['expired', 'pending', 'cancelled'].includes(s.data.status) &&
                 !s.data.upgrade &&
                 (!s.data.scheduled || (s.data.scheduled.terms && s.data.scheduled.terms.interval !== 'free'))

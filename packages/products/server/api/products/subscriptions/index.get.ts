@@ -9,7 +9,7 @@ import type { Subscription } from '../../../../shared/agreement'
 import type { SubscriptionAccount } from '../../../../shared/subscription-account'
 
 export default defineEventHandler(async (event): Promise<SubscriptionAccount> => {
-  const { organizationId } = await manager(event)
+  const { organizationId, session } = await manager(event)
   setHeader(event, 'Cache-Control', 'private, no-store')
   const store = await getStore()
   const [billing] = getQuery(event).plan
@@ -62,8 +62,14 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
           rights,
           benefits: subscriptionBenefits({ rights, rightLabels }, locale),
           usage: await subscriptionUsage(record),
-          awaitingPayment: data.status === 'pending' && !!billing?.checkout,
-          canPay: !!billing?.remote
+          awaitingPayment: (data.status === 'pending' && !!billing?.checkout) || !!billing?.portal?.action,
+          canPay:
+            !!billing?.remote ||
+            (!!billing?.portal &&
+              billing.payer === session.user.id &&
+              !data.suspendedFrom &&
+              !billing.portal.intent &&
+              data.status !== 'pending')
         }
       })
     )

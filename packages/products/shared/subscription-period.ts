@@ -18,3 +18,15 @@ export function subscriptionRate(
   const rate = country === sender.country ? sender.defaultVatRateBasisPoints : rates?.[country]
   return /^[A-Z]{2}$/.test(country) && Number.isInteger(rate) && rate >= 0 && rate <= 10000 ? Number(rate) : undefined
 }
+
+export function upgradeTotal(
+  current: number,
+  target: number,
+  start: string,
+  end: string,
+  at: number,
+  sameInterval: boolean
+) {
+  const remaining = Math.max(0, Math.min(1, (Date.parse(end) - at) / (Date.parse(end) - Date.parse(start))))
+  return Math.round((sameInterval ? remaining : 1) * target) - Math.round(current * remaining)
+}
