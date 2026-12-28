@@ -1,3 +1,4 @@
+import { billingRate, totals } from '../../../utils/subscription-payments'
 import { subscriptionUsage } from '../../../utils/subscription-usage'
 import { effectiveRights } from '../../../../shared/agreement'
 import { subscriptionBenefits } from '../../../../shared/subscription-benefits'
@@ -12,24 +13,33 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
   const { organizationId, session } = await manager(event)
   setHeader(event, 'Cache-Control', 'private, no-store')
   const store = await getStore()
-  const [billing] = getQuery(event).plan
-    ? await rows<NonNullable<SubscriptionAccount['billing']>>(
-        'SELECT official_name AS name,address,vat_number AS "vatNumber" FROM clients.client_profile WHERE organization_id=$1 AND archived_at IS NULL',
-        [organizationId]
-      )
-    : []
+  const [billing] = await rows<NonNullable<SubscriptionAccount['billing']>>(
+    'SELECT official_name AS name,address,vat_number AS "vatNumber" FROM clients.client_profile WHERE organization_id=$1 AND archived_at IS NULL',
+    [organizationId]
+  )
+
   const current = await rows<Subscription & { failed: boolean }>(
     `SELECT ${projection},billing_error IS NOT NULL AS failed FROM products.subscription WHERE organization_id=$1 AND mode=$2 ORDER BY family`,
     [organizationId, store.mode]
   )
   const locale = getQuery(event).locale === 'nl' ? 'nl' : 'en'
   const plans = await offers(store, locale, String(getQuery(event).plan || ''))
+  const rate = await billingRate(store, billing?.address)
+  const prices: SubscriptionAccount['prices'] = {}
+  for (const plan of plans) {
+    if (plan.interval === 'free') continue
+    const existing = current.find((c) => c.family === plan.family)?.data
+    const price = existing?.status === 'pending' && existing.terms.version === plan.version ? existing.terms : plan
+    const selectedRate = existing?.billing?.portal?.rate ?? rate
+    if (selectedRate !== undefined) prices[plan.version] = totals(price, { rate: selectedRate })
+  }
   const choices = (
     await Promise.all([...subscriptionExtensions.values()].map((e) => e.choices?.(organizationId) ?? []))
   ).flat()
   return {
     organizationId,
-    billing,
+    billing: getQuery(event).plan ? billing : undefined,
+    prices,
     mode: store.mode,
     choices,
     overriddenVersions: plans

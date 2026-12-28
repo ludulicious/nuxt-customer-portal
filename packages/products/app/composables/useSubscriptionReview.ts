@@ -98,6 +98,8 @@ export function useSubscriptionReview(enabled = true) {
     organizationId: account.value?.organizationId,
     trialDays: trial(p),
     amount: p.amount,
+    agreed: state.agreed,
+    total: account.value?.prices?.[p.version]?.total,
     choices: state.choices
   })
   function isChange(p: Terms) {

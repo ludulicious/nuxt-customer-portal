@@ -6,6 +6,7 @@ import type { useSubscriptionReview } from '../composables/useSubscriptionReview
 const props = defineProps<{ flow: ReturnType<typeof useSubscriptionReview>; checkout?: boolean }>()
 const { t, locale } = useI18n()
 const { account, busy, cancelling, date, execute, preview, price, reset, schema, selected, state, trial } = props.flow
+const quote = computed(() => (selected.value ? account.value?.prices?.[selected.value.version] : undefined))
 </script>
 
 <template>
@@ -58,8 +59,27 @@ const { account, busy, cancelling, date, execute, preview, price, reset, schema,
     <UFormField v-for="field in account.choices" :key="field.key" :name="'choices.' + field.key" :label="field.label"
       ><USelect v-model="state.choices[field.key]" :items="field.options"
     /></UFormField>
-    <UFormField name="agreed"><UCheckbox v-model="state.agreed" :label="t('products.sub_agree')" /></UFormField>
-    <p v-if="checkout && !preview && selected.interval !== 'free'" class="text-sm">{{ t('products.finalTax') }}</p>
+    <p v-if="quote && !cancelling" class="text-sm">
+      {{
+        t('products.subscriptionTotal', {
+          total: formatMoney(quote.total, selected.currency, locale),
+          tax: formatMoney(quote.tax, selected.currency, locale),
+          period: t(`products.${selected.interval}`)
+        })
+      }}
+    </p>
+    <p v-else-if="!preview && selected.interval !== 'free'" class="text-sm">{{ t('products.subscriptionAddress') }}</p>
+    <UFormField name="agreed"
+      ><UCheckbox
+        v-model="state.agreed"
+        :label="
+          t(
+            !cancelling && selected.interval !== 'free' && (selected.renew || trial(selected))
+              ? 'products.subscriptionAuthorization'
+              : 'products.sub_agree'
+          )
+        "
+    /></UFormField>
     <div class="flex gap-2">
       <UButton v-if="!checkout" variant="outline" color="neutral" @click="reset">{{ t('products.cancel') }}</UButton
       ><UButton

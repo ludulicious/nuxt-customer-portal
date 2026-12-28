@@ -14,7 +14,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, message: 'A verified checkout email is required' })
   }
   const input = parseInput(
-    selection.extend({ trialDays: z.number().int().nonnegative(), amount: z.number().int().positive() }),
+    selection.extend({
+      agreed: z.literal(true).optional(),
+      total: z.number().int().positive().optional(),
+      trialDays: z.number().int().nonnegative(),
+      amount: z.number().int().positive()
+    }),
     await readBody(event)
   )
   const store = await getStore(true)
@@ -88,12 +93,20 @@ export default defineEventHandler(async (event) => {
     input.choices,
     true,
     async (data, id) => {
-      url = await createBillingCheckout(data, store, id, key, {
-        organizationId,
-        userId: session.user.id,
-        email,
-        name: session.user.name || undefined
-      })
+      if (!input.agreed || !input.total) conflict('Confirm the subscription total and payment terms')
+      url = await createBillingCheckout(
+        data,
+        store,
+        id,
+        key,
+        {
+          organizationId,
+          userId: session.user.id,
+          email,
+          name: session.user.name || undefined
+        },
+        input.total
+      )
     },
     key
   )

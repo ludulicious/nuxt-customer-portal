@@ -17,6 +17,7 @@ export interface AccountPlan {
   failed: boolean
 }
 export interface SubscriptionAccount {
+  prices?: Record<string, { tax: number; total: number }>
   billing?: { name: string; address: string | null; vatNumber: string | null }
   organizationId: string
   plans: Terms[]

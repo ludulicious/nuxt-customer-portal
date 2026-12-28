@@ -16,12 +16,18 @@ import { conflict } from './subscription-ledger'
 const providerId = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
 const live = (mode: Store['mode']) => mode === 'live'
 
-export function totals(terms: Terms, profile: PortalBilling) {
+export function totals(terms: Terms, profile: Pick<PortalBilling, 'rate'>) {
   const calculate = orderIntegration().subscriptionTotals
   if (!calculate) conflict('Enable invoice-products to bill subscriptions')
   return calculate(terms.amount, terms.taxBehavior === 'inclusive', profile.rate)
 }
 
+export async function billingRate(store: Store, address?: string | null) {
+  const country = (address ?? '').trim().split(/\r?\n/).pop()!.trim()
+  const sender = orderIntegration().subscriptionSender
+  if (!sender) conflict()
+  return subscriptionRate(country, await sender(store.organization_id), process.env.PRODUCTS_SUBSCRIPTION_VAT_RATES)
+}
 export async function paymentProfile(store: Store, buyer: CheckoutBuyer): Promise<PortalBilling> {
   const [profile] = await rows<{
     name: string
@@ -34,14 +40,7 @@ export async function paymentProfile(store: Store, buyer: CheckoutBuyer): Promis
     [buyer.organizationId]
   )
   if (!profile?.address || !profile.name) conflict('Complete your billing name and address first')
-  const country = profile.address.trim().split(/\r?\n/).pop()!.trim()
-  const sender = orderIntegration().subscriptionSender
-  if (!sender) conflict()
-  const rate = subscriptionRate(
-    country,
-    await sender(store.organization_id),
-    process.env.PRODUCTS_SUBSCRIPTION_VAT_RATES
-  )
+  const rate = await billingRate(store, profile.address)
   if (rate === undefined) conflict('No subscription VAT rate configured for this billing country')
   const issueInvoices = live(store.mode) || developmentSandboxEffectsEnabled()
   if (issueInvoices) await orderIntegration().assertReady(store.organization_id)
@@ -92,11 +91,13 @@ export async function startPayment(
   store: Store,
   id: string,
   key: string,
-  buyer: CheckoutBuyer
+  buyer: CheckoutBuyer,
+  agreedTotal: number
 ) {
   const t = data.terms
   const trial = trialLength(t, data)
   const profile = await paymentProfile(store, buyer)
+  if (totals(t, profile).total !== agreedTotal) conflict('Checkout total changed')
   if (trial && !t.requireCard) {
     data.billing = { checkout: 'trial:' + key, payer: buyer.userId, portal: profile }
     activateTrial(data, Date.now())

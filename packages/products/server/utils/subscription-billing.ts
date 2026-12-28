@@ -32,14 +32,15 @@ export async function createBillingCheckout(
   store: Store,
   id: string,
   key: string,
-  buyer: CheckoutBuyer
+  buyer: CheckoutBuyer,
+  agreedTotal: number
 ) {
   const stripe = await billingClient(store.mode)
   const t = data.terms
   if (!store.online_payment || t.interval === 'free') {
     conflict()
   }
-  return startPayment(stripe, data, store, id, key, buyer)
+  return startPayment(stripe, data, store, id, key, buyer, agreedTotal)
 }
 async function invoiceRecord(stripe: Stripe, tx: PoolClient, id: string, remote: string, invoice: Stripe.Invoice) {
   if (!invoice.id || invoice.status === 'draft') {
