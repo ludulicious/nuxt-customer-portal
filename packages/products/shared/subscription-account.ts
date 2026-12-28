@@ -29,6 +29,16 @@ export interface ChangePreview {
   date: number
   immediate: boolean
 }
+export function nextCharge(data: AccountPlan['data']) {
+  if (!data.end || data.upgrade || !['active', 'trialing'].includes(data.status)) {
+    return null
+  }
+  if (data.scheduled) {
+    return data.scheduled.terms?.interval !== 'free' ? data.scheduled.terms : null
+  }
+  return data.status === 'trialing' || data.terms.renew ? data.terms : null
+}
+
 export function upgradeNow(data: AccountPlan['data'], target: Terms) {
   const yearly = (t: Terms) => t.amount * (t.interval === 'month' ? 12 : 1)
   return (

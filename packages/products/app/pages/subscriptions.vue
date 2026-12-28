@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import type { Terms } from '../../shared/agreement'
 import type { SubscriptionAccount, AccountPlan, ChangePreview } from '../../shared/subscription-account'
+import { nextCharge } from '../../shared/subscription-account'
 import { trialLength } from '../../shared/subscription-trial'
 import { formatMoney } from '../../shared/money'
 
@@ -19,6 +20,7 @@ const selected = shallowRef<Terms>(),
 const cancelling = ref(false)
 const state = reactive({ choices: {} as Record<string, string>, agreed: false })
 const confirmation = ref<HTMLElement>()
+const charges = computed(() => (account.value?.subscriptions ?? []).map((s) => nextCharge(s.data)))
 const schema = computed(() =>
   z.object({
     agreed: z.boolean().refine(Boolean, t('products.sub_required')),
@@ -196,7 +198,7 @@ await refresh()
         :disabled="busy"
         @click="refresh"
     /></template>
-    <div class="space-y-5">
+    <div class="space-y-5 wrap-anywhere">
       <UAlert v-if="!allowed" color="warning" :title="t('products.sub_restricted')" />
       <UAlert v-if="error" color="error" :title="error" />
       <UAlert v-else-if="saved" color="success" :title="t('products.saved')" />
@@ -207,12 +209,14 @@ await refresh()
       />
       <template v-if="account">
         <UBadge v-if="account.mode === 'sandbox'" color="warning">Sandbox</UBadge>
-        <UCard v-for="s in account.subscriptions" :key="s.family">
+        <UCard v-for="(s, index) in account.subscriptions" :key="s.family">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-lg font-semibold">{{ s.data.terms.title }}</h2>
             <UBadge>{{ t(`products.sub_${s.data.status}`) }}</UBadge>
           </div>
-          <p>{{ price(s.data.terms) }} · {{ s.rights.join(' · ') }}</p>
+          <p>
+            {{ price(s.data.terms) }}<span v-if="s.rights.length"> · {{ s.rights.join(' · ') }}</span>
+          </p>
           <ProductsSubscriptionUsage :metrics="s.usage" />
           <p v-if="s.data.end">
             {{ t('products.sub_end') }} · {{ date(s.data.end) }}
@@ -224,6 +228,10 @@ await refresh()
                 })
               }}</span
             >
+          </p>
+          <p v-if="charges[index] && s.data.end">
+            {{ t('products.sub_nextCharge') }} · {{ price(charges[index]!) }} ·
+            {{ date(s.data.scheduled?.at || s.data.end) }} · {{ t(`products.${charges[index]!.taxBehavior}`) }}
           </p>
           <p v-if="s.data.scheduled">
             {{ t('products.sub_schedule') }} · {{ date(s.data.scheduled.at) }} ·
@@ -237,7 +245,11 @@ await refresh()
               t('products.sub_method')
             }}</UButton>
             <UButton
-              v-if="!['expired', 'pending', 'cancelled'].includes(s.data.status) && !s.data.upgrade"
+              v-if="
+                !['expired', 'pending', 'cancelled'].includes(s.data.status) &&
+                !s.data.upgrade &&
+                (!s.data.scheduled || (s.data.scheduled.terms && s.data.scheduled.terms.interval !== 'free'))
+              "
               color="neutral"
               variant="outline"
               :disabled="busy"
@@ -257,17 +269,22 @@ await refresh()
           <UForm :schema="schema" :state="state" novalidate class="space-y-3" @submit="execute()">
             <h2 class="font-semibold">{{ cancelling ? t('products.sub_cancel') : selected.title }}</h2>
             <template v-if="preview">
+              <p>{{ t('products.sub_due') }} · {{ formatMoney(preview.amount, preview.currency, locale) }}</p>
               <p>
-                {{ t('products.sub_due') }} · {{ formatMoney(preview.amount, preview.currency, locale) }} ·
-                {{ date(preview.at) }}
-              </p>
-              <p>
+                {{ t('products.sub_effective') }} · {{ date(preview.at) }} ·
                 {{ preview.target ? preview.target.title + ' · ' + price(preview.target) : t('products.sub_ends') }}
+                <span v-if="preview.target && preview.target.interval !== 'free'">
+                  · {{ t(`products.${preview.target.taxBehavior}`) }}</span
+                >
               </p>
               <p>{{ preview.target?.rights.join(' · ') }}</p>
             </template>
             <template v-else>
-              <p>{{ price(selected) }} · {{ t(`products.${selected.taxBehavior}`) }}</p>
+              <p>
+                {{ price(selected)
+                }}<span v-if="selected.interval !== 'free'"> · {{ t(`products.${selected.taxBehavior}`) }}</span>
+              </p>
+              <p v-if="selected.rights.length">{{ selected.rights.join(' · ') }}</p>
               <p v-if="trial(selected)">
                 {{
                   t('products.sub_conversion', {

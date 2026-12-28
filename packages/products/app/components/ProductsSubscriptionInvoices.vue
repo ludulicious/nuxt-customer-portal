@@ -6,10 +6,16 @@ const props = defineProps<{ items?: BillingInvoice[] }>()
 const { activeOrganizationId, activeOrganizationRole, activeOrganizationType } = usePortalSession()
 const { t, locale } = useI18n()
 const api = useRequestFetch()
+const failed = ref(false)
 const history = shallowRef<BillingInvoice[]>([])
 watch(
-  [activeOrganizationId, activeOrganizationRole],
-  async ([id, role]) => {
+  [activeOrganizationId, activeOrganizationRole, activeOrganizationType],
+  async ([id, role], _, onCleanup) => {
+    let stale = false
+    onCleanup(() => {
+      stale = true
+    })
+    failed.value = false
     history.value = []
     if (props.items || !id || activeOrganizationType.value !== 'CLIENT' || !['owner', 'admin'].includes(role || '')) {
       return
@@ -17,7 +23,10 @@ watch(
     const result = await api<{ organizationId: string; invoices: BillingInvoice[] }, string>(
       '/api/products/subscriptions/invoices'
     ).catch(() => null)
-    if (result && result.organizationId === activeOrganizationId.value && role === activeOrganizationRole.value) {
+    if (stale) return
+    if (!result || result.organizationId !== id) {
+      failed.value = true
+    } else {
       history.value = result.invoices
     }
   },
@@ -26,7 +35,8 @@ watch(
 </script>
 
 <template>
-  <details v-if="(items || history).length" class="max-h-60 overflow-y-auto rounded-lg border border-default p-3">
+  <UAlert v-if="failed" color="warning" :title="t('products.sub_invoiceError')" />
+  <details v-else-if="(items || history).length" class="max-h-60 overflow-y-auto rounded-lg border border-default p-3">
     <summary class="cursor-pointer font-medium">
       {{ t('products.subscriptionInvoices') }} ({{ (items || history).length }})
     </summary>
