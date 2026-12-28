@@ -1,23 +1,14 @@
 import { createHash } from 'node:crypto'
-import { effectiveRights, type Subscription } from '../../shared/agreement'
-import { monthlyPeriod, collectUsage, reached, type Summary } from '../../shared/subscription-usage'
+import type { Subscription } from '../../shared/agreement'
+import { usageContext, collectUsage, reached, type Summary } from '../../shared/subscription-usage'
 import { projection, subscriptionExtensions } from './subscription-ledger'
 import { rows, transaction } from './database'
 
 export async function subscriptionUsage(record: Subscription, notify = false) {
-  const { organizationId, family, mode, data } = record
-  const rights = effectiveRights(data)
+  const context = usageContext(record, Date.now())
   const summary: Summary[] = []
-  if (!rights.length) {
+  if (!context) {
     return summary
-  }
-  const context = {
-    organizationId,
-    family,
-    mode,
-    rights,
-    version: data.terms.version,
-    ...monthlyPeriod(data.start, Date.now())
   }
   for (const [name, extension] of subscriptionExtensions) {
     if (!extension.usage) {
@@ -52,7 +43,8 @@ export async function notifyThresholds() {
     return
   }
   const active = await rows<Subscription>(
-    `SELECT ${projection} FROM products.subscription WHERE data->>'status' IN ('free','active','trialing','past_due') AND mode=(SELECT mode FROM products.store WHERE id=true)`
+    `SELECT ${projection} FROM products.subscription WHERE (data->>'status' IN ('free','active','trialing','past_due')
+      OR (data->>'status'='pending' AND data->'previousFree' IS NOT NULL)) AND mode=(SELECT mode FROM products.store WHERE id=true)`
   )
   for (const item of active) {
     try {

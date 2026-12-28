@@ -117,6 +117,16 @@ try {
   assert.equal(attempts.length, 2)
   assert.equal(attempts[0], attempts[1])
   await Promise.all([subscriptionUsage(first!, true), subscriptionUsage(first!, true)])
+  const checkout = {
+    ...first!,
+    data: {
+      ...first!.data,
+      status: 'pending' as const,
+      previousFree: first!.data,
+      terms: { ...first!.data.terms, version: 'pending' }
+    }
+  }
+  await subscriptionUsage(checkout, true)
   assert.equal(notifications, 1)
   unregister()
   assert.deepEqual(await subscriptionUsage(first!), [])

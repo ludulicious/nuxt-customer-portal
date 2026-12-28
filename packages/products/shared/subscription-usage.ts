@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Scope } from './agreement'
+import { effectiveRights, type Scope, type Subscription } from './agreement'
 
 export const metricSchema = z.object({
   name: z.string().min(1).max(100),
@@ -38,6 +38,14 @@ export function monthlyPeriod(start: string, now: number) {
   }
   return { start: boundary(offset).toISOString(), reset: boundary(offset + 1).toISOString() }
 }
+export function usageContext(record: Subscription, now: number): UsageContext | null {
+  const { organizationId, family, mode, data } = record
+  const rights = effectiveRights(data, now)
+  if (!rights.length) return null
+  const active = data.status === 'pending' && data.previousFree ? data.previousFree : data
+  return { organizationId, family, mode, rights, version: active.terms.version, ...monthlyPeriod(active.start, now) }
+}
+
 export async function collectUsage(
   source: string,
   context: UsageContext,
