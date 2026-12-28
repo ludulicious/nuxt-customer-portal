@@ -23,7 +23,9 @@ watch(
     const result = await api<{ organizationId: string; invoices: BillingInvoice[] }, string>(
       '/api/products/subscriptions/invoices'
     ).catch(() => null)
-    if (stale) return
+    if (stale) {
+      return
+    }
     if (!result || result.organizationId !== id) {
       failed.value = true
     } else {

@@ -87,4 +87,21 @@ All issues are on one branch. Test at the branch tip for the complete UI. Indivi
 
 Run `pnpm test`, `pnpm typecheck`, `pnpm format:check` and `pnpm verify:saas-boundary`. Use a disposable database ending in `_test` for `PORTAL_TEST_DATABASE_URL` with `pnpm test:db`. Point the same variable at a **separate empty** database ending in `_upgrade_test` for `pnpm test:subscriptions`. Run `pnpm build` then `pnpm test:e2e` with `E2E_DATABASE_URL` pointing to an isolated database named `portal_subscriptions_e2e`. Never use a customer database for these commands.
 
+### Verification record for #297
+
+The checks below used the application at `44696687` on `feat/298-subscriptions` with the additional browser test in the #297 follow-up. The follow-up also adds braces to two early returns to satisfy linting. The desktop and mobile runs used Chromium with isolated PostgreSQL databases. The standard test uses a maintenance plan. A separate local run used copies of the four published sandbox plans.
+
+| Issue | Revision                 | Result and manual retest                                                                                                                                                                                 |
+| ----- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #290  | `e733f428`               | Search and status filters, empty results, EUR and USD revenue, rights exceptions and audit history passed. Compare €15 monthly and $390 yearly with €180 and $390 ARR in an otherwise empty store.       |
+| #291  | `2646f4f2`               | Duplicate enrolment, reactivation and fallback passed. Cancel a paid plan and verify its current rights remain until the boundary. Then check Free and the retained trial history.                       |
+| #292  | `14e9e633`               | Simulated provider responses passed for signed events, duplicate delivery, setup, renewal failure, recovery, credits, and delayed events. Reconcile twice and check one invoice per provider invoice ID. |
+| #293  | `9116fe72`               | A 31-day trial showed its first charge and cancellation instructions. The simulated mail service accepted one reminder with the scheduled plan price after a failed attempt and concurrent retries.      |
+| #294  | `5aa43e8e`               | Owner and member permissions, invoice isolation, failure handling and keyboard dismissal passed. Compare the immediate upgrade amount with the next charge and date.                                     |
+| #295  | `c7ab0897`               | The authenticated catalog, sign-in and organization switch preserved the selected yearly offer. Changing its price blocked the old link and checkout.                                                    |
+| #296  | `44696687`               | Monthly resets, threshold deduplication and pending Free usage passed with a test extension. Both views rendered simulated summaries and cleared them when switching accounts.                           |
+| #297  | This verification commit | Fresh install, migration replay, upgrade and Docker startup passed. The local image reported healthy with Products migrations applied. No image was published.                                           |
+
+`pnpm test:db` and `pnpm test:subscriptions` passed on separate disposable databases. `pnpm db:doctor` and `pnpm db:status` reported a healthy installation with no pending migrations. `pnpm verify:saas-boundary`, `pnpm test`, `pnpm typecheck`, `pnpm format:check`, `pnpm build` and `pnpm test:e2e` passed. The browser suite ran 14 applicable tests and skipped 14 cases specific to other projects. The local Docker check used `git archive 44696687 | docker build -f apps/saas-portal/Dockerfile -t portal-subscription-check -` and an empty PostgreSQL 16 database.
+
 The simulated billing fixture exercises reconciliation without credentials. Before release also complete hosted Stripe test-mode sessions, advance the billing clock, verify proration and payment-method replacement, and confirm reminder delivery with a controlled mailbox. Docker publication remains gated by source release verification.

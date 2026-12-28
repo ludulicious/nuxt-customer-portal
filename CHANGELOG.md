@@ -4,6 +4,10 @@
 
 ### Store subscriptions
 
+- Customers can switch organizations without losing a subscription offer. Checkout flags changed terms, separates immediate charges from future payments and explains how to cancel before a trial converts.
+- Annual revenue reporting keeps the current amount during a scheduled paid switch. Trial reminders use the scheduled price. Pending upgrades retain the free plan’s usage period.
+- Billing checks the invoice owner, billing interval and tax treatment before applying payments. Scheduled changes protect their fallback plans from retirement.
+
 - Providers can publish free, monthly and yearly plans, set trial and fallback terms, manage organization agreements and report recurring revenue by currency.
 - The product editor remembers monthly and annual prices separately and lists eligible free fallback plans. Public subscription pages show product images, descriptions, trial terms and tax treatment.
 - Providers can restore access during a payment grace period and customize rights on free assignments. Subscription actions now reflect the current status. The portal loads membership roles together when switching organizations.

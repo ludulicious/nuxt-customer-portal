@@ -476,6 +476,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
   const pool = new Pool({ connectionString })
   const suffix = randomBytes(5).toString('hex')
   const family = 'maintenance-' + suffix
+  const paid = family + '-plus'
   const headers = {
     origin: baseURL!,
     'x-forwarded-for': info.project.name === 'portal-mobile' ? '192.0.2.72' : '192.0.2.71'
@@ -670,6 +671,86 @@ test('subscription publication, client access, cancellation and tenant boundarie
     await switchTo(customer)
     await page.reload()
     await expect(page.getByText('Free · Support · Priority', { exact: true })).toBeVisible()
+    await test.step('review a pinned yearly trial through the external catalog and organization switcher', async () => {
+      const paidCopy = { ...copy, title: paid }
+      const paidProduct = {
+        ...product,
+        slug: paid,
+        status: 'published',
+        isFree: false,
+        content: { en: paidCopy, nl: paidCopy },
+        subscription: {
+          ...product.subscription,
+          intervals: 'both',
+          annual: { EUR: 12000 },
+          trialDays: 31,
+          reminderDays: 3,
+          fallback: family
+        }
+      }
+      await pool.query('INSERT INTO products.product(id,store_id,slug,data) VALUES($1,$2,$1,$3)', [
+        paid,
+        provider,
+        paidProduct
+      ])
+      await pool.query(
+        "INSERT INTO products.price(id,product_id,currency,amount,tax_behavior) VALUES($1,$1,'EUR',1200,'inclusive')",
+        [paid]
+      )
+      await switchTo(provider)
+      const token = await page.request.post('/api/admin/api-keys', {
+        data: { name: paid, scopes: ['products.catalog:read'] }
+      })
+      expect(token.ok()).toBeTruthy()
+      const key = await token.json()
+      let link: URL
+      try {
+        const response = await page.request.get('/api/store/v1/products/' + paid + '?currency=EUR', {
+          headers: { authorization: 'Bearer ' + key.key }
+        })
+        expect(response.ok(), await response.text()).toBeTruthy()
+        const { plans } = await response.json()
+        expect(plans.map((p: { amount: number }) => p.amount)).toEqual([1200, 12000])
+        link = new URL(plans[1].purchaseUrl)
+      } finally {
+        const revoked = await page.request.delete('/api/admin/api-keys/' + key.id)
+        expect(revoked.ok()).toBeTruthy()
+      }
+      const path = link.pathname + link.search
+      await page.goto(path)
+      await expect(page.getByText('Select an organization you manage to view its subscriptions.')).toBeVisible()
+      if (info.project.name === 'portal-mobile') {
+        await page.getByRole('button', { name: 'Open menu' }).click()
+      }
+      await page.getByRole('button', { name: 'Switch organization' }).click()
+      await page.getByRole('dialog', { name: 'Switch organization' }).getByRole('combobox').click()
+      await page.getByRole('option', { name: customer, exact: true }).click()
+      const confirmation = page.getByRole('main').locator('form')
+      await expect(confirmation).toContainText('€120.00 / Year')
+      await expect(confirmation).toContainText('After 31 trial days')
+      await expect(confirmation).toContainText('A payment card is required')
+      await expect(page).toHaveURL(path)
+      await page.keyboard.press('Escape')
+      await expect(confirmation).toHaveCount(0)
+      await pool.query(
+        "UPDATE products.product SET data=jsonb_set(data,'{subscription,annual,EUR}','15000') WHERE id=$1",
+        [paid]
+      )
+      await page.reload()
+      await expect(page.getByText(/This offer has changed/)).toBeVisible()
+      await expect(confirmation).toHaveCount(0)
+      const staleCheckout = await page.request.post('/api/products/subscriptions/checkout', {
+        data: {
+          ...selection,
+          productId: paid,
+          version: link.searchParams.get('version'),
+          revision: 5,
+          trialDays: 31,
+          amount: 12000
+        }
+      })
+      expect(staleCheckout.status()).toBe(409)
+    })
     expect(roleLookups).toEqual([])
     await pool.query("UPDATE member SET role='member' WHERE organization_id=$1", [customer])
     expect((await page.request.get('/api/products/subscriptions')).status()).toBe(403)
@@ -685,6 +766,8 @@ test('subscription publication, client access, cancellation and tenant boundarie
     await pool.query('DELETE FROM products.subscription WHERE organization_id=$1', [customer])
     await pool.query('DELETE FROM member WHERE organization_id=$1', [customer])
     await pool.query('DELETE FROM organization WHERE id=$1', [customer])
+    await pool.query('DELETE FROM products.price WHERE product_id=$1', [paid])
+    await pool.query('DELETE FROM products.product WHERE id=$1', [paid])
     await pool.query('DELETE FROM products.price WHERE product_id IN (SELECT id FROM products.product WHERE slug=$1)', [
       family
     ])

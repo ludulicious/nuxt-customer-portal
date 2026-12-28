@@ -41,7 +41,9 @@ export function monthlyPeriod(start: string, now: number) {
 export function usageContext(record: Subscription, now: number): UsageContext | null {
   const { organizationId, family, mode, data } = record
   const rights = effectiveRights(data, now)
-  if (!rights.length) return null
+  if (!rights.length) {
+    return null
+  }
   const active = data.status === 'pending' && data.previousFree ? data.previousFree : data
   return { organizationId, family, mode, rights, version: active.terms.version, ...monthlyPeriod(active.start, now) }
 }
