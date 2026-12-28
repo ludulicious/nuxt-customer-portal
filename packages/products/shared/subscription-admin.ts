@@ -23,7 +23,13 @@ export function adminActions(data?: Agreement, now = Date.now()): AdminAction[] 
   const actions: AdminAction[] = []
   if (data.billing) {
     actions.push('retry')
-    if (data.end && ['active', 'trialing'].includes(data.status) && !data.scheduled && !data.upgrade) {
+    if (
+      data.end &&
+      Date.parse(data.end) > now &&
+      ['active', 'trialing'].includes(data.status) &&
+      !data.scheduled &&
+      !data.upgrade
+    ) {
       actions.push('assign')
     }
   } else if (['cancelled', 'free', 'expired', 'pending'].includes(data.status)) {
@@ -77,14 +83,14 @@ export function recurringMetrics(items: Agreement[], now: number) {
     const t = item.terms
     if (item.status === 'active' && item.end && Date.parse(item.end) > now && t.amount > 0) {
       paid++
-      if (t.renew && !item.scheduled) {
+      if (t.renew && (!item.scheduled || (item.scheduled.terms && item.scheduled.terms.interval !== 'free'))) {
         revenue[t.currency] = (revenue[t.currency] ?? 0) + t.amount * (t.interval === 'year' ? 1 : 12)
         if (Date.parse(item.end) <= now + 30 * 86400000) {
           renewals++
         }
       }
     }
-    if (item.status === 'trialing') {
+    if (item.status === 'trialing' && item.end && Date.parse(item.end) > now) {
       trials++
     }
     if (item.status === 'free') {

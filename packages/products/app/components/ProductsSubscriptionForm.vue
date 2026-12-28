@@ -43,8 +43,10 @@ watch(
     failure.value = ''
   }
 )
-watch(selectedPlan, (plan) => {
-  if (plan) {
+watch([selectedPlan, () => state.action], ([plan, action]) => {
+  if (action === 'rights') {
+    state.rights = props.row?.data.terms.rights.join(', ') || ''
+  } else if (plan && action === 'assign') {
     state.family = plan.family
     state.productId = plan.productId
     state.rights = plan.rights.join(', ')

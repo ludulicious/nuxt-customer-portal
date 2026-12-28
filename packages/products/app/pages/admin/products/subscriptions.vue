@@ -171,16 +171,28 @@ await refresh()
               ><UIcon name="i-lucide-chevron-down" />
             </button>
             <p v-if="item.data.scheduled">
-              {{ t('products.sub_schedule') }} · {{ item.data.scheduled.terms?.title || t('products.sub_cancel') }}
+              {{ t('products.sub_schedule') }} · {{ new Date(item.data.scheduled.at).toLocaleString(locale) }} ·
+              {{ item.data.scheduled.terms?.title || t('products.sub_cancel') }}
+            </p>
+            <p v-else-if="item.data.upgrade">{{ t('products.sub_pending') }} · {{ item.data.upgrade.title }}</p>
+            <p v-if="item.data.graceEnd">
+              {{ t('products.sub_graceEnds') }} · {{ new Date(item.data.graceEnd).toLocaleString(locale) }}
             </p>
             <UAlert v-if="item.failed" color="error" :title="t('products.sub_failed')" />
             <ProductsSubscriptionUsage :metrics="item.usage" /><ProductsSubscriptionInvoices :items="item.invoices" />
             <details class="mt-2 text-sm">
               <summary class="cursor-pointer">{{ t('products.sub_history') }}</summary>
-              <div v-for="(e, i) in item.history" :key="i" class="mt-2 break-words">
+              <div v-for="(e, i) in item.history" :key="i" class="mt-2 wrap-anywhere">
                 {{ new Date(e.date).toLocaleString(locale) }} · {{ e.actor.original }} → {{ e.actor.effective }} ·
                 {{ e.reason }} · {{ e.before }} → {{ e.after }}
-                <p>{{ e.previous?.title }} → {{ e.current.title }} · {{ e.current.rights.join(', ') }}</p>
+                <p v-if="e.previous">
+                  {{ e.previous.title }} · {{ formatMoney(e.previous.amount, e.previous.currency, locale) }} ·
+                  {{ e.previous.rights.join(', ') }}
+                </p>
+                <p>
+                  → {{ e.current.title }} · {{ formatMoney(e.current.amount, e.current.currency, locale) }} ·
+                  {{ e.current.rights.join(', ') }}
+                </p>
               </div>
             </details>
           </UCard>

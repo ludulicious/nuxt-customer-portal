@@ -28,7 +28,7 @@ Set trial days to zero for immediate billing. Otherwise, each organization can t
 
 Store → Subscriptions lists the current Store mode. Select an organization and plan, enter an audit reason and optionally override the paid amount in minor units before checkout. Free assignments activate immediately with the rights entered in the form. To change a plan within the same family, open the existing subscription. Restore suspended access before changing plans. For past-due accounts, restoration is available until the grace deadline and does not extend it. A paid assignment waits for the customer to confirm and pay. Suspending access alone does not stop Stripe billing. Use cancellation to end renewal.
 
-ARR annualizes renewable active plans without scheduled termination, using the agreed catalogue amount and tax behavior. Monthly amounts count twelve times and yearly amounts once. MRR divides ARR by twelve. Currency totals are independent. Upcoming renewals cover the next 30 days. Conversion counts trial-to-active events and churn counts paid-to-ended or free transitions over the previous 30 days. These are counts, not percentages.
+ARR annualizes renewable active plans without scheduled termination, using the agreed catalogue amount and tax behavior. A scheduled switch to another paid plan keeps the current amount until the switch takes effect. Trials stop counting at their deadline. Monthly amounts count twelve times and yearly amounts once. MRR divides ARR by twelve. Currency totals are independent. Upcoming renewals cover the next 30 days. Conversion counts trial-to-active events and churn counts paid-to-ended or free transitions over the previous 30 days. These are counts, not percentages.
 
 ## Customer self-service
 

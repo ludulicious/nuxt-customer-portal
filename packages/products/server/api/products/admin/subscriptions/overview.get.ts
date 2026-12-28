@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   const items = await rows<{ data: Agreement }>('SELECT data FROM products.subscription WHERE mode=$1', [store.mode])
   const [events] = await rows<{ converted: number; churn: number }>(
     `SELECT count(*) FILTER(WHERE previous->>'status'='trialing' AND current_state->>'status'='active')::int AS converted,
- count(*) FILTER(WHERE previous->>'status' IN ('active','past_due','suspended') AND current_state->>'status' IN ('cancelled','expired','free'))::int AS churn FROM products.subscription_event e JOIN products.subscription s ON e.subscription_id=s.id WHERE mode=$1 AND e.created_at>=now()-interval '30 days'`,
+ count(*) FILTER(WHERE (previous->>'status' IN ('active','past_due') OR (previous->>'status'='suspended' AND previous->>'suspendedFrom' IS DISTINCT FROM 'free' AND previous->>'suspendedFrom' IS DISTINCT FROM 'trialing')) AND current_state->>'status' IN ('cancelled','expired','free'))::int AS churn FROM products.subscription_event e JOIN products.subscription s ON e.subscription_id=s.id WHERE mode=$1 AND e.created_at>=now()-interval '30 days'`,
     [store.mode]
   )
   return {
