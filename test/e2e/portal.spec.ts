@@ -1,3 +1,4 @@
+import { withVerificationMail } from './verification-mail'
 import { expect, test, type Response as PlaywrightResponse } from '@playwright/test'
 import { defaultPortalSettings } from '../../packages/saas-configuration/shared/settings'
 import { Pool } from 'pg'
@@ -510,6 +511,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
     saved = (await (await page.request.get('/api/admin/portal-settings')).json()).settings
     const settings = {
       ...saved,
+      clients: { ...saved.clients, allowedTypes: ['person', 'organization'] },
       enabledModules: [...new Set([...saved.enabledModules, 'products', 'invoice-products'])]
     }
     const enabled = await page.request.put('/api/admin/portal-settings', { data: { settings } })
@@ -744,8 +746,120 @@ test('subscription publication, client access, cancellation and tenant boundarie
         expect(revoked.ok()).toBeTruthy()
       }
       const path = link.pathname + link.search
+      const guestOptions = {
+        baseURL,
+        viewport: page.viewportSize(),
+        extraHTTPHeaders: { 'x-forwarded-for': headers['x-forwarded-for'] }
+      }
+      await test.step('register and verify a new customer without leaving the selected offer', async () => {
+        const guest = await browser.newPage(guestOptions)
+        const email = 'subscriber-' + suffix + '@example.test'
+        const endpoint = '/api/store/checkout/subscription-client'
+        const company = info.project.name === 'portal-mobile'
+        try {
+          await withVerificationMail(pool, email, async (code) => {
+            await guest.goto(path)
+            const submit = guest.getByRole('button', { name: 'Create account' })
+            await submit.click()
+            await expect(guest.locator('input[autocomplete=given-name]')).toHaveAttribute('aria-invalid', 'true')
+            await guest.locator('input[autocomplete=given-name]').fill('Sam')
+            await guest.locator('input[autocomplete=family-name]').fill('Example')
+            await guest.locator('input[autocomplete=email]').fill(email)
+            await guest.locator('textarea').fill('Teststraat 1, 1234 AB Amsterdam')
+            await guest.locator('textarea').blur()
+            await expect(guest.locator('textarea')).not.toHaveAttribute('aria-invalid', 'true')
+            await guest.getByRole('button', { name: 'Country' }).click()
+            await guest.getByRole('option', { name: 'Netherlands (NL)', exact: true }).click()
+            await expect(guest.getByRole('button', { name: 'Country' })).toContainText('Netherlands (NL)')
+            if (company) {
+              await guest.getByRole('button', { name: 'Buying as a company?' }).click()
+              await guest.locator('[autocomplete=organization]').click()
+              await guest.locator('[autocomplete=organization]').fill('Studio Example')
+              await guest.getByLabel('VAT number').fill('NL123456789B01')
+            }
+            const password = guest.locator('[autocomplete=new-password]')
+            await guest.getByRole('button', { name: /Already have an account/ }).click()
+            await expect(guest.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+            await guest.getByRole('button', { name: 'Back to checkout' }).click()
+            await expect(guest.locator('input[autocomplete=email]')).toHaveValue(email)
+            await expect(guest.locator('textarea')).toHaveValue('Teststraat 1, 1234 AB Amsterdam')
+            await expect(guest.getByRole('button', { name: 'Country' })).toContainText('Netherlands (NL)')
+            await password.click()
+            await password.fill('Portal-e2e-password-2026!')
+            await password.blur()
+            await expect(password).not.toHaveAttribute('aria-invalid', 'true')
+            await submit.click()
+            await expect(guest.getByText('Verify Your Email')).toBeVisible()
+            expect((await guest.request.post(endpoint, { headers, data: {} })).status()).toBe(401)
+            await expect.poll(code).toMatch(/^\d{6}$/)
+            const otp = guest.locator('input[autocomplete=one-time-code]')
+            const verify = guest.getByRole('button', { name: 'Verify email and continue' })
+            if (info.project.name === 'portal-desktop') {
+              await otp.fill(code() === '000000' ? '111111' : '000000')
+              await verify.click()
+              await expect(guest.getByText('Invalid verification code')).toBeVisible()
+            } else {
+              await guest.route(
+                '/api/auth/email-otp/verify-email',
+                (route) => route.fulfill({ status: 429, json: { message: 'Too many requests' } }),
+                { times: 1 }
+              )
+              await otp.fill(code())
+              await verify.click()
+              await expect(guest.getByText('Too many attempts. Wait a minute and try again.')).toBeVisible()
+            }
+            await otp.fill(code())
+            const profile = guest.waitForResponse((response) => new URL(response.url()).pathname === endpoint, {
+              timeout: 10000
+            })
+            await verify.click()
+            const response = await profile
+            expect(response.ok(), await response.text()).toBeTruthy()
+            const data = response.request().postDataJSON()
+            expect(data).not.toHaveProperty('password')
+            expect(data).not.toHaveProperty('otp')
+            expect(data.billing).toMatchObject({
+              email,
+              name: 'Sam Example',
+              country: 'NL',
+              type: company ? 'organization' : 'person'
+            })
+            await expect(guest).toHaveURL(path)
+            await expect(guest.locator('div.billing-form')).toContainText('Teststraat 1')
+            if (company) {
+              await expect(guest.locator('div.billing-form')).toContainText('NL123456789B01')
+            }
+            await expect(guest.getByRole('button', { name: 'Continue to Stripe' })).toBeDisabled()
+            expect((await guest.request.post(endpoint, { headers, data })).status()).toBe(409)
+            expect(
+              (
+                await guest.request.post(endpoint, {
+                  headers,
+                  data: { ...data, billing: { ...data.billing, email: 'owner@example.test' } }
+                })
+              ).status()
+            ).toBe(403)
+          })
+        } finally {
+          await guest.close()
+          const { rows } = await pool.query(
+            'SELECT organization_id FROM clients.client_profile WHERE invoice_email=$1',
+            [email]
+          )
+          for (const { organization_id: organizationId } of rows) {
+            await pool.query('DELETE FROM member WHERE organization_id=$1', [organizationId])
+            await pool.query('DELETE FROM timesheets.workspace_client WHERE client_organization_id=$1', [
+              organizationId
+            ])
+            await pool.query('DELETE FROM clients.client_module WHERE organization_id=$1', [organizationId])
+            await pool.query('DELETE FROM clients.client_profile WHERE organization_id=$1', [organizationId])
+            await pool.query('DELETE FROM organization WHERE id=$1', [organizationId])
+          }
+          await pool.query('DELETE FROM "user" WHERE email=$1', [email])
+        }
+      })
       await test.step('choose a yearly trial, sign in and confirm within the public checkout', async () => {
-        const guest = await browser.newPage({ baseURL })
+        const guest = await browser.newPage(guestOptions)
         try {
           const privateRequests: string[] = []
           guest.on('request', (request) => {
@@ -771,8 +885,12 @@ test('subscription publication, client access, cancellation and tenant boundarie
           await expect(guest.locator('aside')).toContainText('€120.00 / Year')
           await expect(guest.locator('aside')).toContainText('31 days')
           expect(privateRequests).toEqual([])
+          await guest.getByRole('button', { name: /Already have an account/ }).click()
           await guest.getByRole('textbox', { name: /^Email/ }).fill('owner@example.test')
-          await guest.getByLabel(/^Password/).fill('Portal-e2e-password-2026!')
+          await guest
+            .locator('.checkout-sign-in')
+            .getByLabel(/^Password/)
+            .fill('Portal-e2e-password-2026!')
           await guest.getByRole('button', { name: 'Sign in', exact: true }).click()
           await guest.getByRole('combobox').click()
           await guest.getByRole('option', { name: customer, exact: true }).click()

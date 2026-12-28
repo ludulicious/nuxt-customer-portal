@@ -22,6 +22,22 @@ const slug = String(route.params.slug)
 const back = { path: '/store/' + encodeURIComponent(slug), query: { locale: language } }
 const user = useUserStore()
 const api = useProducts()
+const registrationOpen = useRuntimeConfig().public.portalAuth.registrationMode === 'open'
+const signInOpen = ref(false)
+const registering = ref(false)
+const registrationKey = ref(0)
+watch(
+  () => user.isAuthenticated,
+  (signedIn) => {
+    if (signedIn && signInOpen.value) {
+      signInOpen.value = false
+      registrationKey.value++
+    }
+  }
+)
+const needsProfile = computed(
+  () => registrationOpen && !user.activeOrganizationId && user.myOrganizations?.length === 0
+)
 const [product, session] = await Promise.all([api.catalog(slug, language).catch(() => null), authClient.getSession()])
 await user.setSession(session.data as unknown as AuthSessionResponse | null)
 const offer =
@@ -35,6 +51,8 @@ await refresh()
 
 async function logout() {
   await authClient.signOut()
+  registrationKey.value++
+  signInOpen.value = false
   user.clearUserData()
 }
 </script>
@@ -92,31 +110,53 @@ async function logout() {
         </aside>
         <section class="checkout-form-panel grid gap-5" aria-labelledby="checkout-title">
           <h2 id="checkout-title">{{ t('products.subscriptionCheckout') }}</h2>
-          <div v-if="!user.isAuthenticated" class="billing-form">
+          <div v-if="!user.isAuthenticated && !registrationOpen" class="billing-form">
             <p>{{ t('products.subscriptionSignIn') }}</p>
             <AuthenticationSignInForm embedded :redirect-to="route.fullPath" :redirect-on-success="false" />
           </div>
-          <template v-else>
-            <div class="account-panel my-0!">
-              <div class="account-identity">
-                <div class="min-w-0 wrap-anywhere">
-                  <span>{{ t('products.purchasingAs') }}</span>
-                  <strong>{{ user.currentUser?.email }}</strong>
-                </div>
-                <button type="button" class="text-action" :disabled="busy" @click="logout">
-                  {{ t('products.logout') }}
-                </button>
+          <div v-else-if="!user.isAuthenticated" class="account-panel my-0!">
+            <ProductsCheckoutLogin v-model:open="signInOpen" :disabled="registering" />
+          </div>
+          <div v-else class="account-panel my-0!">
+            <div class="account-identity">
+              <div class="min-w-0 wrap-anywhere">
+                <span>{{ t('products.purchasingAs') }}</span>
+                <strong>{{ user.currentUser?.email }}</strong>
               </div>
-              <fieldset class="px-5 pb-5" :disabled="busy">
-                <OrganizationSwitcher :show-create-button="false" />
-              </fieldset>
+              <button type="button" class="text-action" :disabled="busy || registering" @click="logout">
+                {{ t('products.logout') }}
+              </button>
             </div>
+            <fieldset v-if="!needsProfile && !registering" class="px-5 pb-5" :disabled="busy">
+              <OrganizationSwitcher :show-create-button="false" />
+            </fieldset>
+          </div>
+          <ProductsSubscriptionRegistration
+            v-if="registering || (user.isAuthenticated ? needsProfile : registrationOpen)"
+            v-show="!signInOpen"
+            :key="registrationKey"
+            v-model:busy="registering"
+            :product-id="product.id"
+            :family="offer.family"
+            :version="offer.version"
+          />
+          <template v-else-if="user.isAuthenticated">
             <UAlert v-if="!allowed" color="info" :title="t('products.subscriptionManager')" />
             <div v-else-if="error" class="space-y-3">
               <UAlert color="error" :title="error" />
               <UButton variant="outline" :disabled="busy" @click="refresh">{{ t('common.refresh') }}</UButton>
             </div>
             <template v-else-if="selected">
+              <div v-if="account?.billing" class="billing-form">
+                <h3>{{ t('products.billingDetails') }}</h3>
+                <div>
+                  <strong>{{ account.billing.name }}</strong>
+                  <p class="whitespace-pre-line wrap-anywhere">{{ account.billing.address }}</p>
+                  <p v-if="account.billing.vatNumber">
+                    {{ t('products.vatNumber') }} · {{ account.billing.vatNumber }}
+                  </p>
+                </div>
+              </div>
               <UAlert
                 v-if="offer.trialDays && !preview && !trial(selected)"
                 color="warning"

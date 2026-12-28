@@ -12,6 +12,12 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
   const { organizationId } = await manager(event)
   setHeader(event, 'Cache-Control', 'private, no-store')
   const store = await getStore()
+  const [billing] = getQuery(event).plan
+    ? await rows<NonNullable<SubscriptionAccount['billing']>>(
+        'SELECT official_name AS name,address,vat_number AS "vatNumber" FROM clients.client_profile WHERE organization_id=$1 AND archived_at IS NULL',
+        [organizationId]
+      )
+    : []
   const current = await rows<Subscription & { failed: boolean }>(
     `SELECT ${projection},billing_error IS NOT NULL AS failed FROM products.subscription WHERE organization_id=$1 AND mode=$2 ORDER BY family`,
     [organizationId, store.mode]
@@ -23,6 +29,7 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
   ).flat()
   return {
     organizationId,
+    billing,
     mode: store.mode,
     choices,
     overriddenVersions: plans

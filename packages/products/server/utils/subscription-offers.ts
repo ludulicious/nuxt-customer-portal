@@ -26,7 +26,11 @@ export async function offers(store: Store, locale: Locale, selected = '') {
     )
   ).flat()
 }
-export async function selectedOffer(input: z.infer<typeof selection>, store: Store, tx: PoolClient) {
+export async function selectedOffer(
+  input: Pick<z.infer<typeof selection>, 'family' | 'productId' | 'version'>,
+  store: Store,
+  tx: PoolClient
+) {
   const [active] = await rows<Store>(
     'SELECT * FROM products.store WHERE organization_id=$1 AND enabled AND mode=$2 FOR SHARE',
     [store.organization_id, store.mode],

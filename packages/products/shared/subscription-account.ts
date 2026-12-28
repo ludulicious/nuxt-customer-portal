@@ -16,6 +16,7 @@ export interface AccountPlan {
   failed: boolean
 }
 export interface SubscriptionAccount {
+  billing?: { name: string; address: string | null; vatNumber: string | null }
   organizationId: string
   plans: Terms[]
   overriddenVersions?: string[]

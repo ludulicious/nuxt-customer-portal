@@ -1,4 +1,5 @@
 import { planSchema } from './subscriptions'
+import { countryCodes } from './countries'
 import { z } from 'zod'
 import { checkoutFormSubmissionSchema } from './checkout-forms'
 import { purchasedLinksSchema, type PurchasedLink } from './links'
@@ -237,6 +238,13 @@ export const billingSchema = z
       c.addIssue({ code: 'custom', path: ['company'], message: 'Company name is required' })
     }
   })
+export const subscriptionBillingSchema = billingSchema.safeExtend({
+  firstName: text(80).min(1),
+  lastName: text(80).min(1),
+  clientId: z.literal('').optional(),
+  country: z.string().refine((value) => countryCodes.includes(value))
+})
+export type CheckoutBilling = z.infer<typeof billingSchema>
 export const checkoutSchema = z.object({
   checkoutForm: checkoutFormSubmissionSchema.optional(),
   paymentMethod: z.enum(['online', 'invoice']).optional(),

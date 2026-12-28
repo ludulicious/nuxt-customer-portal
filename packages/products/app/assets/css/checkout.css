@@ -63,23 +63,6 @@
   color: #b91c1c;
   font-weight: 600;
 }
-.buyer-type-link {
-  width: fit-content;
-  cursor: pointer;
-  color: var(--checkout-muted);
-  text-underline-offset: 3px;
-  transition: color 150ms ease;
-}
-.buyer-type-link:hover {
-  color: var(--checkout-display);
-  text-decoration: underline;
-}
-.buyer-type-link:focus-visible {
-  color: var(--checkout-display);
-  text-decoration: underline;
-  outline: 2px solid var(--checkout-focus);
-  outline-offset: 4px;
-}
 .sandbox-alert {
   position: relative;
 }
@@ -290,7 +273,7 @@ h3 {
   border-radius: var(--checkout-radius);
   background: var(--checkout-surface);
 }
-.sign-in-toggle,
+:deep(.sign-in-toggle),
 .account-identity {
   width: 100%;
   display: flex;
@@ -300,31 +283,31 @@ h3 {
   padding: 18px 20px;
   text-align: left;
 }
-.sign-in-toggle {
+:deep(.sign-in-toggle) {
+  cursor: pointer;
   color: var(--checkout-display);
   font-weight: 700;
 }
-.sign-in-toggle:hover {
+:deep(.sign-in-toggle:hover) {
   background: var(--checkout-paper);
 }
-.sign-in-toggle:active,
+:deep(.sign-in-toggle:active),
 .text-action:active {
   color: var(--checkout-action);
 }
-.sign-in-toggle:disabled,
+:deep(.sign-in-toggle:disabled),
 .text-action:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
-.sign-in-toggle:focus-visible,
+:deep(.sign-in-toggle:focus-visible),
 button:focus-visible,
 a:focus-visible {
   outline: 3px solid var(--checkout-focus);
   outline-offset: 3px;
 }
-.sign-in-body {
+:deep(.sign-in-body) {
   padding: 4px 20px 24px;
-  border-top: 1px solid var(--checkout-border);
 }
 /* Hallmark · component: embedded sign-in · genre: editorial · theme: host checkout
  * states: default · hover · focus · active · disabled · loading · error · success
@@ -410,11 +393,6 @@ a:focus-visible {
 .account-identity strong {
   color: var(--checkout-display);
 }
-.field-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-}
 .checkout-note {
   margin: 0;
   font-size: 0.82rem;
@@ -477,9 +455,6 @@ a:focus-visible {
   .checkout-logo {
     max-width: 145px;
     max-height: 48px;
-  }
-  .field-grid {
-    grid-template-columns: minmax(0, 1fr);
   }
   .order-product {
     grid-template-columns: 72px minmax(0, 1fr);

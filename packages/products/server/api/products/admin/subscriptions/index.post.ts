@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
         conflict()
       }
       if (action === 'assign') {
-        const terms = await selectedOffer({ ...input, choices: {} }, store, tx)
+        const terms = await selectedOffer(input, store, tx)
         if (input.amount !== null && terms.interval !== 'free') {
           terms.amount = input.amount
         }

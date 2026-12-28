@@ -34,7 +34,11 @@ ARR annualizes renewable active plans without scheduled termination, using the a
 
 ## Customer self-service
 
-Visitors can open **Review terms** on a public subscription page without signing in. Choose **Subscribe** beside a price or **Join free** for a free plan. The public checkout at `/store/checkout/<slug>` shows the chosen price, interval, tax treatment and trial terms. Sign in on that page and select a client account you manage. The portal verifies the offer and trial eligibility before asking for confirmation. A paid plan continues to Stripe for billing details. A free plan activates after confirmation. Existing links to `/subscriptions` still open the signed-in portal.
+Visitors can open **Review terms** on a public subscription page without signing in. Choose **Subscribe** beside a price or **Join free** for a free plan. The public checkout at `/store/checkout/<slug>` shows the chosen price, interval, tax treatment and trial terms. Existing links to `/subscriptions` still open the signed-in portal.
+
+- When portal registration is open, a new customer fills in the regular checkout billing fields, chooses a password and enters the six-digit email code on the same page. The portal creates the first client profile for the verified account using the client types enabled in portal settings. The customer owns this new profile. An outstanding invitation must be accepted before continuing with that client.
+- Returning customers can sign in on the page and select a client account they manage. **Back to checkout** restores the billing form with the details entered so far. Checkout shows its saved billing details. With registration disabled or restricted to invitations, checkout only offers sign-in.
+- Creating the profile does not start a subscription. The portal checks the selected offer and trial eligibility again. The customer reviews the terms and confirms. Free plans activate immediately after confirmation. Stripe collects the final billing address and payment details for paid plans.
 
 Client owners and administrators open Purchases → Subscriptions. Confirm the organization, billing interval, rights, tax treatment and first payment before continuing to Stripe. Card updates use a hosted setup session. Changes with a higher annualized rate show a short-lived proration preview. Other paid changes are scheduled at the boundary. Payment and invoice links belong to the selected organization. Reload after checkout if the webhook has not arrived.
 
@@ -85,7 +89,7 @@ All issues are on one branch. Test at the branch tip for the complete UI. Indivi
 | #292  | In Stripe test mode verify signed webhooks, one invoice per renewal, credit notes, payment failure and recovery.                    | Signature tests and simulated Stripe reconciliation with PostgreSQL   |
 | #293  | Check first charge, reminders and cancellation before a 31-day trial ends.                                                          | Simulated time, eligibility and reconciliation fixtures               |
 | #294  | Review, confirm and cancel as an owner. Check access as a member.                                                                   | Desktop and mobile Playwright tests and upgrade preview fixtures      |
-| #295  | Use an external link after a price edit. Review the current offer and currency before checkout.                                     | Public projection, stale version and authentication checks            |
+| #295  | Test sign-up, a wrong code, verification, returning customer sign-in and an old link after a price change.                          | Public projection, stale version and authentication checks            |
 | #296  | Run with no extension, then supply monthly metrics on an annual plan.                                                               | Monthly boundary, concurrent threshold and unavailable provider tests |
 | #297  | Run fresh and upgrade verification before releasing.                                                                                | Release workflow, portal doctor, build and E2E tests                  |
 
