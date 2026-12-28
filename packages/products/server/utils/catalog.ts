@@ -448,7 +448,8 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
             `SELECT COALESCE(NULLIF(data->'content'->($3::text)->>'title',''),slug) AS title
                FROM products.product WHERE store_id=$1 AND data->'subscription'->>'fallback'=$2 AND data->>'status'<>'archived'
              UNION SELECT data->'terms'->>'title' AS title FROM products.subscription
-               WHERE data->'terms'->>'fallback'=$2 AND data->>'status' NOT IN ('cancelled','expired')
+               WHERE data->>'status' NOT IN ('cancelled','expired')
+                 AND (data->'terms'->>'fallback'=$2 OR data->'scheduled'->'terms'->>'fallback'=$2 OR data->'upgrade'->>'fallback'=$2)
              ORDER BY title`,
             [storeId, existing.data.slug, store.default_locale]
           )

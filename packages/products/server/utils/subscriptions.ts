@@ -36,6 +36,10 @@ export async function resolveTerms(store: Store, productId: string, version: str
   return terms
 }
 export async function fallbackOffer(terms: Terms, store: Store, tx: PoolClient) {
+  await tx.query('SELECT id FROM products.product WHERE store_id=$1 AND slug=$2 FOR SHARE', [
+    store.organization_id,
+    terms.fallback
+  ])
   const product = await getProduct(store.organization_id, terms.fallback, true, tx)
   const [target] = productTerms(product, { ...store, enabled: true }, store.default_locale)
   if (!target || target.family !== terms.family || target.interval !== 'free') {

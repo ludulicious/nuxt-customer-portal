@@ -20,3 +20,19 @@ test('trial cancellation replaces rights once, retaining trial history', () => {
   assert.equal(applyBoundary(free, end + 1), null)
   assert.throws(() => freeAgreement(free, example.terms, end))
 })
+
+test('paid cancellation applies only a compatible free snapshot, or ends without fallback', () => {
+  const end = Date.parse(example.end!)
+  const terms = { ...example.terms, interval: 'free' as const, amount: 0, rights: ['basic'] }
+  const scheduled = { at: example.end!, terms, choices: { workspace: 'one' } }
+  const paid = { ...example, scheduled }
+  assert.equal(applyBoundary(paid, end - 1), null)
+  const free = applyBoundary(paid, end)!
+  assert.deepEqual(free.terms.rights, ['basic'])
+  assert.equal(free.start, new Date(end).toISOString())
+  assert.equal(applyBoundary(free, end), null)
+  assert.equal(applyBoundary({ ...paid, scheduled: { ...scheduled, terms: null } }, end)?.status, 'cancelled')
+  for (const invalid of [{ family: 'other' }, { trialDays: 1 }, { fallback: 'recursive' }, { amount: 10 }]) {
+    assert.throws(() => freeAgreement(paid, { ...terms, ...invalid }, end))
+  }
+})

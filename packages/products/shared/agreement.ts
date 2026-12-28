@@ -97,7 +97,13 @@ export function lifecycle(
 }
 
 export function freeAgreement(previous: Agreement | undefined, terms: Terms, now: number): Agreement {
-  if (terms.interval !== 'free' || terms.amount !== 0 || terms.trialDays) {
+  if (
+    terms.interval !== 'free' ||
+    terms.amount !== 0 ||
+    terms.trialDays ||
+    terms.fallback ||
+    (previous && previous.terms.family !== terms.family)
+  ) {
     throw new Error('Invalid free plan')
   }
   return {

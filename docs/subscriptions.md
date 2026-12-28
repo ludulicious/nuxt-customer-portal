@@ -6,7 +6,7 @@ The primary amount uses the existing versioned Store price. Additional annual am
 
 ## Agreements and integrations
 
-Subscriptions ship in the Products layer and follow its module switch, migration runner and minute reconciliation task. The unique key is client organization, Store mode and family. Revisions retain actors and previous and resulting terms, including a version digest, scheduled changes and trial use. Access ends at the exclusive UTC end timestamp. Pending and suspended plans have no rights.
+Subscriptions ship in the Products layer and follow its module switch, migration runner and minute reconciliation task. The unique key is client organization, Store mode and family. Revisions retain actors and previous and resulting terms, including a version digest, scheduled changes and trial use. Access ends at the exclusive UTC end timestamp. Suspension removes access. A pending upgrade from Free retains only the previous free rights until checkout settles. Other pending assignments grant no access.
 
 Server plugins can call `organizationRights({organizationId,mode,family})` with a verified scope, or `registerSubscriptionExtension(name, { validate, changed })` from the products server utility `subscriptions`. Validate before voluntary changes. Consume ordered changes idempotently by event ID. A transaction records each pending recipient with the change and a failed recipient retries independently. A crash between delivery and acknowledgement can replay an ID. Keep callbacks short.
 
