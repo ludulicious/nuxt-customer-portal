@@ -8,7 +8,12 @@ import type { CheckoutAppearance } from './checkout-appearance'
 export type { CheckoutAppearance } from './checkout-appearance'
 
 export type Locale = 'en' | 'nl'
+export interface RightLabel {
+  right: string
+  label: string
+}
 export interface ProductCopy {
+  rightLabels?: RightLabel[]
   title: string
   subtitle?: string
   buyButtonLabel?: string
@@ -234,6 +239,7 @@ export interface CatalogProduct {
     interval: 'month' | 'year' | 'free'
     taxBehavior: 'inclusive' | 'exclusive'
     rights: string[]
+    benefits: string[]
     trialDays: number
     requireCard: boolean
     renew: boolean

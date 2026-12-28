@@ -315,6 +315,23 @@ watch(
     }
   }
 )
+if (props.section === 'basic' || props.section === 'all') {
+  watch(
+    () => state.subscription?.rights,
+    (rights) => {
+      if (!rights) {
+        return
+      }
+      for (const language of ['en', 'nl'] as const) {
+        const copy = state.content[language]
+        copy.rightLabels = [...new Set(rights)].map(
+          (right) => copy.rightLabels?.find((item) => item.right === right) ?? { right, label: '' }
+        )
+      }
+    },
+    { immediate: true }
+  )
+}
 const initialStateSnapshot = JSON.stringify(toRaw(state))
 watch(
   () => JSON.stringify(state),
@@ -640,11 +657,21 @@ function removeFile(id: string, index: number) {
                 :name="`content.${item.value}.description`"
                 :label="t('products.description')"
                 :help="t('products.markdownHelp')"
-                ><PortalMarkdownEditor
-                  v-model="state.content[item.value].description"
-                  :rows="15"
-                  class="w-full" /></UFormField
-              ><UFormField :name="`nextSteps.${item.value}`" :label="t('products.nextSteps')"
+                ><PortalMarkdownEditor v-model="state.content[item.value].description" :rows="15" class="w-full"
+              /></UFormField>
+              <fieldset v-if="state.subscription && state.content[item.value].rightLabels?.length" class="space-y-3">
+                <legend class="font-semibold">{{ t('products.includedRights') }}</legend>
+                <p class="text-sm text-muted">{{ t('products.rightLabelsHelp') }}</p>
+                <UFormField
+                  v-for="(entry, index) in state.content[item.value].rightLabels"
+                  :key="entry.right"
+                  :name="`content.${item.value}.rightLabels.${index}.label`"
+                  :label="entry.right"
+                >
+                  <UInput v-model="entry.label" :maxlength="200" class="w-full" />
+                </UFormField>
+              </fieldset>
+              <UFormField :name="`nextSteps.${item.value}`" :label="t('products.nextSteps')"
                 ><UTextarea v-model="state.nextSteps[item.value]" class="w-full"
               /></UFormField>
             </div>

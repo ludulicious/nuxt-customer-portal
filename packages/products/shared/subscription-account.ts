@@ -8,6 +8,7 @@ export interface PlanChoice {
 export interface AccountPlan {
   usage: import('./subscription-usage').Summary[]
   rights: string[]
+  benefits: string[]
   family: string
   revision: number
   data: Omit<Agreement, 'billing' | 'previousFree'>

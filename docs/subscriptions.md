@@ -2,6 +2,8 @@
 
 In Store → Products create a Subscription. Use the same lower-case family code (for example `maintenance`) for mutually exclusive plans. Add localized titles, descriptions, category and media as for a service. Set the full monthly or yearly amount for each Store currency. Enter each annual total separately. Switching intervals retains the other prices for later editing, even after saving. Only the selected intervals appear on the public page, alongside localized descriptions, images, tax treatment and trial terms. Configure rights as comma-separated names, renewal, changes and optional trial days. Free plans have no trial. Publish using the normal checklist and archive to retire.
 
+After saving the rights, select a language in **Product Information**, edit the product and fill in **What’s included**. Repeat for the other language. Each description is stored with the product copy in the database and matched by the exact right, including any limit. A missing translation falls back to the other language, then to the original right. Updating descriptions leaves access and offer links intact. New agreements retain the descriptions shown at signup.
+
 The primary amount uses the existing versioned Store price. Additional annual amounts and options live in product JSON. Each agreement snapshots the selected interval and terms. Existing orders and one-time products require no conversion. Server plugins may register additional checks with `registerPlanValidator` from the products server utility `plan-options`.
 
 ## Agreements and integrations
@@ -53,7 +55,7 @@ for (const item of (await response.json()).items) {
 }
 ```
 
-Use the supplied URL unchanged through login and organization selection. A link selects terms for review and never authorizes payment. On conflict reload the catalogue. Never replace a missing interval with a different price.
+Display each offer’s `benefits` as plain text in the storefront. Keep `rights` for integrations. Use the supplied URL unchanged through login and organization selection. A link selects terms for review and never authorizes payment. On conflict reload the catalogue. Never replace a missing interval with a different price.
 
 ## Optional usage
 

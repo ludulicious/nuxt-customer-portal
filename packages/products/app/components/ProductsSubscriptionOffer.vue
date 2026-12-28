@@ -66,10 +66,10 @@ const images = computed(() => {
         <p v-else-if="terms.trialDays">{{ t('products.sub_trialCancel') }}</p>
         <p v-if="terms.interval !== 'free' && terms.renew">{{ t('products.cancelRenewal') }}</p>
         <p>{{ t(terms.changes ? 'products.planChangesAllowed' : 'products.planChangesDisabled') }}</p>
-        <template v-if="terms.rights.length">
+        <template v-if="terms.benefits.length">
           <p class="font-semibold">{{ t('products.includedRights') }}</p>
           <ul class="list-disc ps-5">
-            <li v-for="right in terms.rights" :key="right">{{ right }}</li>
+            <li v-for="(benefit, index) in terms.benefits" :key="index">{{ benefit }}</li>
           </ul>
         </template>
       </details>

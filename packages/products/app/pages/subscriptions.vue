@@ -5,6 +5,7 @@ import type { SubscriptionAccount, AccountPlan, ChangePreview } from '../../shar
 import { nextCharge } from '../../shared/subscription-account'
 import { trialLength } from '../../shared/subscription-trial'
 import { formatMoney } from '../../shared/money'
+import { subscriptionBenefits } from '../../shared/subscription-benefits'
 
 const { activeOrganizationId, activeOrganizationRole, activeOrganizationType } = usePortalSession()
 const { t, locale } = useI18n()
@@ -215,7 +216,7 @@ await refresh()
             <UBadge>{{ t(`products.sub_${s.data.status}`) }}</UBadge>
           </div>
           <p>
-            {{ price(s.data.terms) }}<span v-if="s.rights.length"> · {{ s.rights.join(' · ') }}</span>
+            {{ price(s.data.terms) }}<span v-if="s.benefits.length"> · {{ s.benefits.join(' · ') }}</span>
           </p>
           <ProductsSubscriptionUsage :metrics="s.usage" />
           <p v-if="s.data.end">
@@ -277,14 +278,20 @@ await refresh()
                   · {{ t(`products.${preview.target.taxBehavior}`) }}</span
                 >
               </p>
-              <p>{{ preview.target?.rights.join(' · ') }}</p>
+              <ul v-if="preview.target?.rights.length" class="list-disc ps-5">
+                <li v-for="(benefit, index) in subscriptionBenefits(preview.target, locale)" :key="index">
+                  {{ benefit }}
+                </li>
+              </ul>
             </template>
             <template v-else>
               <p>
                 {{ price(selected)
                 }}<span v-if="selected.interval !== 'free'"> · {{ t(`products.${selected.taxBehavior}`) }}</span>
               </p>
-              <p v-if="selected.rights.length">{{ selected.rights.join(' · ') }}</p>
+              <ul v-if="selected.rights.length" class="list-disc ps-5">
+                <li v-for="(benefit, index) in subscriptionBenefits(selected, locale)" :key="index">{{ benefit }}</li>
+              </ul>
               <p v-if="trial(selected)">
                 {{
                   t('products.sub_conversion', {
@@ -324,7 +331,7 @@ await refresh()
             <p class="my-3 text-xl">{{ price(p) }}</p>
             <p v-if="p.interval !== 'free'" class="text-sm text-muted">{{ t(`products.${p.taxBehavior}`) }}</p>
             <ul class="my-3 list-disc pl-5">
-              <li v-for="right in p.rights" :key="right">{{ right }}</li>
+              <li v-for="(benefit, index) in subscriptionBenefits(p, locale)" :key="index">{{ benefit }}</li>
             </ul>
             <p v-if="trial(p) && !isChange(p)">{{ t('products.sub_trial', { days: trial(p) }) }}</p>
             <UButton v-if="selectable(p)" class="mt-3" :disabled="busy" @click="review(p)">{{

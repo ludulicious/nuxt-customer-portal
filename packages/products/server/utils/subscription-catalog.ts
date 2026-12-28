@@ -3,12 +3,14 @@ import type { Product, Locale } from '../../shared/types'
 import type { Store } from './access'
 import type { Terms } from '../../shared/agreement'
 import { planPrices } from '../../shared/subscriptions'
+import { planLabels, subscriptionBenefits } from '../../shared/subscription-benefits'
 
 export function productTerms(product: Product, store: Store, locale: Locale): Terms[] {
   const p = product.subscription
   if (!p || product.type !== 'subscription' || product.status !== 'published' || !store.enabled) {
     return []
   }
+  const rightLabels = planLabels(product.content, p.rights)
   const settings = {
     family: p.family,
     rights: p.rights,
@@ -29,6 +31,7 @@ export function productTerms(product: Product, store: Store, locale: Locale): Te
       return {
         ...settings,
         ...price,
+        rightLabels,
         version,
         taxCode: product.taxCode,
         title: product.content[locale].title || product.content[store.default_locale].title,
@@ -47,6 +50,7 @@ export function publicPlans(product: Product, store: Store, locale: Locale, orig
       interval: t.interval,
       taxBehavior: t.taxBehavior,
       rights: t.rights,
+      benefits: subscriptionBenefits(t, locale),
       trialDays: t.trialDays,
       requireCard: t.requireCard,
       renew: t.renew,

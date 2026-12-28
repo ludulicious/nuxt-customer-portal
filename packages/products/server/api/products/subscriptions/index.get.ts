@@ -1,5 +1,6 @@
 import { subscriptionUsage } from '../../../utils/subscription-usage'
 import { effectiveRights } from '../../../../shared/agreement'
+import { subscriptionBenefits } from '../../../../shared/subscription-benefits'
 import { manager, projection, subscriptionExtensions } from '../../../utils/subscriptions'
 import { getStore } from '../../../utils/access'
 import { offers } from '../../../utils/subscription-offers'
@@ -15,7 +16,8 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
     `SELECT ${projection},billing_error IS NOT NULL AS failed FROM products.subscription WHERE organization_id=$1 AND mode=$2 ORDER BY family`,
     [organizationId, store.mode]
   )
-  const plans = await offers(store, getQuery(event).locale === 'nl' ? 'nl' : 'en', String(getQuery(event).plan || ''))
+  const locale = getQuery(event).locale === 'nl' ? 'nl' : 'en'
+  const plans = await offers(store, locale, String(getQuery(event).plan || ''))
   const choices = (
     await Promise.all([...subscriptionExtensions.values()].map((e) => e.choices?.(organizationId) ?? []))
   ).flat()
@@ -42,12 +44,16 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
       current.map(async (record) => {
         const { family, revision, data, failed } = record
         const { billing, previousFree, ...safe } = data
+        const rights = effectiveRights(data)
+        const source = data.status === 'pending' && previousFree ? previousFree.terms : data.terms
+        const rightLabels = source.rightLabels ?? plans.find((p) => p.productId === source.productId)?.rightLabels
         return {
           family,
           revision,
           data: safe,
           failed,
-          rights: effectiveRights(data),
+          rights,
+          benefits: subscriptionBenefits({ rights, rightLabels }, locale),
           usage: await subscriptionUsage(record),
           canPay: !!billing?.remote
         }

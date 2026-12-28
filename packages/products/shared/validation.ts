@@ -10,6 +10,10 @@ import { checkoutAppearanceSchema, defaultCheckoutAppearance } from './checkout-
 export const localeSchema = z.enum(portalLanguageCodes).default('en')
 const text = (max: number) => z.string().trim().max(max)
 const copy = z.object({
+  rightLabels: z
+    .array(z.object({ right: text(100).min(1), label: text(200) }))
+    .max(100)
+    .optional(),
   title: text(200),
   subtitle: text(200).default(''),
   buyButtonLabel: text(80).default(''),

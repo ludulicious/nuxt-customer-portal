@@ -1,4 +1,5 @@
 import type { Plan } from './subscriptions'
+import type { Locale, RightLabel } from './types'
 
 export const states = [
   'free',
@@ -12,6 +13,7 @@ export const states = [
 ] as const
 export type Status = (typeof states)[number]
 export interface Terms extends Omit<Plan, 'annual' | 'intervals' | 'options' | 'inactivePrices'> {
+  rightLabels?: Partial<Record<Locale, RightLabel[]>>
   fallbackTerms?: Terms
   productId: string
   version: string

@@ -588,17 +588,33 @@ test('subscription publication, client access, cancellation and tenant boundarie
     const fallbacks = '/api/products/admin/fallbacks'
     expect(await (await page.request.get(fallbacks)).json()).toContainEqual({ id, slug: family, family, title: family })
     // Serve fixture bytes without provisioning an external media bucket.
-    await page.route('**/api/store/media/' + family, (route) =>
-      route.fulfill({
-        contentType: 'image/svg+xml',
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15"/></svg>'
-      })
+    await page.route(
+      (url) =>
+        url.pathname === '/api/store/media/' + family ||
+        url.pathname === '/api/products/admin/products/' + id + '/images/' + family,
+      (route) =>
+        route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15"/></svg>'
+        })
     )
+    await test.step('save a customer description separately from the access code', async () => {
+      await page.goto('/admin/products/' + id)
+      await page.getByRole('button', { name: 'Edit product information' }).click()
+      await page.getByRole('textbox', { name: 'Support', exact: true }).fill('Get help from our team')
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page.getByText('Get help from our team', { exact: true })).toBeVisible()
+      const { plans } = await (await page.request.get('/api/store/product/' + family)).json()
+      expect(plans[0].rights).toEqual(['Support'])
+      expect(plans[0].benefits).toEqual(['Get help from our team'])
+    })
     await page.goto('/store/' + family)
     await expect(page.getByText('Maintenance', { exact: true })).toBeVisible()
     await expect(page.getByRole('img', { name: family })).toHaveJSProperty('naturalWidth', 32)
     await expect(page.getByRole('heading', { name: family })).toBeVisible()
     await expect(page.getByText(copy.description)).toBeVisible()
+    await page.locator('aside summary').click()
+    await expect(page.locator('aside details li')).toHaveText('Get help from our team')
     await expect(page.getByRole('link', { name: /Join free/ })).toHaveAttribute('href', /subscriptions.*version=/)
     await page.goto('/admin/products/subscriptions')
     await expect(page.getByRole('heading', { name: 'Subscriptions' })).toBeVisible()
@@ -618,6 +634,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
     })
     expect(denied.status()).toBe(409)
     await page.goto('/subscriptions?plan=' + id + '&version=' + plan.version)
+    await expect(page.locator('main form')).toContainText('Get help from our team')
     await page.getByRole('checkbox', { name: /I agree/ }).click()
     await page.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Cancel subscription' })).toBeVisible()
@@ -674,7 +691,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
     expect(assigned.ok(), await assigned.text()).toBeTruthy()
     await switchTo(customer)
     await page.reload()
-    await expect(page.getByText('Free · Support · Priority', { exact: true })).toBeVisible()
+    await expect(page.getByText('Free · Get help from our team · Priority', { exact: true })).toBeVisible()
     await test.step('review a pinned yearly trial through the external catalog and organization switcher', async () => {
       const paidCopy = { ...copy, title: paid }
       const paidProduct = {
