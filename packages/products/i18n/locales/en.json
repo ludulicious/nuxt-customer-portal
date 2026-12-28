@@ -1094,6 +1094,7 @@
     "subscriptionManager": "Choose a client account where you’re an owner or admin to continue.",
     "subscriptionUnavailable": "You can’t start this plan with the selected account. Check your current subscription or choose another account.",
     "subscriptionReady": "Your subscription has been updated.",
+    "startTrial": "Start free trial",
     "continueToStripe": "Continue to Stripe",
     "trialNotAvailable": "This account isn’t eligible for a free trial. Payment starts immediately.",
     "freeActivation": "Free access starts when you confirm. You can cancel under Subscriptions.",

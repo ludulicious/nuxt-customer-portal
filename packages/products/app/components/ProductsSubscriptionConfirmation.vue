@@ -73,7 +73,9 @@ const { account, busy, cancelling, date, execute, preview, price, reset, schema,
             checkout && !preview
               ? selected.interval === 'free'
                 ? 'products.joinFree'
-                : 'products.continueToStripe'
+                : trial(selected) && !selected.requireCard
+                  ? 'products.startTrial'
+                  : 'products.continueToStripe'
               : 'products.sub_confirm'
           )
         }}</UButton

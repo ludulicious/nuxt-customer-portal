@@ -50,7 +50,7 @@ export async function subscriptionCustomer(
      ORDER BY e.created_at DESC LIMIT 1`,
     [buyer.organizationId, mode, buyer.userId, currency]
   )
-  if (previous) {
+  if (previous?.customer) {
     const existing = await stripe.customers.retrieve(previous.customer, { expand: ['tax'] }).catch((error) => {
       if (error.code !== 'resource_missing') {
         throw error

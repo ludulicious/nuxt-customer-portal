@@ -1094,6 +1094,7 @@
     "subscriptionManager": "Kies een klantaccount waarvan je eigenaar of beheerder bent om verder te gaan.",
     "subscriptionUnavailable": "Je kunt dit abonnement niet afsluiten met het gekozen account. Bekijk je huidige abonnement of kies een ander account.",
     "subscriptionReady": "Je abonnement is bijgewerkt.",
+    "startTrial": "Gratis proefperiode starten",
     "continueToStripe": "Verder naar Stripe",
     "trialNotAvailable": "Voor dit account geldt geen gratis proefperiode. Je betaalt direct.",
     "freeActivation": "Je krijgt gratis toegang zodra je bevestigt. Je kunt opzeggen via Abonnementen.",

@@ -1,3 +1,4 @@
+import { trialLength } from '../../shared/subscription-trial'
 import type Stripe from 'stripe'
 import type { PoolClient } from 'pg'
 import type { Agreement, PortalBilling, Subscription, Terms } from '../../shared/agreement'
@@ -56,6 +57,35 @@ export async function paymentProfile(store: Store, buyer: CheckoutBuyer): Promis
   }
 }
 
+function activateTrial(data: Agreement, now: number) {
+  const days = trialLength(data.terms, data)
+  if (!days || (data.terms.requireCard && !data.billing?.portal?.method)) conflict()
+  data.status = 'trialing'
+  data.trialUsed = true
+  data.start = new Date(now).toISOString()
+  data.end = new Date(now + days * 86400000).toISOString()
+  delete data.previousFree
+}
+
+export function verifiedMethod(session: Stripe.Checkout.Session, record: Subscription) {
+  const setup = session.setup_intent
+  if (
+    session.mode !== 'setup' ||
+    session.status !== 'complete' ||
+    session.metadata?.portalPayment !== record.id ||
+    session.livemode !== live(record.mode) ||
+    providerId(session.customer) !== record.data.billing?.customer ||
+    !setup ||
+    typeof setup === 'string' ||
+    setup.status !== 'succeeded' ||
+    setup.livemode !== session.livemode ||
+    providerId(setup.customer) !== record.data.billing?.customer ||
+    setup.metadata?.portalPayment !== record.id
+  )
+    conflict()
+  return providerId(setup.payment_method) ?? conflict()
+}
+
 export async function startPayment(
   stripe: Stripe,
   data: Agreement,
@@ -65,30 +95,39 @@ export async function startPayment(
   buyer: CheckoutBuyer
 ) {
   const t = data.terms
-  if (t.trialDays && !data.trialUsed) conflict('Trial setup required')
+  const trial = trialLength(t, data)
   const profile = await paymentProfile(store, buyer)
+  if (trial && !t.requireCard) {
+    data.billing = { checkout: 'trial:' + key, payer: buyer.userId, portal: profile }
+    activateTrial(data, Date.now())
+    return null
+  }
   const customer = await subscriptionCustomer(stripe, store.mode, buyer, t.currency, key)
   const metadata = { portalPayment: id, version: t.version }
   const session = await stripe.checkout.sessions.create(
     {
-      mode: 'payment',
       customer: customer.id,
       client_reference_id: id,
       metadata,
       payment_method_types: ['card'],
       billing_address_collection: 'auto',
-      invoice_creation: { enabled: false },
-      payment_intent_data: { metadata, setup_future_usage: t.renew ? 'off_session' : undefined },
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: t.currency.toLowerCase(),
-            unit_amount: totals(t, profile).total,
-            product_data: { name: t.title }
-          }
-        }
-      ],
+      ...(trial
+        ? { mode: 'setup' as const, currency: t.currency.toLowerCase(), setup_intent_data: { metadata } }
+        : {
+            mode: 'payment' as const,
+            invoice_creation: { enabled: false },
+            payment_intent_data: { metadata, setup_future_usage: t.renew ? 'off_session' : undefined },
+            line_items: [
+              {
+                quantity: 1,
+                price_data: {
+                  currency: t.currency.toLowerCase(),
+                  unit_amount: totals(t, profile).total,
+                  product_data: { name: t.title }
+                }
+              }
+            ]
+          }),
       success_url: storeOrigin() + '/subscriptions?payment=return&family=' + encodeURIComponent(t.family),
       cancel_url: storeOrigin() + '/subscriptions?payment=cancelled'
     },
@@ -161,10 +200,13 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
 async function initialPayment(stripe: Stripe, tx: PoolClient, record: Subscription) {
   const data = record.data
   const billing = data.billing!
-  const session = await stripe.checkout.sessions.retrieve(billing.checkout, { expand: ['payment_intent'] })
+  const trial = trialLength(data.terms, data)
+  const session = await stripe.checkout.sessions.retrieve(billing.checkout, {
+    expand: [trial ? 'setup_intent' : 'payment_intent']
+  })
   if (
     session.id !== billing.checkout ||
-    session.mode !== 'payment' ||
+    session.mode !== (trial ? 'setup' : 'payment') ||
     session.livemode !== live(record.mode) ||
     session.metadata?.portalPayment !== record.id ||
     session.metadata.version !== data.terms.version ||
@@ -173,7 +215,13 @@ async function initialPayment(stripe: Stripe, tx: PoolClient, record: Subscripti
     conflict()
   if (session.status === 'expired')
     return data.previousFree ?? { ...data, status: 'expired' as const, billing: undefined }
-  if (session.status !== 'complete' || session.payment_status !== 'paid') return null
+  if (session.status !== 'complete') return null
+  if (trial) {
+    billing.portal!.method = verifiedMethod(session, record)
+    activateTrial(data, Date.now())
+    return data
+  }
+  if (session.payment_status !== 'paid') return null
   const intent = session.payment_intent
   if (!intent || typeof intent === 'string') conflict()
   return paid(tx, record, intent, data.terms, new Date(intent.created * 1000).toISOString())
@@ -195,8 +243,8 @@ export async function collectPayment(
     return next ? { ...next, billing: undefined } : null
   }
   if (data.status === 'past_due') return applyBoundary(data, now)
-  if (data.status !== 'active') return null
-  if (!data.scheduled && !data.terms.renew) {
+  if (!['active', 'trialing'].includes(data.status)) return null
+  if (data.status === 'active' && !data.scheduled && !data.terms.renew) {
     return data.terms.fallbackTerms
       ? freeAgreement(data, data.terms.fallbackTerms, now)
       : { ...data, status: 'expired', billing: undefined }
