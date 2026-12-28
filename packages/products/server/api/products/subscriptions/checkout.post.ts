@@ -46,7 +46,14 @@ export default defineEventHandler(async (event) => {
         const checkout = await (
           await billingClient(store.mode)
         ).checkout.sessions.retrieve(current.data.billing.checkout)
-        if (checkout.status !== 'open' || !checkout.url) {
+        if (
+          checkout.status !== 'open' ||
+          !checkout.url ||
+          checkout.mode !== 'subscription' ||
+          checkout.livemode !== (store.mode === 'live') ||
+          checkout.metadata?.portalAgreement !== current.id ||
+          checkout.metadata.version !== input.version
+        ) {
           conflict()
         }
         url = checkout.url

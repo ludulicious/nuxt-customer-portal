@@ -81,6 +81,9 @@ async function invoiceRecord(stripe: Stripe, tx: PoolClient, id: string, remote:
   if (!invoice.id || invoice.status === 'draft') {
     return
   }
+  if (stripeId(invoice.parent?.subscription_details?.subscription) !== remote) {
+    conflict('Invoice does not belong to this subscription')
+  }
   let refunded = 0
   for (const payment of invoice.payments?.data ?? []) {
     const intent = stripeId(payment.payment.payment_intent)
@@ -149,6 +152,7 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
         }
         const remote = await stripe.subscriptions.retrieve(b.remote, { expand: ['latest_invoice.payments'] })
         if (
+          remote.id !== b.remote ||
           stripeId(remote.customer) !== b.customer ||
           remote.livemode !== (mode === 'live') ||
           remote.metadata.portalAgreement !== current.id
@@ -284,11 +288,15 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
       {},
       false
     )
-    await rows('UPDATE products.subscription SET checked_at=now(),billing_error=NULL WHERE id=$1', [record.id])
+    await rows(
+      "UPDATE products.subscription SET checked_at=now(),billing_error=NULL WHERE id=$1 AND data->'billing'->>'checkout'=$2",
+      [record.id, record.data.billing?.checkout]
+    )
   } catch (error) {
-    await rows("UPDATE products.subscription SET checked_at=now(),billing_error='reconciliation' WHERE id=$1", [
-      record.id
-    ])
+    await rows(
+      "UPDATE products.subscription SET checked_at=now(),billing_error='reconciliation' WHERE id=$1 AND data->'billing'->>'checkout'=$2",
+      [record.id, record.data.billing?.checkout]
+    )
     throw error
   }
 }
@@ -401,8 +409,9 @@ export async function billingEvent(event: Stripe.Event) {
     await reconcileBilling(record, invoice)
   } else if (invoice) {
     const [history] = await rows<{ subscription_id: string }>(
-      `SELECT subscription_id FROM products.subscription_invoice WHERE remote=$1 AND id=$2`,
-      [key, invoice]
+      `SELECT i.subscription_id FROM products.subscription_invoice i JOIN products.subscription s ON s.id=i.subscription_id
+       WHERE i.remote=$1 AND i.id=$2 AND s.mode=$3`,
+      [key, invoice, event.livemode ? 'live' : 'sandbox']
     )
     if (history) {
       const stripe = await billingClient(event.livemode ? 'live' : 'sandbox')

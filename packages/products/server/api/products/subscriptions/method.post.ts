@@ -19,12 +19,16 @@ export default defineEventHandler(async (event) => {
   const stripe = await billingClient(mode)
   const session = await stripe.checkout.sessions.create({
     mode: 'setup',
+    currency: current.data.terms.currency.toLowerCase(),
     customer: b.customer,
     payment_method_types: ['card'],
     metadata: { portalAgreement: current.id, remote: b.remote },
     success_url: baseUrl() + '/subscriptions?payment=pending',
     cancel_url: baseUrl() + '/subscriptions?payment=cancelled'
   })
+  if (!session.url) {
+    conflict()
+  }
   await changeSubscription(
     { organizationId, mode, family: input.family },
     actor(identity),

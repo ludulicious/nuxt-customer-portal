@@ -82,7 +82,9 @@ export async function changeSubscription(
     const revision = (current?.revision ?? 0) + 1
     await tx.query(
       `INSERT INTO products.subscription(id,organization_id,mode,family,revision,data) VALUES($1,$2,$3,$4,$5,$6)
- ON CONFLICT(id) DO UPDATE SET revision=$5,data=$6,updated_at=now()`,
+ ON CONFLICT(id) DO UPDATE SET revision=$5,data=$6,updated_at=now(),
+ billing_error=CASE WHEN products.subscription.data->'billing'->>'checkout' = excluded.data->'billing'->>'checkout' THEN products.subscription.billing_error END,
+ checked_at=CASE WHEN products.subscription.data->'billing'->>'checkout' = excluded.data->'billing'->>'checkout' THEN products.subscription.checked_at END`,
       [id, organizationId, mode, family, revision, after]
     )
     await tx.query(

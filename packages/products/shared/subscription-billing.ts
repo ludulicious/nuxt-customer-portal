@@ -15,12 +15,19 @@ export interface BillingInvoice {
 }
 export function matchesPrice(
   terms: Terms,
-  price: { unit_amount: number | null; currency: string; recurring: { interval: string } | null }
+  price: {
+    unit_amount: number | null
+    currency: string
+    recurring: { interval: string; interval_count?: number } | null
+    tax_behavior?: string | null
+  }
 ) {
   return (
     terms.amount === price.unit_amount &&
     terms.currency === price.currency.toUpperCase() &&
-    terms.interval === price.recurring?.interval
+    terms.interval === price.recurring?.interval &&
+    (price.recurring?.interval_count ?? 1) === 1 &&
+    (!price.tax_behavior || price.tax_behavior === terms.taxBehavior)
   )
 }
 export function settlement(

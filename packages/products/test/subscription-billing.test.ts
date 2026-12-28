@@ -20,3 +20,15 @@ test('a checkout redirect cannot settle or extend an agreement', () => {
   assert.equal(suspended.status, 'suspended')
   assert.equal(settlement(suspended, 'active', true, example.start, example.end!, now).status, 'active')
 })
+
+test('provider prices must match both billing frequency and tax behavior', () => {
+  const price = {
+    currency: 'eur',
+    unit_amount: 12000,
+    recurring: { interval: 'year', interval_count: 1 },
+    tax_behavior: 'inclusive'
+  }
+  assert.equal(matchesPrice(example.terms, price), true)
+  assert.equal(matchesPrice(example.terms, { ...price, recurring: { ...price.recurring, interval_count: 2 } }), false)
+  assert.equal(matchesPrice(example.terms, { ...price, tax_behavior: 'exclusive' }), false)
+})

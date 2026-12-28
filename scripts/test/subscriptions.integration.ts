@@ -212,6 +212,14 @@ try {
     await sync()
     assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'trialing')
     remote.status = 'active'
+    remote.latest_invoice = { ...invoice, parent: { subscription_details: { subscription: 'different' } } }
+    await assert.rejects(sync(), /Invoice does not belong/)
+    assert.equal(
+      (await pool.query('SELECT id FROM products.subscription_invoice WHERE subscription_id=$1', [pending!.id]))
+        .rowCount,
+      0
+    )
+    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'trialing')
     remote.latest_invoice = invoice
     await Promise.all([sync(), sync()])
     const active = await ledger.readSubscription(paidScope)
