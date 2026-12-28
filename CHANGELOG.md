@@ -4,6 +4,7 @@
 
 ### Store subscriptions
 
+- Visitors can review subscription terms before signing in and choose **Subscribe** or **Join free** on the product page.
 - Customers can switch organizations without losing a subscription offer. Checkout flags changed terms, separates immediate charges from future payments and explains how to cancel before a trial converts.
 - Annual revenue reporting keeps the current amount during a scheduled paid switch. Trial reminders use the scheduled price. Pending upgrades retain the free plan’s usage period.
 - Billing checks the invoice owner, billing interval and tax treatment before applying payments. Scheduled changes protect their fallback plans from retirement.

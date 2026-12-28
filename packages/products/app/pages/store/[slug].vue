@@ -267,7 +267,9 @@ try {
     hold.value = undefined
     holdExpired.value = true
   }
-  await applySession()
+  if (product.value.type !== 'subscription') {
+    await applySession()
+  }
 } catch {
   error.value = t('products.unavailable')
 }

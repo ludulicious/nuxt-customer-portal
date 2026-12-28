@@ -469,7 +469,11 @@ test('organization activation stays on the list and the header opens a single sw
   }
 })
 
-test('subscription publication, client access, cancellation and tenant boundaries', async ({ page, baseURL }, info) => {
+test('subscription publication, client access, cancellation and tenant boundaries', async ({
+  page,
+  browser,
+  baseURL
+}, info) => {
   test.skip(info.project.name.startsWith('demo'))
   const connectionString = process.env.E2E_DATABASE_URL!
   expect(new URL(connectionString).pathname).toMatch(/_e2e$/)
@@ -595,7 +599,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
     await expect(page.getByRole('img', { name: family })).toHaveJSProperty('naturalWidth', 32)
     await expect(page.getByRole('heading', { name: family })).toBeVisible()
     await expect(page.getByText(copy.description)).toBeVisible()
-    await expect(page.getByRole('link', { name: /Review terms/ })).toHaveAttribute('href', /subscriptions.*version=/)
+    await expect(page.getByRole('link', { name: /Join free/ })).toHaveAttribute('href', /subscriptions.*version=/)
     await page.goto('/admin/products/subscriptions')
     await expect(page.getByRole('heading', { name: 'Subscriptions' })).toBeVisible()
     await switchTo(customer)
@@ -717,6 +721,31 @@ test('subscription publication, client access, cancellation and tenant boundarie
         expect(revoked.ok()).toBeTruthy()
       }
       const path = link.pathname + link.search
+      await test.step('review public terms before signing in to subscribe', async () => {
+        const guest = await browser.newPage({ baseURL })
+        try {
+          const privateRequests: string[] = []
+          guest.on('request', (request) => {
+            if (/\/api\/(products\/checkout-(profile|clients)|personal-client\/address)/.test(request.url())) {
+              privateRequests.push(request.url())
+            }
+          })
+          await guest.goto('/store/' + paid)
+          await expect(guest.getByText(/Sign in as a client organization owner/)).toBeVisible()
+          await guest.getByText('Review terms', { exact: true }).click()
+          await expect(guest.locator('details').getByText('Support', { exact: true })).toBeVisible()
+          await expect(guest.locator('details')).toContainText('before the trial ends')
+          expect(privateRequests).toEqual([])
+          await expect(guest.getByRole('link', { name: 'Subscribe · EUR / Month' })).toBeVisible()
+          const subscribe = guest.getByRole('link', { name: 'Subscribe · EUR / Year' })
+          await expect(subscribe).toHaveAttribute('href', link.href)
+          await subscribe.click()
+          await guest.waitForURL((url) => url.pathname === '/login')
+          expect(new URL(guest.url()).searchParams.get('redirect')).toBe(path)
+        } finally {
+          await guest.close()
+        }
+      })
       await page.goto(path)
       await expect(page.getByText('Select an organization you manage to view its subscriptions.')).toBeVisible()
       if (info.project.name === 'portal-mobile') {

@@ -4,7 +4,9 @@ import { formatMoney } from '../../shared/money'
 
 const props = defineProps<{ product: CatalogProduct }>()
 const { t } = useI18n()
+const { isAuthenticated } = usePortalSession()
 const terms = computed(() => props.product.plans?.[0])
+const action = computed(() => t(terms.value?.interval === 'free' ? 'products.joinFree' : 'products.subscribe'))
 const images = computed(() => {
   const { detailImages, images, thumbnailImage } = props.product
   if (detailImages.length) {
@@ -47,17 +49,31 @@ const images = computed(() => {
         <UButton
           :to="p.purchaseUrl"
           :aria-label="
-            t('products.sub_review') +
+            action +
             ' · ' +
             (p.interval === 'free' ? t('products.sub_free') : p.currency + ' / ' + t(`products.${p.interval}`))
           "
           trailing-icon="i-lucide-arrow-right"
-          >{{ t('products.sub_review') }}</UButton
+          >{{ action }}</UButton
         >
       </div>
       <p v-if="terms.interval !== 'free'" class="text-sm">
         {{ t(terms.renew ? 'products.planRenewal' : 'products.sub_once') }}
       </p>
+      <details class="space-y-2 text-sm">
+        <summary class="cursor-pointer font-semibold">{{ t('products.sub_review') }}</summary>
+        <p v-if="terms.interval === 'free'">{{ t('products.freeActivation') }}</p>
+        <p v-else-if="terms.trialDays">{{ t('products.sub_trialCancel') }}</p>
+        <p v-if="terms.interval !== 'free' && terms.renew">{{ t('products.cancelRenewal') }}</p>
+        <p>{{ t(terms.changes ? 'products.planChangesAllowed' : 'products.planChangesDisabled') }}</p>
+        <template v-if="terms.rights.length">
+          <p class="font-semibold">{{ t('products.includedRights') }}</p>
+          <ul class="list-disc ps-5">
+            <li v-for="right in terms.rights" :key="right">{{ right }}</li>
+          </ul>
+        </template>
+      </details>
+      <p v-if="!isAuthenticated" class="text-sm">{{ t('products.subscriptionSignIn') }}</p>
     </aside>
   </section>
 </template>

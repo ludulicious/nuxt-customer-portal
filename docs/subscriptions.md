@@ -32,6 +32,8 @@ ARR annualizes renewable active plans without scheduled termination, using the a
 
 ## Customer self-service
 
+Visitors can open **Review terms** on a public subscription page without signing in. Choose **Subscribe** beside a price or **Join free** for a free plan. Sign in as a client organization owner or administrator and select the organization. The portal checks the selected offer and trial eligibility before asking for confirmation.
+
 Client owners and administrators open Purchases → Subscriptions. Confirm the organization, billing interval, rights, tax treatment and first payment before continuing to Stripe. Card updates use a hosted setup session. Changes with a higher annualized rate show a short-lived proration preview. Other paid changes are scheduled at the boundary. Payment and invoice links belong to the selected organization. Reload after checkout if the webhook has not arrived.
 
 ## External storefront
