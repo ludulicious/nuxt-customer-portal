@@ -93,7 +93,9 @@ export default defineEventHandler(async (event) => {
     input.choices,
     true,
     async (data, id) => {
-      if (!input.agreed || !input.total) conflict('Confirm the subscription total and payment terms')
+      if (!input.agreed || !input.total) {
+        conflict('Confirm the subscription total and payment terms')
+      }
       url = await createBillingCheckout(
         data,
         store,

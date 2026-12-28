@@ -493,6 +493,11 @@ test('subscription publication, client access, cancellation and tenant boundarie
   const provider = (await pool.query("SELECT id FROM organization WHERE organization_type='PROVIDER'")).rows[0].id
   const customer = 'customer-' + suffix
   const originalStore = (await pool.query('SELECT enabled,mode,currencies FROM products.store')).rows[0]
+  const originalInvoiceSettings = (
+    await pool.query('SELECT country,default_vat_rate_basis_points FROM invoices.settings WHERE organization_id=$1', [
+      provider
+    ])
+  ).rows[0]
   let saved
   try {
     const signed = await page.request.post('/api/auth/sign-in/email', {
@@ -525,6 +530,14 @@ test('subscription publication, client access, cancellation and tenant boundarie
       `INSERT INTO member(id,organization_id,user_id,role,created_at) SELECT $1,$1,id,'owner',now() FROM "user" WHERE email='owner@example.test'`,
       [customer]
     )
+    await pool.query(
+      "INSERT INTO invoices.settings(organization_id,country,default_vat_rate_basis_points) VALUES($1,'NL',2100) ON CONFLICT(organization_id) DO UPDATE SET country='NL',default_vat_rate_basis_points=2100",
+      [provider]
+    )
+    await pool.query('INSERT INTO clients.client_profile(organization_id,official_name,address) VALUES($1,$1,$2)', [
+      customer,
+      'Teststraat 1, 1234 AB Amsterdam\nNL'
+    ])
     await pool.query("INSERT INTO products.category(id,store_id,code,name) VALUES($1,$2,$1,'Maintenance')", [
       family,
       provider
@@ -898,6 +911,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
           await guest.getByRole('checkbox', { name: /I agree/ }).click()
           await expect(guest.getByRole('button', { name: 'Continue to Stripe' })).toBeEnabled()
           await expect(guest).toHaveURL(path)
+          await expect(guest.getByText(/€120.00 per Year, including €20.83 tax/)).toBeVisible()
           // Inspect the checkout handoff without opening a real billing session.
           const checkout = '/api/products/subscriptions/checkout'
           const returned = '/subscriptions?payment=return&family=' + family
@@ -941,6 +955,8 @@ test('subscription publication, client access, cancellation and tenant boundarie
             organizationId: customer,
             version: link.searchParams.get('version'),
             amount: 12000,
+            total: 12000,
+            agreed: true,
             trialDays: 31
           })
           await expect(guest).toHaveURL(returned)
@@ -1013,6 +1029,15 @@ test('subscription publication, client access, cancellation and tenant boundarie
       [customer]
     )
     await pool.query('DELETE FROM products.subscription WHERE organization_id=$1', [customer])
+    await pool.query('DELETE FROM clients.client_profile WHERE organization_id=$1', [customer])
+    if (originalInvoiceSettings) {
+      await pool.query(
+        'UPDATE invoices.settings SET country=$1,default_vat_rate_basis_points=$2 WHERE organization_id=$3',
+        [originalInvoiceSettings.country, originalInvoiceSettings.default_vat_rate_basis_points, provider]
+      )
+    } else {
+      await pool.query('DELETE FROM invoices.settings WHERE organization_id=$1', [provider])
+    }
     await pool.query('DELETE FROM member WHERE organization_id=$1', [customer])
     await pool.query('DELETE FROM organization WHERE id=$1', [customer])
     await pool.query('DELETE FROM products.price WHERE product_id=$1', [paid])
