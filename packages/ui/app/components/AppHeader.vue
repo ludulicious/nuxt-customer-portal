@@ -79,6 +79,10 @@ defineShortcuts({
   }
 })
 const headerMenuOpen = ref(false)
+const openOrganizationSwitcher = () => {
+  headerMenuOpen.value = false
+  showOrgSwitcherModal.value = true
+}
 const openSearch = () => {
   headerMenuOpen.value = false
   searchOpen.value = true
@@ -265,7 +269,7 @@ const stopImpersonating = async () => {
           size="xs"
           square
           class="hidden size-6 text-muted hover:text-highlighted lg:inline-flex"
-          @click="showOrgSwitcherModal = true"
+          @click="openOrganizationSwitcher"
         />
       </div>
     </template>
@@ -308,25 +312,6 @@ const stopImpersonating = async () => {
         <!-- User Avatar Dropdown (only show when user is logged in) -->
         <AppUserMenu size="sm" />
       </div>
-
-      <!-- Organization Switcher Modal -->
-      <UModal
-        v-if="showOrgSwitcherModal"
-        v-model:open="showOrgSwitcherModal"
-        :title="t('menu.switchOrganization')"
-        :ui="{ footer: 'justify-end' }"
-      >
-        <template #body>
-          <OrganizationSwitcher
-            v-if="isAuthenticated"
-            :show-create-button="false"
-            @switched="showOrgSwitcherModal = false"
-          />
-        </template>
-        <template #footer="{ close }">
-          <UButton label="Close" color="neutral" variant="outline" @click="close" />
-        </template>
-      </UModal>
     </template>
 
     <template #body>
@@ -428,7 +413,7 @@ const stopImpersonating = async () => {
             size="md"
             icon="i-lucide-building-2"
             class="min-h-11 min-w-0 flex-1 justify-start text-muted hover:text-highlighted"
-            @click="showOrgSwitcherModal = true"
+            @click="openOrganizationSwitcher"
           >
             <span class="truncate">{{ activeOrganization.name }}</span>
           </UButton>
@@ -442,7 +427,7 @@ const stopImpersonating = async () => {
             size="md"
             square
             class="min-h-11 min-w-11 shrink-0 text-muted hover:text-highlighted"
-            @click="showOrgSwitcherModal = true"
+            @click="openOrganizationSwitcher"
           />
         </div>
 
@@ -452,6 +437,25 @@ const stopImpersonating = async () => {
       </div>
     </template>
   </UHeader>
+
+  <!-- Organization Switcher Modal -->
+  <UModal
+    v-if="showOrgSwitcherModal"
+    v-model:open="showOrgSwitcherModal"
+    :title="t('menu.switchOrganization')"
+    :ui="{ footer: 'justify-end' }"
+  >
+    <template #body>
+      <OrganizationSwitcher
+        v-if="isAuthenticated"
+        :show-create-button="false"
+        @switched="showOrgSwitcherModal = false"
+      />
+    </template>
+    <template #footer="{ close }">
+      <UButton :label="t('common.close')" color="neutral" variant="outline" @click="close" />
+    </template>
+  </UModal>
 
   <!-- Dashboard Search Modal -->
   <UDashboardSearch

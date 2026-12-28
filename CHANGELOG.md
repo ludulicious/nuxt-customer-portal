@@ -12,6 +12,7 @@
 
 ### Portal
 
+- Choosing **Set active** keeps you on My Organizations. The mobile menu now opens a single organization switcher.
 - Clients, invoices, organization settings, planning synchronization, products, marketing preferences and timesheet administration now wait for their initial data before showing results. Returning to the media library loads the saved page once.
 
 ### Ludu Services

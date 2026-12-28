@@ -395,6 +395,80 @@ test('startup branding is compact while originals remain editable', async ({ pag
   }
 })
 
+test('organization activation stays on the list and the header opens a single switcher', async ({
+  page,
+  baseURL,
+  isMobile
+}, info) => {
+  test.skip(info.project.name.startsWith('demo'))
+  const connectionString = process.env.E2E_DATABASE_URL!
+  expect(new URL(connectionString).pathname).toMatch(/_e2e$/)
+  const pool = new Pool({ connectionString })
+  const client = 'navigation-' + randomBytes(5).toString('hex')
+  const headers = { origin: baseURL!, 'x-forwarded-for': isMobile ? '192.0.2.82' : '192.0.2.81' }
+  try {
+    const signed = await page.request.post('/api/auth/sign-in/email', {
+      headers,
+      data: { email: 'owner@example.test', password: 'Portal-e2e-password-2026!' }
+    })
+    expect(signed.ok(), await signed.text()).toBeTruthy()
+    const [provider] = await (await page.request.get('/api/auth/organization/list')).json()
+    const active = await page.request.post('/api/auth/organization/set-active', {
+      headers,
+      data: { organizationId: provider.id }
+    })
+    expect(active.ok(), await active.text()).toBeTruthy()
+    if (!(await (await page.request.get('/api/portal/bootstrap')).json()).completed) {
+      const completed = await page.request.post('/api/admin/portal-settings/complete', {
+        data: { settings: defaultPortalSettings('Test Portal') }
+      })
+      expect(completed.ok(), await completed.text()).toBeTruthy()
+    }
+    await pool.query(
+      "INSERT INTO organization(id,name,slug,organization_type,created_at) VALUES($1,$1,$1,'CLIENT',now())",
+      [client]
+    )
+    await pool.query(
+      `INSERT INTO member(id,organization_id,user_id,role,created_at) SELECT $1,$1,id,'owner',now() FROM "user" WHERE email='owner@example.test'`,
+      [client]
+    )
+
+    await page.goto('/my-organizations')
+    const row = page.getByRole('article').filter({ hasText: client })
+    await row.getByRole('button', { name: 'Set active' }).click()
+    await expect(row.getByText('Active', { exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/my-organizations$/)
+    await page.reload()
+    await expect(row.getByText('Active', { exact: true })).toBeVisible()
+
+    const switcher = page.getByRole('dialog', { name: 'Switch organization' })
+    const openSwitcher = async () => {
+      if (isMobile) {
+        await page.getByRole('button', { name: 'Open menu' }).click()
+      }
+      await page.getByRole('button', { name: 'Switch organization' }).click()
+      await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+      await expect(switcher.getByRole('combobox')).toHaveText(client)
+    }
+    await openSwitcher()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0)
+    await openSwitcher()
+    await switcher.getByRole('combobox').click()
+    await page.getByRole('option', { name: provider.name, exact: true }).click()
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0)
+    await page.goto('/my-organizations')
+    await expect(row.getByRole('button', { name: 'Set active' })).toBeVisible()
+    await row.getByRole('link', { name: client }).click()
+    await expect(page).toHaveURL('/admin/organizations/' + client + '?from=my-organizations')
+  } finally {
+    await pool.query('DELETE FROM member WHERE organization_id=$1', [client])
+    await pool.query('DELETE FROM organization WHERE id=$1', [client])
+    await pool.end()
+  }
+})
+
 test('subscription publication, client access, cancellation and tenant boundaries', async ({ page, baseURL }, info) => {
   test.skip(info.project.name.startsWith('demo'))
   const connectionString = process.env.E2E_DATABASE_URL!
