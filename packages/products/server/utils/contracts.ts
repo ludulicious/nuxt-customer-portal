@@ -1,7 +1,22 @@
 import type { PoolClient } from 'pg'
 import type { Order } from '../../shared/types'
 
+export interface SubscriptionDocument {
+  clientId: string
+  profile: import('../../shared/agreement').PortalBilling
+  payment: string
+  title: string
+  currency: string
+  net: number
+  tax: number
+  total: number
+  originalInvoiceId?: string
+  refunded?: number
+}
 export interface OrderIntegration {
+  subscriptionSender?(storeId: string): Promise<{ country: string | null; defaultVatRateBasisPoints: number }>
+  subscriptionInvoice?(tx: PoolClient, input: SubscriptionDocument): Promise<{ id: string; number: string }>
+  subscriptionTotals?(amount: number, inclusive: boolean, rate: number): { net: number; tax: number; total: number }
   paymentState?(
     invoiceId: string,
     tx?: Pick<PoolClient, 'query'>

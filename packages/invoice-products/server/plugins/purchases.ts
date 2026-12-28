@@ -1,3 +1,6 @@
+import { getOrganizationInvoiceProfile } from '@nuxt-customer-portal/invoices/server/utils/invoice-repository'
+import { registerSubscriptionExtension } from '@nuxt-customer-portal/products/server/utils/subscription-ledger'
+import { subscriptionInvoice, subscriptionTotals } from '../utils/subscription-invoice'
 import { registerOrderIntegration } from '@nuxt-customer-portal/products/server/utils/contracts'
 import {
   assertCommerceInvoicesReady,
@@ -38,23 +41,39 @@ async function deliverOrderInvoice(order: Order, actorId: string) {
   if (!order.invoice_id || order.snapshot.paymentMethod === 'invoice') {
     return
   }
+  await sendPaidInvoice(
+    order.store_id,
+    order.invoice_id,
+    actorId,
+    order.snapshot.locale,
+    order.snapshot.storeMode === 'sandbox'
+  )
+}
+
+async function sendPaidInvoice(
+  storeId: string,
+  invoiceId: string,
+  actorId: string,
+  locale: 'en' | 'nl',
+  sandbox: boolean
+) {
   const sent = await pool.query(
     "SELECT 1 FROM invoices.invoice_email_delivery WHERE invoice_id=$1 AND status='SENT' AND purpose='INVOICE'",
-    [order.invoice_id]
+    [invoiceId]
   )
   if (sent.rowCount) {
     return
   }
-  const preview = await getInvoiceEmailPreview(order.store_id, order.invoice_id)
+  const preview = await getInvoiceEmailPreview(storeId, invoiceId)
   await deliverInvoiceEmail(
-    order.store_id,
+    storeId,
     actorId,
-    order.invoice_id,
+    invoiceId,
     {
       to: preview.to,
       cc: [],
-      locale: order.snapshot.locale,
-      subject: order.snapshot.storeMode === 'sandbox' ? `[TEST] ${preview.subject}` : preview.subject,
+      locale: locale,
+      subject: sandbox ? `[TEST] ${preview.subject}` : preview.subject,
       body: preview.body
     },
     false
@@ -102,7 +121,30 @@ export async function processInvoiceEmailJobs(limit = 20) {
   return { completed, failed }
 }
 export default defineNitroPlugin(() => {
+  registerSubscriptionExtension('invoice-products', {
+    async changed({ previous, current, scope }) {
+      const profile = current.billing?.portal
+      if (!profile?.invoiceId || previous?.billing?.portal?.invoiceId === profile.invoiceId) return
+      const {
+        rows: [sender]
+      } = await pool.query(
+        'SELECT created_by_id FROM invoices.invoice WHERE id=$1 AND organization_id=$2 AND client_organization_id=$3',
+        [profile.invoiceId, profile.storeId, scope.organizationId]
+      )
+      if (sender)
+        await sendPaidInvoice(
+          profile.storeId,
+          profile.invoiceId,
+          sender.created_by_id,
+          profile.locale,
+          scope.mode === 'sandbox'
+        )
+    }
+  })
   registerOrderIntegration({
+    subscriptionSender: getOrganizationInvoiceProfile,
+    subscriptionInvoice,
+    subscriptionTotals,
     assertReady: assertCommerceInvoicesReady,
     async paymentState(invoiceId, tx) {
       const {

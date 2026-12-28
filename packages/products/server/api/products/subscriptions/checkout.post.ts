@@ -56,10 +56,11 @@ export default defineEventHandler(async (event) => {
         if (
           checkout.status !== 'open' ||
           !checkout.url ||
-          checkout.mode !== 'subscription' ||
+          checkout.mode !== (current.data.billing.portal ? 'payment' : 'subscription') ||
           checkout.livemode !== (store.mode === 'live') ||
-          checkout.metadata?.portalAgreement !== current.id ||
-          checkout.metadata.version !== input.version
+          (current.data.billing.portal ? checkout.metadata?.portalPayment : checkout.metadata?.portalAgreement) !==
+            current.id ||
+          checkout.metadata?.version !== input.version
         ) {
           conflict()
         }

@@ -23,6 +23,7 @@ export interface CommerceDocument {
   locale: 'en' | 'nl'
   paymentReference: string
   lines: Array<{
+    vatRateBasisPoints?: number
     description: string
     quantity: number
     net: number
@@ -158,7 +159,7 @@ export async function createCommerceDocument(tx: PoolClient, input: CommerceDocu
         line.description,
         line.quantity * 1000,
         unitNet,
-        line.net ? Math.round((line.tax / line.net) * 10000) : 0,
+        line.vatRateBasisPoints ?? (line.net ? Math.round((line.tax / line.net) * 10000) : 0),
         line.tax,
         JSON.stringify(line.taxDetails)
       ]

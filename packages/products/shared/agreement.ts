@@ -24,6 +24,20 @@ export interface Terms extends Omit<Plan, 'annual' | 'intervals' | 'options' | '
   taxBehavior: 'inclusive' | 'exclusive'
   taxCode: string
 }
+export interface PortalBilling {
+  storeId: string
+  locale: Locale
+  email: string
+  address: string
+  name: string
+  vat?: string
+  rate: number
+  issueInvoices: boolean
+  method?: string
+  invoiceId?: string
+  anchor?: number
+  intent?: string
+}
 export interface Agreement {
   terms: Terms
   status: Status
@@ -31,7 +45,14 @@ export interface Agreement {
   end: string | null
   trialUsed: boolean
   previousFree?: Agreement
-  billing?: { setup?: string; checkout: string; payer?: string; remote?: string; customer?: string }
+  billing?: {
+    portal?: PortalBilling
+    setup?: string
+    checkout: string
+    payer?: string
+    remote?: string
+    customer?: string
+  }
   upgrade?: Terms
   scheduled?: { at: string; terms: Terms | null; choices: Record<string, string> }
   graceEnd?: string
