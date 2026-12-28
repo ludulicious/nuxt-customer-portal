@@ -4,6 +4,7 @@
 
 ### Store subscriptions
 
+- **Subscribe** and **Join free** open a public checkout with the chosen price and billing period. Customers can sign in, select an account and confirm on the same page. External Store offer links use this checkout too.
 - Providers can describe each included feature in English and Dutch in Product Information. Customers see these descriptions when comparing plans, reviewing terms and managing their subscriptions.
 - Visitors can review subscription terms before signing in and choose **Subscribe** or **Join free** on the product page.
 - Customers can switch organizations without losing a subscription offer. Checkout flags changed terms, separates immediate charges from future payments and explains how to cancel before a trial converts.

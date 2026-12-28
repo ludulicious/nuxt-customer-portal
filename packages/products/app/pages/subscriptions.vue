@@ -1,191 +1,30 @@
 <script setup lang="ts">
-import { z } from 'zod'
-import type { Terms } from '../../shared/agreement'
-import type { SubscriptionAccount, AccountPlan, ChangePreview } from '../../shared/subscription-account'
 import { nextCharge } from '../../shared/subscription-account'
-import { trialLength } from '../../shared/subscription-trial'
-import { formatMoney } from '../../shared/money'
 import { subscriptionBenefits } from '../../shared/subscription-benefits'
 
-const { activeOrganizationId, activeOrganizationRole, activeOrganizationType } = usePortalSession()
-const { t, locale } = useI18n()
-const api = useSubscriptions()
-const route = useRoute()
 definePageMeta({ key: (route) => route.fullPath, preserveOnOrganizationSwitch: true })
-const account = shallowRef<SubscriptionAccount>()
-const error = ref(''),
-  busy = ref(false),
-  saved = ref(false)
-const selected = shallowRef<Terms>(),
-  preview = shallowRef<ChangePreview>()
-const cancelling = ref(false)
-const state = reactive({ choices: {} as Record<string, string>, agreed: false })
-const confirmation = ref<HTMLElement>()
+const { t, locale } = useI18n()
+const route = useRoute()
+const flow = useSubscriptionReview()
+const {
+  account,
+  allowed,
+  busy,
+  confirmation,
+  date,
+  error,
+  execute,
+  isChange,
+  price,
+  refresh,
+  reset,
+  review,
+  saved,
+  selectable,
+  selected,
+  trial
+} = flow
 const charges = computed(() => (account.value?.subscriptions ?? []).map((s) => nextCharge(s.data)))
-const schema = computed(() =>
-  z.object({
-    agreed: z.boolean().refine(Boolean, t('products.sub_required')),
-    choices: z.object(
-      Object.fromEntries(
-        (account.value?.choices || []).map((field) => [
-          field.key,
-          z.string().refine((v) => field.options.includes(v), t('products.sub_required'))
-        ])
-      )
-    )
-  })
-)
-const current = (plan: Terms) => account.value?.subscriptions.find((s) => s.family === plan.family)
-const trial = (plan: Terms) => trialLength(plan, current(plan)?.data)
-const date = (v: string) => new Date(v).toLocaleString(locale.value)
-const price = (p: Terms) =>
-  p.interval === 'free'
-    ? t('products.sub_free')
-    : formatMoney(p.amount, p.currency, locale.value) + ' / ' + t(`products.${p.interval}`)
-const allowed = computed(
-  () => activeOrganizationType.value === 'CLIENT' && ['admin', 'owner'].includes(activeOrganizationRole.value || '')
-)
-const reset = () => {
-  selected.value = undefined
-  preview.value = undefined
-  state.agreed = false
-  state.choices = {}
-  cancelling.value = false
-}
-let sequence = 0
-async function refresh() {
-  const seq = ++sequence
-  account.value = undefined
-  reset()
-  error.value = ''
-  if (!allowed.value) {
-    return
-  }
-  try {
-    const result = await api.account(locale.value, String(route.query.plan || ''))
-    if (seq !== sequence || result.organizationId !== activeOrganizationId.value) {
-      return
-    }
-    account.value = result
-    if (route.query.plan && !saved.value) {
-      const choice = result.plans.find((p) => p.productId === route.query.plan && p.version === route.query.version)
-      if (!choice || result.overriddenVersions?.includes(choice.version)) {
-        error.value = t('products.sub_stale')
-      } else if (selectable(choice)) {
-        await review(choice)
-      }
-    }
-  } catch {
-    if (seq === sequence) {
-      error.value = t('products.loadFailed')
-    }
-  }
-}
-watch(
-  [activeOrganizationId, activeOrganizationRole, activeOrganizationType, locale],
-  () => {
-    saved.value = false
-    void refresh()
-  },
-  { flush: 'sync' }
-)
-const payload = (p: Terms) => ({
-  productId: p.productId,
-  version: p.version,
-  family: p.family,
-  revision: current(p)?.revision ?? 0,
-  organizationId: account.value?.organizationId,
-  trialDays: trial(p),
-  amount: p.amount,
-  choices: state.choices
-})
-function isChange(p: Terms) {
-  const s = current(p)
-  return (
-    !!s &&
-    !['expired', 'cancelled', 'pending'].includes(s.data.status) &&
-    !(s.data.status === 'free' && p.interval !== 'free')
-  )
-}
-async function review(plan: Terms, cancel = false) {
-  reset()
-  error.value = ''
-  saved.value = false
-  busy.value = true
-  const seq = sequence
-  try {
-    const result = cancel || isChange(plan) ? await api.change({ ...payload(plan), cancel, confirm: false }) : undefined
-    if (seq !== sequence) {
-      return
-    }
-    preview.value = result
-    selected.value = plan
-    cancelling.value = cancel
-    await nextTick()
-    confirmation.value?.focus()
-  } catch {
-    if (seq === sequence) {
-      error.value = t('products.sub_failed')
-    }
-  } finally {
-    busy.value = false
-  }
-}
-async function execute(method?: AccountPlan) {
-  const plan = method?.data.terms || selected.value
-  if (!plan || busy.value || account.value?.organizationId !== activeOrganizationId.value) {
-    return
-  }
-  busy.value = true
-  const seq = sequence
-  error.value = ''
-  try {
-    const body = payload(plan)
-    if (!method && preview.value) {
-      const { date, amount, target } = preview.value
-      await api.change({
-        ...body,
-        date,
-        amount,
-        targetVersion: target?.version || '',
-        cancel: cancelling.value,
-        confirm: true
-      })
-    } else {
-      const result = await api.action(method ? 'method' : plan.interval === 'free' ? 'free' : 'checkout', body)
-      if (result.url && seq === sequence) {
-        return await navigateTo(result.url, { external: true })
-      }
-    }
-    if (seq === sequence) {
-      saved.value = true
-      await refresh()
-    }
-  } catch {
-    if (seq === sequence) {
-      error.value = t('products.sub_failed')
-    }
-  } finally {
-    busy.value = false
-  }
-}
-function selectable(plan: Terms) {
-  const s = current(plan)
-  if (!s || ['cancelled', 'expired'].includes(s.data.status)) {
-    return true
-  }
-  if (s.data.status === 'pending') {
-    return plan.version === s.data.terms.version
-  }
-  return (
-    !s.data.upgrade &&
-    !s.data.scheduled &&
-    s.data.terms.changes &&
-    plan.version !== s.data.terms.version &&
-    ['free', 'trialing', 'active'].includes(s.data.status) &&
-    (s.data.status === 'free' || plan.interval === 'free' || s.data.terms.currency === plan.currency)
-  )
-}
 await refresh()
 </script>
 
@@ -267,60 +106,7 @@ await refresh()
           class="scroll-mt-24 rounded-xl border border-primary p-5"
           @keydown.esc="reset"
         >
-          <UForm :schema="schema" :state="state" novalidate class="space-y-3" @submit="execute()">
-            <h2 class="font-semibold">{{ cancelling ? t('products.sub_cancel') : selected.title }}</h2>
-            <template v-if="preview">
-              <p>{{ t('products.sub_due') }} · {{ formatMoney(preview.amount, preview.currency, locale) }}</p>
-              <p>
-                {{ t('products.sub_effective') }} · {{ date(preview.at) }} ·
-                {{ preview.target ? preview.target.title + ' · ' + price(preview.target) : t('products.sub_ends') }}
-                <span v-if="preview.target && preview.target.interval !== 'free'">
-                  · {{ t(`products.${preview.target.taxBehavior}`) }}</span
-                >
-              </p>
-              <ul v-if="preview.target?.rights.length" class="list-disc ps-5">
-                <li v-for="(benefit, index) in subscriptionBenefits(preview.target, locale)" :key="index">
-                  {{ benefit }}
-                </li>
-              </ul>
-            </template>
-            <template v-else>
-              <p>
-                {{ price(selected)
-                }}<span v-if="selected.interval !== 'free'"> · {{ t(`products.${selected.taxBehavior}`) }}</span>
-              </p>
-              <ul v-if="selected.rights.length" class="list-disc ps-5">
-                <li v-for="(benefit, index) in subscriptionBenefits(selected, locale)" :key="index">{{ benefit }}</li>
-              </ul>
-              <p v-if="trial(selected)">
-                {{
-                  t('products.sub_conversion', {
-                    days: trial(selected),
-                    date: new Date(Date.now() + trial(selected) * 86400000).toLocaleDateString(locale)
-                  })
-                }}
-                {{ t(selected.requireCard ? 'products.trialCard' : 'products.sub_noCard') }}
-                {{ t('products.sub_trialCancel') }}
-              </p>
-              <p v-if="selected.interval !== 'free'">
-                {{ t(selected.renew ? 'products.sub_automatic' : 'products.sub_once') }}
-              </p>
-            </template>
-            <UFormField
-              v-for="field in account.choices"
-              :key="field.key"
-              :name="'choices.' + field.key"
-              :label="field.label"
-              ><USelect v-model="state.choices[field.key]" :items="field.options"
-            /></UFormField>
-            <UFormField name="agreed"><UCheckbox v-model="state.agreed" :label="t('products.sub_agree')" /></UFormField>
-            <div class="flex gap-2">
-              <UButton variant="outline" color="neutral" @click="reset">{{ t('products.cancel') }}</UButton
-              ><UButton type="submit" :loading="busy" :disabled="!state.agreed">{{
-                t('products.sub_confirm')
-              }}</UButton>
-            </div>
-          </UForm>
+          <ProductsSubscriptionConfirmation :flow="flow" />
         </div>
         <h2 class="text-xl font-semibold">{{ t('products.sub_compare') }}</h2>
         <p v-if="!account.plans.length">{{ t('products.sub_empty') }}</p>

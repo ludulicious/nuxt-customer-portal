@@ -4,7 +4,6 @@ import { formatMoney } from '../../shared/money'
 
 const props = defineProps<{ product: CatalogProduct }>()
 const { t } = useI18n()
-const { isAuthenticated } = usePortalSession()
 const terms = computed(() => props.product.plans?.[0])
 const action = computed(() => t(terms.value?.interval === 'free' ? 'products.joinFree' : 'products.subscribe'))
 const images = computed(() => {
@@ -73,7 +72,6 @@ const images = computed(() => {
           </ul>
         </template>
       </details>
-      <p v-if="!isAuthenticated" class="text-sm">{{ t('products.subscriptionSignIn') }}</p>
     </aside>
   </section>
 </template>

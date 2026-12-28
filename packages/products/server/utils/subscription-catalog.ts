@@ -57,6 +57,10 @@ export function publicPlans(product: Product, store: Store, locale: Locale, orig
       changes: t.changes,
       available: true,
       purchaseUrl:
-        origin + '/subscriptions?' + new URLSearchParams({ plan: t.productId, version: t.version, locale }).toString()
+        origin +
+        '/store/checkout/' +
+        encodeURIComponent(product.slug) +
+        '?' +
+        new URLSearchParams({ plan: t.productId, version: t.version, locale }).toString()
     }))
 }

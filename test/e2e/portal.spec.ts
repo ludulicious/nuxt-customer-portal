@@ -615,7 +615,9 @@ test('subscription publication, client access, cancellation and tenant boundarie
     await expect(page.getByText(copy.description)).toBeVisible()
     await page.locator('aside summary').click()
     await expect(page.locator('aside details li')).toHaveText('Get help from our team')
-    await expect(page.getByRole('link', { name: /Join free/ })).toHaveAttribute('href', /subscriptions.*version=/)
+    const join = page.getByRole('link', { name: /Join free/ })
+    await expect(join).toHaveAttribute('href', /store\/checkout\/.*version=/)
+    const freeCheckout = await join.getAttribute('href')
     await page.goto('/admin/products/subscriptions')
     await expect(page.getByRole('heading', { name: 'Subscriptions' })).toBeVisible()
     await switchTo(customer)
@@ -635,8 +637,12 @@ test('subscription publication, client access, cancellation and tenant boundarie
     expect(denied.status()).toBe(409)
     await page.goto('/subscriptions?plan=' + id + '&version=' + plan.version)
     await expect(page.locator('main form')).toContainText('Get help from our team')
+    await page.goto(freeCheckout!)
+    await expect(page.getByRole('button', { name: 'Join free' })).toBeDisabled()
     await page.getByRole('checkbox', { name: /I agree/ }).click()
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await page.getByRole('button', { name: 'Join free' }).click()
+    await expect(page.getByText('Your subscription has been updated.')).toBeVisible()
+    await page.getByRole('link', { name: 'Subscriptions', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Cancel subscription' })).toBeVisible()
     const duplicate = await page.request.post('/api/products/subscriptions/free', { data: selection })
     expect(duplicate.ok(), await duplicate.text()).toBeTruthy()
@@ -738,17 +744,20 @@ test('subscription publication, client access, cancellation and tenant boundarie
         expect(revoked.ok()).toBeTruthy()
       }
       const path = link.pathname + link.search
-      await test.step('review public terms before signing in to subscribe', async () => {
+      await test.step('choose a yearly trial, sign in and confirm within the public checkout', async () => {
         const guest = await browser.newPage({ baseURL })
         try {
           const privateRequests: string[] = []
           guest.on('request', (request) => {
-            if (/\/api\/(products\/checkout-(profile|clients)|personal-client\/address)/.test(request.url())) {
+            if (
+              /\/api\/(products\/(checkout-(profile|clients)|subscriptions)|personal-client\/address)/.test(
+                request.url()
+              )
+            ) {
               privateRequests.push(request.url())
             }
           })
           await guest.goto('/store/' + paid)
-          await expect(guest.getByText(/Sign in as a client organization owner/)).toBeVisible()
           await guest.getByText('Review terms', { exact: true }).click()
           await expect(guest.locator('details').getByText('Support', { exact: true })).toBeVisible()
           await expect(guest.locator('details')).toContainText('before the trial ends')
@@ -757,32 +766,66 @@ test('subscription publication, client access, cancellation and tenant boundarie
           const subscribe = guest.getByRole('link', { name: 'Subscribe · EUR / Year' })
           await expect(subscribe).toHaveAttribute('href', link.href)
           await subscribe.click()
-          await guest.waitForURL((url) => url.pathname === '/login')
-          expect(new URL(guest.url()).searchParams.get('redirect')).toBe(path)
+          await expect(guest).toHaveURL(path)
+          await expect(guest.getByRole('heading', { name: 'Subscription checkout' })).toBeVisible()
+          await expect(guest.locator('aside')).toContainText('€120.00 / Year')
+          await expect(guest.locator('aside')).toContainText('31 days')
+          expect(privateRequests).toEqual([])
+          await guest.getByRole('textbox', { name: /^Email/ }).fill('owner@example.test')
+          await guest.getByLabel(/^Password/).fill('Portal-e2e-password-2026!')
+          await guest.getByRole('button', { name: 'Sign in', exact: true }).click()
+          await guest.getByRole('combobox').click()
+          await guest.getByRole('option', { name: customer, exact: true }).click()
+          await expect(guest.getByRole('button', { name: 'Continue to Stripe' })).toBeDisabled()
+          await guest.getByRole('checkbox', { name: /I agree/ }).click()
+          await expect(guest.getByRole('button', { name: 'Continue to Stripe' })).toBeEnabled()
+          await expect(guest).toHaveURL(path)
+          // Inspect the checkout handoff without opening a real billing session.
+          const checkout = '/api/products/subscriptions/checkout'
+          await guest.route(checkout, (route) => route.fulfill({ json: { url: '/subscriptions?payment=pending' } }))
+          const submitted = guest.waitForRequest((request) => new URL(request.url()).pathname === checkout)
+          await guest.getByRole('button', { name: 'Continue to Stripe' }).click()
+          expect((await submitted).postDataJSON()).toMatchObject({
+            productId: paid,
+            organizationId: customer,
+            version: link.searchParams.get('version'),
+            amount: 12000,
+            trialDays: 31
+          })
+          await expect(guest).toHaveURL('/subscriptions?payment=pending')
         } finally {
           await guest.close()
         }
       })
       await page.goto(path)
-      await expect(page.getByText('Select an organization you manage to view its subscriptions.')).toBeVisible()
-      if (info.project.name === 'portal-mobile') {
-        await page.getByRole('button', { name: 'Open menu' }).click()
-      }
-      await page.getByRole('button', { name: 'Switch organization' }).click()
-      await page.getByRole('dialog', { name: 'Switch organization' }).getByRole('combobox').click()
+      await expect(page.getByText(/Choose a client account/)).toBeVisible()
+      await page.getByRole('combobox').click()
       await page.getByRole('option', { name: customer, exact: true }).click()
       const confirmation = page.getByRole('main').locator('form')
       await expect(confirmation).toContainText('€120.00 / Year')
       await expect(confirmation).toContainText('After 31 trial days')
       await expect(confirmation).toContainText('A payment card is required')
       await expect(page).toHaveURL(path)
-      await page.keyboard.press('Escape')
-      await expect(confirmation).toHaveCount(0)
+      await test.step('older portal links still support organization switching and dismissal', async () => {
+        await switchTo(provider)
+        const legacy = '/subscriptions' + link.search
+        await page.goto(legacy)
+        if (info.project.name === 'portal-mobile') {
+          await page.getByRole('button', { name: 'Open menu' }).click()
+        }
+        await page.getByRole('button', { name: 'Switch organization' }).click()
+        await page.getByRole('dialog', { name: 'Switch organization' }).getByRole('combobox').click()
+        await page.getByRole('option', { name: customer, exact: true }).click()
+        await expect(confirmation).toContainText('€120.00 / Year')
+        await expect(page).toHaveURL(legacy)
+        await page.keyboard.press('Escape')
+        await expect(confirmation).toHaveCount(0)
+      })
       await pool.query(
         "UPDATE products.product SET data=jsonb_set(data,'{subscription,annual,EUR}','15000') WHERE id=$1",
         [paid]
       )
-      await page.reload()
+      await page.goto(path)
       await expect(page.getByText(/This offer has changed/)).toBeVisible()
       await expect(confirmation).toHaveCount(0)
       const staleCheckout = await page.request.post('/api/products/subscriptions/checkout', {

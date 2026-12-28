@@ -54,6 +54,7 @@ test('the external catalog projects only public values and pins each amount', ()
     id: 'p',
     status: 'published',
     type: 'subscription',
+    slug: 'annual-care',
     subscription: { ...newPlan(), family: 'x', intervals: 'both', annual: { EUR: 9900 }, options: { key: 'private' } }
   } as Product
   const read = () => publicPlans(p, store, 'nl', 'https://example.test')
@@ -68,7 +69,7 @@ test('the external catalog projects only public values and pins each amount', ()
   assert.equal(handoff.searchParams.get('locale'), 'nl')
   assert.equal(handoff.searchParams.get('plan'), p.id)
   assert.equal(handoff.searchParams.get('version'), read()[1]!.version)
-  assert.equal(handoff.pathname, '/subscriptions')
+  assert.equal(handoff.pathname, '/store/checkout/annual-care')
   store.online_payment = false
   assert.deepEqual(read(), [])
   p.isFree = true
