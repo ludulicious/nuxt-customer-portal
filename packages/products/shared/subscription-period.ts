@@ -2,7 +2,9 @@ import type { Terms } from './agreement'
 
 // Keep the original day across shorter months and leap years.
 export function periodEnd(start: string, interval: Terms['interval'], anchor: number) {
-  if (interval === 'free') throw new Error('No paid period for a free plan')
+  if (interval === 'free') {
+    throw new Error('No paid period for a free plan')
+  }
   const d = new Date(start)
   d.setUTCMonth(d.getUTCMonth() + (interval === 'year' ? 12 : 1) + 1, 0)
   d.setUTCDate(Math.min(anchor, d.getUTCDate()))

@@ -94,7 +94,9 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
         if (!b || b.checkout !== record.data.billing?.checkout) {
           return null
         }
-        if (b.portal) return collectPayment(stripe, tx, current)
+        if (b.portal) {
+          return collectPayment(stripe, tx, current)
+        }
         if (!b.remote) {
           const session = await stripe.checkout.sessions.retrieve(b.checkout)
           if (
@@ -374,7 +376,14 @@ export async function billingEvent(event: Stripe.Event) {
       if (match) {
         return false
       }
-      if (await creditPayment(await billingClient(eventMode), intent, eventMode)) return true
+      if (await creditPayment(await billingClient(eventMode), intent, eventMode)) {
+        return true
+      }
+      // A refund can arrive before the first payment has been booked.
+      // Keep that event retryable until the portal has its invoice.
+      if (object.metadata?.portalPayment) {
+        throw new Error('Subscription payment has not been recorded yet')
+      }
       const payments = await (
         await billingClient(event.livemode ? 'live' : 'sandbox')
       ).invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: intent } })
@@ -421,9 +430,17 @@ export async function billingEvent(event: Stripe.Event) {
 }
 export async function retryBilling() {
   const due = await rows<Subscription>(
-    `SELECT ${projection} FROM products.subscription WHERE data->'billing' IS NOT NULL AND (checked_at IS NULL OR checked_at<now()-interval '10 minutes'
-      OR (data->>'status'='pending' AND checked_at<now()-interval '1 minute')
-      OR (data->'billing'->'portal' IS NOT NULL AND data->>'status' IN ('active','trialing','past_due') AND data->>'end'<=$1 AND checked_at<now()-interval '30 seconds')) ORDER BY checked_at NULLS FIRST LIMIT 20`,
+    `SELECT ${projection} FROM products.subscription WHERE data->'billing' IS NOT NULL AND (
+      (data->'billing'->'portal' IS NULL AND (checked_at IS NULL OR checked_at<now()-interval '10 minutes'))
+      OR ((checked_at IS NULL OR checked_at<now()-interval '30 seconds') AND (
+        data->>'status'='pending' OR data->'billing'->>'setup' IS NOT NULL
+        OR (data->'billing'->'portal' IS NOT NULL AND (
+          (data->>'status' IN ('active','trialing') AND data->>'end'<=$1)
+          OR (data->>'status'='past_due' AND data->>'graceEnd'<=$1)
+          OR data->'scheduled'->>'at'<=$1
+        ))
+      ))
+    ) ORDER BY checked_at NULLS FIRST LIMIT 20`,
     [new Date().toISOString()]
   )
   for (const item of due) {
@@ -436,15 +453,19 @@ export async function retryBilling() {
 }
 export async function updateBilling(scope: Scope, current: Subscription, next: Agreement) {
   if (current.data.billing?.portal) {
-    if (current.data.billing.portal.intent || current.data.billing.portal.action || current.data.upgrade)
+    if (current.data.billing.portal.intent || current.data.billing.portal.action || current.data.upgrade) {
       conflict('Payment in progress')
-    if (next.status === 'cancelled') delete next.billing
+    }
+    if (next.status === 'cancelled') {
+      delete next.billing
+    }
     if (
       next.scheduled?.terms &&
       next.scheduled.terms.interval !== 'free' &&
       next.scheduled.terms.currency !== current.data.terms.currency
-    )
+    ) {
       conflict()
+    }
     return
   }
   const remote = current.data.billing?.remote

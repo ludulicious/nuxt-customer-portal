@@ -124,14 +124,16 @@ export default defineNitroPlugin(() => {
   registerSubscriptionExtension('invoice-products', {
     async changed({ previous, current, scope }) {
       const profile = current.billing?.portal
-      if (!profile?.invoiceId || previous?.billing?.portal?.invoiceId === profile.invoiceId) return
+      if (!profile?.invoiceId || previous?.billing?.portal?.invoiceId === profile.invoiceId) {
+        return
+      }
       const {
         rows: [sender]
       } = await pool.query(
         'SELECT created_by_id FROM invoices.invoice WHERE id=$1 AND organization_id=$2 AND client_organization_id=$3',
         [profile.invoiceId, profile.storeId, scope.organizationId]
       )
-      if (sender)
+      if (sender) {
         await sendPaidInvoice(
           profile.storeId,
           profile.invoiceId,
@@ -139,6 +141,7 @@ export default defineNitroPlugin(() => {
           profile.locale,
           scope.mode === 'sandbox'
         )
+      }
     }
   })
   registerOrderIntegration({

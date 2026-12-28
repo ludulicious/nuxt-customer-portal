@@ -51,7 +51,7 @@ export async function subscriptionCustomer(
     [buyer.organizationId, mode, buyer.userId, currency]
   )
   if (previous?.customer) {
-    const existing = await stripe.customers.retrieve(previous.customer, { expand: ['tax'] }).catch((error) => {
+    const existing = await stripe.customers.retrieve(previous.customer).catch((error) => {
       if (error.code !== 'resource_missing') {
         throw error
       }
@@ -76,8 +76,7 @@ export async function subscriptionCustomer(
     {
       email: buyer.email,
       name: profile?.name || buyer.name,
-      address: profile ? stripeAddress(profile.address) : undefined,
-      expand: ['tax']
+      address: profile ? stripeAddress(profile.address) : undefined
     },
     { idempotencyKey: 'customer:' + key }
   )

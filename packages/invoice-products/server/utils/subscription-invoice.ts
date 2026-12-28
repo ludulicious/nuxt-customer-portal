@@ -3,7 +3,9 @@ import { createCommerceDocument } from '@nuxt-customer-portal/invoices/server/ut
 import { splitInclusiveTax } from '@nuxt-customer-portal/invoices/server/utils/deferred-tax'
 
 export const subscriptionTotals: NonNullable<OrderIntegration['subscriptionTotals']> = (amount, inclusive, rate) => {
-  if (inclusive) return splitInclusiveTax(amount, rate)
+  if (inclusive) {
+    return splitInclusiveTax(amount, rate)
+  }
   const tax = Math.round((amount * rate) / 10000)
   return { net: amount, tax, total: amount + tax }
 }
@@ -14,7 +16,9 @@ export const subscriptionInvoice: NonNullable<OrderIntegration['subscriptionInvo
   const {
     rows: [store]
   } = await tx.query('SELECT actor_id FROM products.store WHERE organization_id=$1', [storeId])
-  if (!store) throw new Error('Subscription store changed')
+  if (!store) {
+    throw new Error('Subscription store changed')
+  }
   const taxDetails = {
     taxIds: profile.vat ? [{ value: profile.vat }] : [],
     taxes: [{ amount: tax, rate: { display_name: locale === 'nl' ? 'Btw' : 'VAT', percentage: rate / 100 } }]

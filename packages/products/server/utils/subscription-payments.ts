@@ -18,14 +18,18 @@ const live = (mode: Store['mode']) => mode === 'live'
 
 export function totals(terms: Terms, profile: Pick<PortalBilling, 'rate'>) {
   const calculate = orderIntegration().subscriptionTotals
-  if (!calculate) conflict('Enable invoice-products to bill subscriptions')
+  if (!calculate) {
+    conflict('Enable invoice-products to bill subscriptions')
+  }
   return calculate(terms.amount, terms.taxBehavior === 'inclusive', profile.rate)
 }
 
 export async function billingRate(store: Store, address?: string | null) {
   const country = (address ?? '').trim().split(/\r?\n/).pop()!.trim()
   const sender = orderIntegration().subscriptionSender
-  if (!sender) conflict()
+  if (!sender) {
+    conflict()
+  }
   return subscriptionRate(country, await sender(store.organization_id), process.env.PRODUCTS_SUBSCRIPTION_VAT_RATES)
 }
 export async function paymentProfile(store: Store, buyer: CheckoutBuyer): Promise<PortalBilling> {
@@ -39,11 +43,17 @@ export async function paymentProfile(store: Store, buyer: CheckoutBuyer): Promis
     'SELECT official_name AS name,address,preferred_locale AS locale,invoice_email AS email,vat_number AS vat FROM clients.client_profile WHERE organization_id=$1 AND archived_at IS NULL',
     [buyer.organizationId]
   )
-  if (!profile?.address || !profile.name) conflict('Complete your billing name and address first')
+  if (!profile?.address || !profile.name) {
+    conflict('Complete your billing name and address first')
+  }
   const rate = await billingRate(store, profile.address)
-  if (rate === undefined) conflict('No subscription VAT rate configured for this billing country')
+  if (rate === undefined) {
+    conflict('No subscription VAT rate configured for this billing country')
+  }
   const issueInvoices = live(store.mode) || developmentSandboxEffectsEnabled()
-  if (issueInvoices) await orderIntegration().assertReady(store.organization_id)
+  if (issueInvoices) {
+    await orderIntegration().assertReady(store.organization_id)
+  }
   return {
     storeId: store.organization_id,
     locale: profile.locale || store.default_locale,
@@ -58,7 +68,9 @@ export async function paymentProfile(store: Store, buyer: CheckoutBuyer): Promis
 
 function activateTrial(data: Agreement, now: number) {
   const days = trialLength(data.terms, data)
-  if (!days || (data.terms.requireCard && !data.billing?.portal?.method)) conflict()
+  if (!days || (data.terms.requireCard && !data.billing?.portal?.method)) {
+    conflict()
+  }
   data.status = 'trialing'
   data.trialUsed = true
   data.start = new Date(now).toISOString()
@@ -80,8 +92,9 @@ export function verifiedMethod(session: Stripe.Checkout.Session, record: Subscri
     setup.livemode !== session.livemode ||
     providerId(setup.customer) !== record.data.billing?.customer ||
     setup.metadata?.portalPayment !== record.id
-  )
+  ) {
     conflict()
+  }
   return providerId(setup.payment_method) ?? conflict()
 }
 
@@ -97,7 +110,9 @@ export async function startPayment(
   const t = data.terms
   const trial = trialLength(t, data)
   const profile = await paymentProfile(store, buyer)
-  if (totals(t, profile).total !== agreedTotal) conflict('Checkout total changed')
+  if (totals(t, profile).total !== agreedTotal) {
+    conflict('Checkout total changed')
+  }
   if (trial && !t.requireCard) {
     data.billing = { checkout: 'trial:' + key, payer: buyer.userId, portal: profile }
     activateTrial(data, Date.now())
@@ -150,14 +165,17 @@ async function hostedPayment(
     },
     { idempotencyKey: 'payment:' + key }
   )
-  if (!session.url) conflict()
+  if (!session.url) {
+    conflict()
+  }
   return session
 }
 
 export function previewUpgrade(data: Agreement, target: Terms, date: number) {
   const profile = data.billing?.portal
-  if (!profile || profile.intent || profile.action || !data.end || Date.parse(data.end) < Date.now() + 1900000)
+  if (!profile || profile.intent || profile.action || !data.end || Date.parse(data.end) < Date.now() + 1900000) {
     conflict()
+  }
   const amount = upgradeTotal(
     totals(data.terms, profile).total,
     totals(target, profile).total,
@@ -166,7 +184,9 @@ export function previewUpgrade(data: Agreement, target: Terms, date: number) {
     date * 1000,
     target.interval === data.terms.interval
   )
-  if (amount <= 0) conflict()
+  if (amount <= 0) {
+    conflict()
+  }
   return amount
 }
 
@@ -179,7 +199,9 @@ export async function followUp(
   const data = record.data
   const b = data.billing!
   const profile = b.portal!
-  if (profile.intent || b.payer !== buyer.userId || data.status === 'pending' || data.suspendedFrom) conflict()
+  if (profile.intent || b.payer !== buyer.userId || data.status === 'pending' || data.suspendedFrom) {
+    conflict()
+  }
   if (b.setup) {
     const session = await stripe.checkout.sessions.retrieve(b.setup)
     if (
@@ -187,17 +209,22 @@ export async function followUp(
       providerId(session.customer) !== b.customer ||
       session.metadata?.portalPayment !== record.id ||
       !session.url
-    )
+    ) {
       conflict()
+    }
     return session.url
   }
   const key = 'action:' + record.id + ':' + record.revision
-  if (!b.customer) b.customer = (await subscriptionCustomer(stripe, record.mode, buyer, data.terms.currency, key)).id
+  if (!b.customer) {
+    b.customer = (await subscriptionCustomer(stripe, record.mode, buyer, data.terms.currency, key)).id
+  }
   const recover = ['past_due', 'suspended'].includes(data.status)
   const target = data.upgrade ?? (recover ? data.scheduled?.terms : null) ?? data.terms
   const amount = upgrade?.amount ?? (recover ? totals(target, profile).total : 0)
   const kind = upgrade ? 'upgrade' : recover ? 'recover' : 'method'
-  if (amount && profile.issueInvoices) await orderIntegration().assertReady(profile.storeId)
+  if (amount && profile.issueInvoices) {
+    await orderIntegration().assertReady(profile.storeId)
+  }
   const start = upgrade ? new Date(upgrade.date * 1000).toISOString() : data.end!
   const expires = upgrade ? Math.floor(Math.min(Date.now() + 3600000, Date.parse(data.end!)) / 1000) : undefined
   const session = await hostedPayment(stripe, record.id, b.customer, target, key, kind === 'method', amount, expires)
@@ -220,16 +247,28 @@ async function completeAction(stripe: Stripe, tx: PoolClient, record: Subscripti
     session.livemode !== live(record.mode) ||
     session.metadata?.portalPayment !== record.id ||
     providerId(session.customer) !== b.customer
-  )
+  ) {
     conflict()
-  if (session.status === 'open') return null
+  }
+  if (session.status === 'open') {
+    // An abandoned card change must not postpone a scheduled renewal.
+    if (!setup || !data.end || Date.parse(data.end) > Date.now()) {
+      return null
+    }
+    await stripe.checkout.sessions.expire(session.id)
+    delete profile.action
+    delete b.setup
+    return data
+  }
   if (session.status === 'expired') {
     delete data.upgrade
     delete profile.action
     delete b.setup
     return data
   }
-  if (session.status !== 'complete') return null
+  if (session.status !== 'complete') {
+    return null
+  }
   if (setup) {
     profile.method = verifiedMethod(session, record)
     delete profile.action
@@ -237,8 +276,9 @@ async function completeAction(stripe: Stripe, tx: PoolClient, record: Subscripti
     return data
   }
   const intent = session.payment_intent
-  if (session.mode !== 'payment' || session.payment_status !== 'paid' || !intent || typeof intent === 'string')
+  if (session.mode !== 'payment' || session.payment_status !== 'paid' || !intent || typeof intent === 'string') {
     return null
+  }
   const target = data.upgrade ?? data.scheduled?.terms ?? data.terms
   const start =
     action.kind === 'recover' && data.status === 'suspended'
@@ -267,14 +307,17 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
     intent.metadata.portalPayment !== record.id ||
     intent.metadata.version !== terms.version ||
     !method
-  )
+  ) {
     conflict('Subscription payment does not match')
+  }
   const anchor =
     ((upgrade && !samePeriod) || data.status === 'suspended' ? undefined : profile.anchor) ??
     new Date(start).getUTCDate()
   const end = samePeriod ? data.end! : periodEnd(start, terms.interval, anchor)
   const invoice = orderIntegration().subscriptionInvoice
-  if (!invoice) conflict()
+  if (!invoice) {
+    conflict()
+  }
   const title = terms.title + ' · ' + start.slice(0, 10) + ' – ' + end.slice(0, 10)
   const document = profile.issueInvoices
     ? await invoice(tx, {
@@ -308,7 +351,9 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
   delete profile.intent
   delete profile.action
   delete billing.setup
-  if (samePeriod) start = data.start
+  if (samePeriod) {
+    start = data.start
+  }
   profile.anchor = anchor
   profile.method = method
   profile.invoiceId = document?.id
@@ -329,19 +374,27 @@ async function initialPayment(stripe: Stripe, tx: PoolClient, record: Subscripti
     session.metadata?.portalPayment !== record.id ||
     session.metadata.version !== data.terms.version ||
     providerId(session.customer) !== billing.customer
-  )
+  ) {
     conflict()
-  if (session.status === 'expired')
+  }
+  if (session.status === 'expired') {
     return data.previousFree ?? { ...data, status: 'expired' as const, billing: undefined }
-  if (session.status !== 'complete') return null
+  }
+  if (session.status !== 'complete') {
+    return null
+  }
   if (trial) {
     billing.portal!.method = verifiedMethod(session, record)
     activateTrial(data, Date.now())
     return data
   }
-  if (session.payment_status !== 'paid') return null
+  if (session.payment_status !== 'paid') {
+    return null
+  }
   const intent = session.payment_intent
-  if (!intent || typeof intent === 'string') conflict()
+  if (!intent || typeof intent === 'string') {
+    conflict()
+  }
   return paid(tx, record, intent, data.terms, new Date(intent.created * 1000).toISOString())
 }
 
@@ -354,15 +407,28 @@ export async function collectPayment(
   const data = record.data
   const billing = data.billing!
   const profile = billing.portal!
-  if (profile.action && billing.setup) return completeAction(stripe, tx, record)
-  if (data.status === 'pending') return initialPayment(stripe, tx, record)
-  if (!data.end || Date.parse(data.end) > now || data.suspendedFrom) return null
+  if (profile.action && billing.setup) {
+    return completeAction(stripe, tx, record)
+  }
+  if (data.status === 'pending') {
+    return initialPayment(stripe, tx, record)
+  }
+  if (!data.end || Date.parse(data.end) > now) {
+    return null
+  }
   if (data.scheduled && (!data.scheduled.terms || data.scheduled.terms.interval === 'free')) {
     const next = applyBoundary(data, now)
     return next ? { ...next, billing: undefined } : null
   }
-  if (data.status === 'past_due') return applyBoundary(data, now)
-  if (!['active', 'trialing'].includes(data.status)) return null
+  if (data.suspendedFrom) {
+    return null
+  }
+  if (data.status === 'past_due') {
+    return applyBoundary(data, now)
+  }
+  if (!['active', 'trialing'].includes(data.status)) {
+    return null
+  }
   if (data.status === 'active' && !data.scheduled && !data.terms.renew) {
     return data.terms.fallbackTerms
       ? freeAgreement(data, data.terms.fallbackTerms, now)
@@ -370,9 +436,13 @@ export async function collectPayment(
   }
   const terms = data.scheduled?.terms ?? data.terms
   const failed = () => settlement(data, 'past_due', false, data.start, data.end!, now)
-  if (!profile.method || !billing.customer) return failed()
+  if (!profile.method || !billing.customer) {
+    return failed()
+  }
   if (!profile.intent) {
-    if (profile.issueInvoices) await orderIntegration().assertReady(profile.storeId)
+    if (profile.issueInvoices) {
+      await orderIntegration().assertReady(profile.storeId)
+    }
     // Persist the unconfirmed intent first. Even after an outage longer than
     // Stripe's idempotency window we only ever confirm this stored payment.
     const intent = await stripe.paymentIntents.create(
@@ -399,8 +469,9 @@ export async function collectPayment(
     intent.amount !== totals(terms, profile).total ||
     intent.currency !== terms.currency.toLowerCase() ||
     intent.livemode !== live(record.mode)
-  )
+  ) {
     conflict()
+  }
   if (intent.status === 'requires_confirmation') {
     try {
       intent = await stripe.paymentIntents.confirm(
@@ -409,15 +480,21 @@ export async function collectPayment(
         { idempotencyKey: 'collect:' + profile.intent }
       )
     } catch (error) {
-      if ((error as { type?: string }).type !== 'StripeCardError') throw error
+      if ((error as { type?: string }).type !== 'StripeCardError') {
+        throw error
+      }
       intent = await stripe.paymentIntents.retrieve(profile.intent)
     }
   }
-  if (intent.status === 'succeeded') return paid(tx, record, intent, terms, data.end)
+  if (intent.status === 'succeeded') {
+    return paid(tx, record, intent, terms, data.end)
+  }
   if (['requires_payment_method', 'requires_action'].includes(intent.status)) {
     intent = await stripe.paymentIntents.cancel(profile.intent)
   }
-  if (intent.status !== 'canceled') return null
+  if (intent.status !== 'canceled') {
+    return null
+  }
   delete profile.intent
   return failed()
 }
@@ -430,7 +507,9 @@ export async function creditPayment(stripe: Stripe, payment: string, mode: Store
       [payment, mode],
       tx
     )
-    if (!item) return false
+    if (!item) {
+      return false
+    }
     const receipt = item.data
     const intent = await stripe.paymentIntents.retrieve(payment, { expand: ['latest_charge'] })
     const charge = intent.latest_charge
@@ -441,10 +520,13 @@ export async function creditPayment(stripe: Stripe, payment: string, mode: Store
       intent.metadata.portalPayment !== item.subscription ||
       intent.currency !== receipt.currency.toLowerCase() ||
       intent.amount_received !== receipt.total
-    )
+    ) {
       conflict()
+    }
     const refunded = charge.amount_refunded
-    if (refunded <= receipt.refunded) return true
+    if (refunded <= receipt.refunded) {
+      return true
+    }
     if (receipt.url) {
       const [event] = await rows<{ profile: PortalBilling; title: string }>(
         `SELECT current_state->'billing'->'portal' AS profile,current_state->'terms'->>'title' AS title
@@ -454,7 +536,9 @@ export async function creditPayment(stripe: Stripe, payment: string, mode: Store
         tx
       )
       const invoice = orderIntegration().subscriptionInvoice
-      if (!event || !invoice) conflict()
+      if (!event || !invoice) {
+        conflict()
+      }
       const total = receipt.refunded - refunded
       const tax =
         Math.round((receipt.tax * receipt.refunded) / receipt.total) -

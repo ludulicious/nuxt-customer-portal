@@ -159,8 +159,7 @@ try {
     id: 'cus_new',
     email: buyer.email,
     name: 'Example BV',
-    address: { country: 'NL', line1: 'Teststraat 1', postal_code: '1234 AB', city: 'Amsterdam' },
-    expand: ['tax']
+    address: { country: 'NL', line1: 'Teststraat 1', postal_code: '1234 AB', city: 'Amsterdam' }
   })
   const billingScope = { ...scope, family: 'saved-customer' }
   await ledger.changeSubscription(
@@ -358,6 +357,190 @@ try {
   console.log(
     'Simulated Stripe monthly and annual checkout, trial, missing card, renewal, credit, delayed invoices, failure, recovery and fallback passed'
   )
+  // Portal-managed agreements use only payment APIs. No Stripe Billing fixtures
+  // are installed here, so any accidental subscription/invoice call fails.
+  Object.assign(globalThis, {
+    useRuntimeConfig: () => ({ portalAuth: {}, portalDemo: { enabled: false }, portalEmail: {} })
+  })
+  const { registerOrderIntegration } = await import('../../packages/products/server/utils/contracts')
+  const { subscriptionInvoice, subscriptionTotals } =
+    await import('../../packages/invoice-products/server/utils/subscription-invoice')
+  const { creditPayment } = await import('../../packages/products/server/utils/subscription-payments')
+  await pool.query(`INSERT INTO invoices.settings(organization_id,enabled,address,country,registration_number,vat_number,invoice_email)
+   VALUES('provider',true,'Teststraat 1','NL','00000000','NL000000000B00','owner@example.test') ON CONFLICT(organization_id) DO NOTHING`)
+  const unexpected = async (): Promise<never> => {
+    throw new Error('Unexpected order callback')
+  }
+  registerOrderIntegration({
+    subscriptionInvoice,
+    subscriptionTotals,
+    assertReady: async () => {},
+    invoice: unexpected,
+    notify: unexpected,
+    refund: unexpected
+  })
+  const portalScope = { ...scope, family: 'portal' }
+  const localTerms = {
+    ...terms,
+    interval: 'month' as const,
+    family: 'portal',
+    version: 'starter',
+    title: 'Marpos Studio Starter',
+    amount: 1500
+  }
+  const profile = {
+    storeId: 'provider',
+    locale: 'nl' as const,
+    name: 'Test BV',
+    address: 'Amsterdam\nNL',
+    email: buyer.email,
+    issueInvoices: true,
+    rate: 2100
+  }
+  const local = await ledger.changeSubscription(portalScope, ledger.system, 'Payment fixture', async () => ({
+    terms: localTerms,
+    status: 'pending',
+    start: new Date().toISOString(),
+    end: null,
+    trialUsed: false,
+    billing: { payer: 'owner', customer: 'cus_local', checkout: 'cs_local', portal: profile }
+  }))
+  const metadata = { portalPayment: local!.id, version: localTerms.version }
+  const payment = {
+    id: 'pi_local',
+    metadata,
+    livemode: false,
+    customer: 'cus_local',
+    currency: 'eur',
+    amount: 1500,
+    amount_received: 1500,
+    payment_method: 'pm_test',
+    created: Math.floor(Date.now() / 1000),
+    status: 'succeeded',
+    latest_charge: { amount_refunded: 0 }
+  }
+  const session = {
+    id: 'cs_local',
+    metadata,
+    customer: payment.customer,
+    livemode: false,
+    mode: 'payment',
+    status: 'complete',
+    payment_status: 'paid',
+    payment_intent: payment
+  }
+  let creates = 0,
+    confirms = 0,
+    decline = false
+  const charge = { ...payment, id: 'pi_renew', status: 'requires_confirmation' }
+  const provider = {
+    checkout: { sessions: { retrieve: async () => session } },
+    paymentIntents: {
+      create: async (input: { amount: number; payment_method: string }) => {
+        assert.equal(input.amount, 1500)
+        assert.equal(input.payment_method, 'pm_test')
+        charge.status = 'requires_confirmation'
+        charge.id = 'pi_renew' + ++creates
+        return charge
+      },
+      retrieve: async (id: string) => (id === payment.id ? payment : charge),
+      confirm: async (id: string, options: { off_session: boolean }) => {
+        assert.equal(id, charge.id)
+        assert.equal(options.off_session, true)
+        confirms++
+        charge.status = decline ? 'requires_action' : 'succeeded'
+        return charge
+      },
+      cancel: async () => {
+        charge.status = 'canceled'
+        return charge
+      }
+    }
+  } as unknown as NonNullable<Parameters<typeof reconcileBilling>[2]>
+  const check = async () => reconcileBilling(local!, undefined, provider)
+  const currentLocal = async () => (await ledger.readSubscription(portalScope))!.data
+  const invoices = async () =>
+    (
+      await pool.query(`SELECT i.document_type,p.amount_minor,l.exact_tax_minor
+    FROM invoices.invoice i JOIN invoices.invoice_line l ON l.invoice_id=i.id JOIN invoices.invoice_payment p ON p.invoice_id=i.id
+    WHERE i.external_reference LIKE 'subscription:%' ORDER BY i.created_at`)
+    ).rows
+  payment.amount_received = 1499
+  await assert.rejects(check)
+  assert.equal((await currentLocal()).status, 'pending')
+  payment.amount_received = 1500
+  await Promise.all([check(), check()])
+  assert.equal((await currentLocal()).status, 'active')
+  assert.deepEqual(await invoices(), [{ document_type: 'invoice', amount_minor: 1500, exact_tax_minor: 260 }])
+  payment.latest_charge.amount_refunded = 750
+  await Promise.all([creditPayment(provider, payment.id, 'sandbox'), creditPayment(provider, payment.id, 'sandbox')])
+  assert.equal((await invoices()).length, 2)
+  assert.equal((await invoices())[1].amount_minor, -750)
+  assert.equal((await invoices())[1].exact_tax_minor, -130)
+  const due = async () =>
+    ledger.changeSubscription(portalScope, ledger.system, 'Advance test time', async (record) => ({
+      ...record!.data,
+      end: new Date(Date.now() - 1000).toISOString()
+    }))
+  await due()
+  await Promise.all([check(), check()])
+  assert.equal(confirms, 1)
+  assert.equal(creates, 1)
+  assert.equal((await invoices()).length, 3)
+  decline = true
+  await due()
+  await check()
+  await check()
+  assert.equal((await currentLocal()).status, 'past_due')
+  assert.equal(confirms, 2)
+  assert.equal((await invoices()).length, 3)
+  // The card issuer requested action. Reconfirm in a new hosted payment,
+  // then replay the return without duplicating access or the invoice.
+  await ledger.changeSubscription(portalScope, ledger.system, 'Retry payment', async (record) => {
+    const data = record!.data
+    data.billing!.setup = 'cs_retry'
+    data.billing!.portal!.action = { kind: 'recover', start: data.end!, amount: 1500 }
+    return data
+  })
+  session.id = 'cs_retry'
+  session.payment_intent = { ...payment, id: 'pi_retry' }
+  await Promise.all([check(), check()])
+  const recovered = await currentLocal()
+  assert.equal(recovered.status, 'active')
+  assert.equal(recovered.graceEnd, undefined)
+  assert.equal((await invoices()).length, 4)
+  const upgraded = { ...localTerms, version: 'professional', title: 'Marpos Studio Professional', amount: 3900 }
+  await ledger.changeSubscription(portalScope, ledger.system, 'Upgrade', async (record) => {
+    const data = record!.data
+    data.billing!.setup = 'cs_upgrade'
+    data.billing!.portal!.action = { kind: 'upgrade', start: new Date().toISOString(), amount: 2400 }
+    data.upgrade = upgraded
+    return data
+  })
+  session.id = 'cs_upgrade'
+  session.payment_intent = {
+    ...payment,
+    id: 'pi_upgrade',
+    metadata: { ...metadata, version: upgraded.version },
+    amount: 2400,
+    amount_received: 2400
+  }
+  await check()
+  assert.equal((await currentLocal()).terms.version, upgraded.version)
+  assert.equal((await currentLocal()).end, recovered.end)
+  assert.equal((await invoices())[4].amount_minor, 2400)
+  await due()
+  await ledger.changeSubscription(portalScope, ledger.system, 'Trial deadline', async (record) => ({
+    ...record!.data,
+    status: 'trialing',
+    trialUsed: true,
+    scheduled: { at: record!.data.end!, terms: { ...terms, family: 'portal' }, choices: {} }
+  }))
+  await check()
+  assert.equal((await currentLocal()).status, 'free')
+  assert.equal((await currentLocal()).trialUsed, true)
+  assert.equal(creates, 2)
+  console.log('Portal invoices, duplicate settlement, credit, renewal, failed collection and trial cancellation passed')
   console.log(
     'Passed upgrade, retained settings, orders and invoices, concurrent enrolment, isolation, extension retry, rollback and threshold deduplication'
   )
