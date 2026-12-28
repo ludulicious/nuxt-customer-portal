@@ -137,6 +137,49 @@ try {
   )
   assert.equal((await ledger.readSubscription(scope))?.revision, 1)
   const { reconcileBilling } = await import('../../packages/products/server/utils/subscription-billing')
+  const { subscriptionCustomer } = await import('../../packages/products/server/utils/subscription-customer')
+  await pool.query('INSERT INTO clients.client_profile(organization_id,official_name,address) VALUES($1,$2,$3)', [
+    'customer',
+    'Example BV',
+    'Teststraat 1, 1234 AB Amsterdam\nNL'
+  ])
+  const buyer = { organizationId: 'customer', userId: 'owner', email: 'owner@example.test' }
+  const existing = { id: 'cus_existing', email: buyer.email, currency: 'eur', livemode: false }
+  const customers = {
+    retrieve: async (id: string) => {
+      assert.equal(id, existing.id)
+      return existing
+    },
+    create: async (input: object) => ({ ...input, id: 'cus_new' })
+  }
+  const customerProvider = { customers } as unknown as Parameters<typeof subscriptionCustomer>[0]
+  const lookup = (overrides = {}, mode: 'sandbox' | 'live' = 'sandbox', currency = 'EUR') =>
+    subscriptionCustomer(customerProvider, mode, { ...buyer, ...overrides }, currency, 'test')
+  assert.deepEqual(await lookup(), {
+    id: 'cus_new',
+    email: buyer.email,
+    name: 'Example BV',
+    address: { country: 'NL', line1: 'Teststraat 1', postal_code: '1234 AB', city: 'Amsterdam' },
+    expand: ['tax']
+  })
+  const billingScope = { ...scope, family: 'saved-customer' }
+  await ledger.changeSubscription(
+    billingScope,
+    { effective: 'owner', original: 'owner' },
+    'Stripe Checkout',
+    async () => ({
+      ...first!.data,
+      status: 'pending',
+      terms: { ...terms, family: billingScope.family, amount: 1500, interval: 'month' },
+      billing: { checkout: 'cs_saved', customer: existing.id, payer: buyer.userId }
+    })
+  )
+  assert.equal((await lookup()).id, existing.id)
+  assert.equal((await lookup({ organizationId: 'other' })).id, 'cus_new')
+  assert.equal((await lookup({ userId: 'different' })).id, 'cus_new')
+  assert.equal((await lookup({ email: 'different@example.test' })).id, 'cus_new')
+  assert.equal((await lookup({}, 'live')).id, 'cus_new')
+  assert.equal((await lookup({}, 'sandbox', 'USD')).id, 'cus_new')
   for (const interval of ['month', 'year'] as const) {
     const paidScope = { ...scope, family: interval }
     const paidTerms = {

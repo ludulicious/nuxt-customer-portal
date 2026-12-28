@@ -4,6 +4,8 @@
 
 ### Store subscriptions
 
+- Subscription checkout reuses billing details in Stripe. The overview checks payment status on return and shows plan comparisons on request (#295).
+
 - New subscribers can enter billing details, create an account and verify their email on the checkout page when registration is open. Returning customers can sign in and review the billing details for their selected account (#295).
 
 - **Subscribe** and **Join free** open a public checkout with the chosen price and billing period. Customers can sign in, select an account and confirm on the same page. External Store offer links use this checkout too.

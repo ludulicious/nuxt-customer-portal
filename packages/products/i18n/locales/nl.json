@@ -1152,6 +1152,8 @@
     "sub_required": "Vul dit veld in.",
     "sub_nextPeriod": "De nieuwe prijs en rechten gelden vanaf de volgende factuurperiode.",
     "sub_restricted": "Kies een organisatie die je beheert om de abonnementen te bekijken.",
+    "sub_checking": "We controleren je betaling bij Stripe…",
+    "sub_checkFailed": "We konden je betaling nog niet controleren. Vernieuw de status voordat je opnieuw betaalt.",
     "sub_return": "Controleer de status hieronder. Vernieuw als de betaling nog in behandeling is.",
     "sub_abandoned": "Afrekenen geannuleerd. Je kunt een open betaling hervatten.",
     "sub_remaining": "Nog {days} dagen",

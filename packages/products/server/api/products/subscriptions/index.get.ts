@@ -62,6 +62,7 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
           rights,
           benefits: subscriptionBenefits({ rights, rightLabels }, locale),
           usage: await subscriptionUsage(record),
+          awaitingPayment: data.status === 'pending' && !!billing?.checkout,
           canPay: !!billing?.remote
         }
       })

@@ -31,7 +31,7 @@ export interface Agreement {
   end: string | null
   trialUsed: boolean
   previousFree?: Agreement
-  billing?: { setup?: string; checkout: string; remote?: string; customer?: string }
+  billing?: { setup?: string; checkout: string; payer?: string; remote?: string; customer?: string }
   upgrade?: Terms
   scheduled?: { at: string; terms: Terms | null; choices: Record<string, string> }
   graceEnd?: string

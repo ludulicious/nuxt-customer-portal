@@ -1152,6 +1152,8 @@
     "sub_required": "Complete this field.",
     "sub_nextPeriod": "The new price and rights apply at the next billing boundary.",
     "sub_restricted": "Select an organization you manage to view its subscriptions.",
+    "sub_checking": "Checking your payment with Stripe…",
+    "sub_checkFailed": "We couldn’t verify the payment yet. Refresh the status before trying to pay again.",
     "sub_return": "Check the status below. Refresh if payment confirmation is still pending.",
     "sub_abandoned": "Checkout was cancelled. You can resume an open checkout.",
     "sub_remaining": "{days} days remaining",

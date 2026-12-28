@@ -25,6 +25,74 @@ const {
   trial
 } = flow
 const charges = computed(() => (account.value?.subscriptions ?? []).map((s) => nextCharge(s.data)))
+const comparing = ref(false)
+const checking = ref(false)
+const checkFailed = ref(false)
+const returning = route.query.payment === 'return' || route.query.payment === 'pending'
+const pending = computed(() => {
+  const candidates = account.value?.subscriptions.filter((s) => s.awaitingPayment) ?? []
+  return route.query.family
+    ? candidates.find((s) => s.family === route.query.family)
+    : candidates.length === 1
+      ? candidates[0]
+      : undefined
+})
+
+const manualCheck = ref(0)
+function reload() {
+  if (pending.value) {
+    manualCheck.value++
+  } else {
+    void refresh()
+  }
+}
+
+watch([account, manualCheck], ([snapshot, request], [previous, lastRequest], onCleanup) => {
+  checking.value = false
+  checkFailed.value = false
+  if (snapshot?.organizationId !== previous?.organizationId) {
+    comparing.value = false
+  }
+  const subscription = pending.value
+  if (!snapshot || !subscription || (!returning && request === lastRequest)) {
+    return
+  }
+  const body = { organizationId: snapshot.organizationId, family: subscription.family, revision: subscription.revision }
+  const controller = new AbortController()
+  let retry: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => {
+    controller.abort()
+    clearTimeout(retry)
+  })
+  async function check(attempt: number) {
+    checking.value = true
+    try {
+      const result = await $fetch<{ pending: boolean }, string>('/api/products/subscriptions/reconcile', {
+        method: 'POST',
+        body,
+        signal: controller.signal
+      })
+      if (controller.signal.aborted) {
+        return
+      }
+      if (!result.pending) {
+        await refresh()
+        return
+      }
+      if (attempt < 3) {
+        retry = setTimeout(() => void check(attempt + 1), 3500)
+        return
+      }
+    } catch {
+      if (controller.signal.aborted) {
+        return
+      }
+      checkFailed.value = true
+    }
+    checking.value = false
+  }
+  void check(1)
+})
 await refresh()
 </script>
 
@@ -35,17 +103,19 @@ await refresh()
         icon="i-lucide-refresh-cw"
         variant="outline"
         :aria-label="t('common.refresh')"
-        :disabled="busy"
-        @click="refresh"
+        :disabled="busy || checking"
+        @click="reload"
     /></template>
     <div class="space-y-5 wrap-anywhere">
       <UAlert v-if="!allowed" color="warning" :title="t('products.sub_restricted')" />
       <UAlert v-if="error" color="error" :title="error" />
       <UAlert v-else-if="saved" color="success" :title="t('products.saved')" />
+      <UAlert v-else-if="route.query.payment === 'cancelled'" color="info" :title="t('products.sub_abandoned')" />
+      <UAlert v-else-if="checkFailed" color="warning" :title="t('products.sub_checkFailed')" />
       <UAlert
-        v-else-if="route.query.payment"
+        v-else-if="checking || (returning && pending)"
         color="info"
-        :title="t(route.query.payment === 'cancelled' ? 'products.sub_abandoned' : 'products.sub_return')"
+        :title="t(checking ? 'products.sub_checking' : 'products.sub_return')"
       />
       <template v-if="account">
         <UBadge v-if="account.mode === 'sandbox'" color="warning">Sandbox</UBadge>
@@ -108,9 +178,17 @@ await refresh()
         >
           <ProductsSubscriptionConfirmation :flow="flow" />
         </div>
-        <h2 class="text-xl font-semibold">{{ t('products.sub_compare') }}</h2>
-        <p v-if="!account.plans.length">{{ t('products.sub_empty') }}</p>
-        <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <p v-if="!account.subscriptions.length">{{ t('products.sub_empty') }}</p>
+        <UButton
+          v-if="account.plans.length"
+          variant="outline"
+          color="neutral"
+          :aria-expanded="comparing"
+          :trailing-icon="comparing ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          @click="comparing = !comparing"
+          >{{ t('products.sub_compare') }}</UButton
+        >
+        <div v-if="comparing" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <UCard v-for="p in account.plans" :key="p.version">
             <p class="text-sm text-muted">{{ p.family }}</p>
             <h3 class="font-semibold">{{ p.title }}</h3>

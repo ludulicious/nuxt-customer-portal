@@ -900,7 +900,40 @@ test('subscription publication, client access, cancellation and tenant boundarie
           await expect(guest).toHaveURL(path)
           // Inspect the checkout handoff without opening a real billing session.
           const checkout = '/api/products/subscriptions/checkout'
-          await guest.route(checkout, (route) => route.fulfill({ json: { url: '/subscriptions?payment=pending' } }))
+          const returned = '/subscriptions?payment=return&family=' + family
+          await guest.route(checkout, (route) => route.fulfill({ json: { url: returned } }))
+          const summary = await (await guest.request.get('/api/products/subscriptions')).json()
+          const selectedPlan = summary.plans.find(
+            (p: { version: string }) => p.version === link.searchParams.get('version')
+          )
+          expect(selectedPlan).toBeTruthy()
+          let verified = false
+          await guest.route('**/api/products/subscriptions?*', (route) =>
+            route.fulfill({
+              json: {
+                ...summary,
+                subscriptions: [
+                  {
+                    ...summary.subscriptions.find((s: { family: string }) => s.family === family),
+                    revision: 6,
+                    awaitingPayment: !verified,
+                    data: { terms: selectedPlan, status: verified ? 'active' : 'pending', trialUsed: true, end: null }
+                  }
+                ]
+              }
+            })
+          )
+          const reconcile = '/api/products/subscriptions/reconcile'
+          const wrongAccount = await guest.request.post(reconcile, {
+            headers,
+            data: { organizationId: provider, family, revision: 6 }
+          })
+          expect(wrongAccount.status()).toBe(403)
+          await guest.route(reconcile, (route) => {
+            expect(route.request().postDataJSON()).toEqual({ organizationId: customer, family, revision: 6 })
+            verified = true
+            return route.fulfill({ json: { pending: false } })
+          })
           const submitted = guest.waitForRequest((request) => new URL(request.url()).pathname === checkout)
           await guest.getByRole('button', { name: 'Continue to Stripe' }).click()
           expect((await submitted).postDataJSON()).toMatchObject({
@@ -910,7 +943,16 @@ test('subscription publication, client access, cancellation and tenant boundarie
             amount: 12000,
             trialDays: 31
           })
-          await expect(guest).toHaveURL('/subscriptions?payment=pending')
+          await expect(guest).toHaveURL(returned)
+          await expect(guest.getByText('Active', { exact: true })).toBeVisible()
+          expect(verified).toBe(true)
+          const compare = guest.getByRole('button', { name: 'Compare plans' })
+          await expect(compare).toHaveAttribute('aria-expanded', 'false')
+          await expect(guest.locator('h3').filter({ hasText: paid })).toHaveCount(0)
+          await compare.click()
+          await expect(guest.locator('h3').filter({ hasText: paid }).first()).toBeVisible()
+          await compare.click()
+          await expect(guest.locator('h3').filter({ hasText: paid })).toHaveCount(0)
         } finally {
           await guest.close()
         }

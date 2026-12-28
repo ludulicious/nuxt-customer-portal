@@ -9,6 +9,10 @@ import { createBillingCheckout, billingClient } from '../../../utils/subscriptio
 
 export default defineEventHandler(async (event) => {
   const { session, organizationId } = await manager(event)
+  const email = session.user.email
+  if (!email || !session.user.emailVerified) {
+    throw createError({ statusCode: 403, message: 'A verified checkout email is required' })
+  }
   const input = parseInput(
     selection.extend({ trialDays: z.number().int().nonnegative(), amount: z.number().int().positive() }),
     await readBody(event)
@@ -20,7 +24,7 @@ export default defineEventHandler(async (event) => {
   const scope = { organizationId, mode: store.mode, family: input.family }
   let url: string | null = null
   const key = createHash('sha256')
-    .update(JSON.stringify([organizationId, input.version, input.revision]))
+    .update(JSON.stringify([organizationId, input.version, input.revision, session.user.id]))
     .digest('hex')
   await changeSubscription(
     scope,
@@ -43,6 +47,9 @@ export default defineEventHandler(async (event) => {
         conflict()
       }
       if (current?.data.status === 'pending' && current.data.terms.version === input.version && current.data.billing) {
+        if (current.data.billing.payer && current.data.billing.payer !== session.user.id) {
+          conflict('Only the original payer can resume this checkout')
+        }
         const checkout = await (
           await billingClient(store.mode)
         ).checkout.sessions.retrieve(current.data.billing.checkout)
@@ -80,7 +87,12 @@ export default defineEventHandler(async (event) => {
     input.choices,
     true,
     async (data, id) => {
-      url = await createBillingCheckout(data, store, id, key, session.user.email)
+      url = await createBillingCheckout(data, store, id, key, {
+        organizationId,
+        userId: session.user.id,
+        email,
+        name: session.user.name || undefined
+      })
     },
     key
   )

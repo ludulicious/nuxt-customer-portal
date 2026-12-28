@@ -1,3 +1,4 @@
+import { subscriptionCustomer, type CheckoutBuyer } from './subscription-customer'
 import { trialLength } from '../../shared/subscription-trial'
 import Stripe from 'stripe'
 import type { PoolClient } from 'pg'
@@ -27,7 +28,13 @@ export async function billingClient(mode: Store['mode']) {
   }
   return new Stripe(secretKey, { timeout: 10000, maxNetworkRetries: 1 })
 }
-export async function createBillingCheckout(data: Agreement, store: Store, id: string, key: string, email?: string) {
+export async function createBillingCheckout(
+  data: Agreement,
+  store: Store,
+  id: string,
+  key: string,
+  buyer: CheckoutBuyer
+) {
   const stripe = await billingClient(store.mode)
   const t = data.terms
   if (!store.online_payment || t.interval === 'free') {
@@ -35,14 +42,20 @@ export async function createBillingCheckout(data: Agreement, store: Store, id: s
   }
   const trial = trialLength(t, data)
   const metadata = { portalAgreement: id, version: t.version }
+  const customer = await subscriptionCustomer(stripe, store.mode, buyer, t.currency, key)
+  const hasLocation =
+    customer.address?.country &&
+    (customer.tax?.automatic_tax === 'supported' || customer.tax?.automatic_tax === 'not_collecting')
+
   const session = await stripe.checkout.sessions.create(
     {
       mode: 'subscription',
       metadata,
       client_reference_id: id,
-      customer_email: email,
+      customer: customer.id,
+      customer_update: hasLocation ? undefined : { address: 'auto' },
       payment_method_types: ['card'],
-      billing_address_collection: 'required',
+      billing_address_collection: 'auto',
       automatic_tax: { enabled: true },
       payment_method_collection: trial && !t.requireCard ? 'if_required' : 'always',
       subscription_data: {
@@ -66,7 +79,7 @@ export async function createBillingCheckout(data: Agreement, store: Store, id: s
           }
         }
       ],
-      success_url: baseUrl() + '/subscriptions?payment=pending',
+      success_url: baseUrl() + '/subscriptions?payment=return&family=' + encodeURIComponent(t.family),
       cancel_url: baseUrl() + '/subscriptions?payment=cancelled'
     },
     { idempotencyKey: key }
@@ -74,7 +87,7 @@ export async function createBillingCheckout(data: Agreement, store: Store, id: s
   if (!session.url) {
     conflict()
   }
-  data.billing = { checkout: session.id }
+  data.billing = { checkout: session.id, customer: customer.id, payer: buyer.userId }
   return session.url
 }
 async function invoiceRecord(stripe: Stripe, tx: PoolClient, id: string, remote: string, invoice: Stripe.Invoice) {
@@ -132,6 +145,7 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
         if (!b.remote) {
           const session = await stripe.checkout.sessions.retrieve(b.checkout)
           if (
+            (b.customer && stripeId(session.customer) !== b.customer) ||
             session.metadata?.portalAgreement !== current.id ||
             session.metadata.version !== data.terms.version ||
             session.livemode !== (mode === 'live')
@@ -431,7 +445,8 @@ export async function billingEvent(event: Stripe.Event) {
 }
 export async function retryBilling() {
   const due = await rows<Subscription>(
-    `SELECT ${projection} FROM products.subscription WHERE data->'billing' IS NOT NULL AND (checked_at IS NULL OR checked_at<now()-interval '10 minutes') ORDER BY checked_at NULLS FIRST LIMIT 20`
+    `SELECT ${projection} FROM products.subscription WHERE data->'billing' IS NOT NULL AND (checked_at IS NULL OR checked_at<now()-interval '10 minutes'
+      OR (data->>'status'='pending' AND checked_at<now()-interval '1 minute')) ORDER BY checked_at NULLS FIRST LIMIT 20`
   )
   for (const item of due) {
     try {
