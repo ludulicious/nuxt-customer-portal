@@ -20,20 +20,28 @@ export default defineEventHandler(async (event) => {
   const current = await readSubscription({ organizationId, mode, family: input.family })
   const b = current?.data.billing
   if (b?.portal) {
-    if (organizationId !== input.organizationId || !identity.user.emailVerified) conflict()
+    if (organizationId !== input.organizationId || !identity.user.emailVerified) {
+      conflict()
+    }
     let url: string | null = null
     await changeSubscription(
       { organizationId, mode, family: input.family },
       actor(identity),
       'Customer payment request',
       async (latest) => {
-        if (!latest?.data.billing?.portal || latest.revision !== input.revision) conflict()
+        if (!latest?.data.billing?.portal || latest.revision !== input.revision) {
+          conflict()
+        }
         if (input.abandon) {
           const b = latest.data.billing
-          if (!b.setup || b.payer !== identity.user.id) conflict()
+          if (!b.setup || b.payer !== identity.user.id) {
+            conflict()
+          }
           const stripe = await billingClient(mode)
           const pending = await stripe.checkout.sessions.retrieve(b.setup)
-          if (pending.status === 'open') await stripe.checkout.sessions.expire(b.setup)
+          if (pending.status === 'open') {
+            await stripe.checkout.sessions.expire(b.setup)
+          }
           return null
         }
         url = await followUp(await billingClient(mode), latest, {
@@ -46,7 +54,9 @@ export default defineEventHandler(async (event) => {
       {},
       false
     )
-    if (input.abandon) await reconcileBilling(current!)
+    if (input.abandon) {
+      await reconcileBilling(current!)
+    }
     return { url }
   }
   if (organizationId !== input.organizationId || current?.revision !== input.revision || !b?.remote || !b.customer) {

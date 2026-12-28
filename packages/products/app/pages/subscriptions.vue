@@ -151,6 +151,9 @@ await refresh()
           <p v-if="s.data.graceEnd">{{ t('products.sub_graceEnds') }} · {{ date(s.data.graceEnd) }}</p>
           <UAlert v-if="s.failed" color="warning" :title="t('products.sub_failed')" />
           <div class="mt-4 flex flex-wrap gap-2">
+            <UButton v-if="s.invoiceId" variant="outline" :to="`/invoices/${s.invoiceId}`">{{
+              t('products.viewInvoice')
+            }}</UButton>
             <UButton v-if="s.canPay" variant="outline" :disabled="busy" @click="execute(s)">{{
               t(
                 s.awaitingPayment

@@ -155,7 +155,9 @@ export function useSubscriptionReview(enabled = true) {
           cancel: cancelling.value,
           confirm: true
         })
-        if (result.url && seq === sequence) return await navigateTo(result.url, { external: true })
+        if (result.url && seq === sequence) {
+          return await navigateTo(result.url, { external: true })
+        }
       } else {
         const result = await api.action(method ? 'method' : plan.interval === 'free' ? 'free' : 'checkout', body)
         if (result.url && seq === sequence) {

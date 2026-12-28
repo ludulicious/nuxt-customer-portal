@@ -12,6 +12,7 @@ export interface AccountPlan {
   family: string
   revision: number
   data: Omit<Agreement, 'billing' | 'previousFree'>
+  invoiceId?: string
   awaitingPayment: boolean
   canPay: boolean
   failed: boolean

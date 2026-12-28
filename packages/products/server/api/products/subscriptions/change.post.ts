@@ -1,12 +1,11 @@
 import { followUp, previewUpgrade } from '../../../utils/subscription-payments'
-import { billingClient } from '../../../utils/subscription-billing'
+import { billingClient, updateBilling, upgradePrice } from '../../../utils/subscription-billing'
 import { z } from 'zod'
 import { manager, actor, conflict, changeSubscription } from '../../../utils/subscriptions'
 import { selectedOffer, selection } from '../../../utils/subscription-offers'
 import { parseInput } from '../../../utils/validation'
 import { getStore } from '../../../utils/access'
 import { cancellation } from '../../../utils/subscription-free'
-import { updateBilling, upgradePrice } from '../../../utils/subscription-billing'
 import { freeAgreement } from '../../../../shared/agreement'
 import { upgradeNow, type ChangePreview } from '../../../../shared/subscription-account'
 
@@ -95,7 +94,9 @@ export default defineEventHandler(async (event) => {
         conflict()
       }
       if (next.upgrade && next.billing?.portal && preview) {
-        if (!session.user.emailVerified) conflict()
+        if (!session.user.emailVerified) {
+          conflict()
+        }
         preview.url = await followUp(
           await billingClient(store.mode),
           { ...current, data: next },

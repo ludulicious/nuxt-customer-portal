@@ -27,11 +27,15 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
   const rate = await billingRate(store, billing?.address)
   const prices: SubscriptionAccount['prices'] = {}
   for (const plan of plans) {
-    if (plan.interval === 'free') continue
+    if (plan.interval === 'free') {
+      continue
+    }
     const existing = current.find((c) => c.family === plan.family)?.data
     const price = existing?.status === 'pending' && existing.terms.version === plan.version ? existing.terms : plan
     const selectedRate = existing?.billing?.portal?.rate ?? rate
-    if (selectedRate !== undefined) prices[plan.version] = totals(price, { rate: selectedRate })
+    if (selectedRate !== undefined) {
+      prices[plan.version] = totals(price, { rate: selectedRate })
+    }
   }
   const choices = (
     await Promise.all([...subscriptionExtensions.values()].map((e) => e.choices?.(organizationId) ?? []))
@@ -68,6 +72,7 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
           family,
           revision,
           data: safe,
+          invoiceId: billing?.portal?.invoiceId,
           failed,
           rights,
           benefits: subscriptionBenefits({ rights, rightLabels }, locale),
