@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { sendPortalEmail } from '@nuxt-customer-portal/core/server/utils/portal-email'
 import type { Subscription } from '../../shared/agreement'
-import { trialReminder, subscriptionNotice } from '../../shared/subscription-trial'
+import { trialCharge, trialReminder, subscriptionNotice } from '../../shared/subscription-trial'
 import { formatMoney } from '../../shared/money'
 import { rows, transaction } from './database'
 import { baseUrl } from './access'
@@ -25,6 +25,7 @@ export async function subscriptionNotices() {
     if (!reminder && !(data.graceEnd && ['past_due', 'suspended'].includes(data.status))) {
       continue
     }
+    const terms = reminder ? trialCharge(data)! : data.terms
     const people = await rows<{ id: string; email: string }>(
       `SELECT u.id,u.email FROM public.member m JOIN public."user" u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.role IN ('owner','admin')`,
       [organizationId]
@@ -58,8 +59,8 @@ export async function subscriptionNotices() {
             subjectPrefix: store.mode === 'sandbox' ? '[TEST] ' : undefined,
             values: {
               action,
-              product: data.terms.title,
-              amount: formatMoney(data.terms.amount, data.terms.currency, locale),
+              product: terms.title,
+              amount: formatMoney(terms.amount, terms.currency, locale),
               date: new Date((reminder ? data.end : data.graceEnd)!).toISOString(),
               url: baseUrl() + '/subscriptions'
             }

@@ -275,7 +275,8 @@ await refresh()
                     date: new Date(Date.now() + trial(selected) * 86400000).toLocaleDateString(locale)
                   })
                 }}
-                {{ t(selected.requireCard ? 'products.requireCard' : 'products.sub_noCard') }}
+                {{ t(selected.requireCard ? 'products.trialCard' : 'products.sub_noCard') }}
+                {{ t('products.sub_trialCancel') }}
               </p>
               <p v-if="selected.interval !== 'free'">
                 {{ t(selected.renew ? 'products.sub_automatic' : 'products.sub_once') }}

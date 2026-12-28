@@ -3,8 +3,15 @@ import type { Agreement, Terms } from './agreement'
 export function trialLength(terms: Terms, previous?: Agreement) {
   return terms.interval === 'free' || previous?.trialUsed ? 0 : terms.trialDays
 }
+export function trialCharge(data: Agreement) {
+  if (data.status !== 'trialing') {
+    return null
+  }
+  const terms = data.scheduled ? data.scheduled.terms : data.terms
+  return terms && terms.interval !== 'free' ? terms : null
+}
 export function trialReminder(data: Agreement, now: number) {
-  if (data.status !== 'trialing' || data.scheduled || !data.end || !data.terms.reminderDays) {
+  if (!trialCharge(data) || !data.end || !data.terms.reminderDays) {
     return false
   }
   const remaining = Date.parse(data.end) - now

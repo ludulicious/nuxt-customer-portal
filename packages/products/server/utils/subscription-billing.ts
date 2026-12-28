@@ -181,6 +181,14 @@ export async function reconcileBilling(record: Subscription, requestedInvoice?: 
           invoice.lines.data.some(
             (line) => line.period.end >= item.current_period_end && line.pricing?.price_details?.price === item.price.id
           )
+        if (
+          remote.status === 'trialing' &&
+          data.trialUsed &&
+          data.status !== 'trialing' &&
+          data.suspendedFrom !== 'trialing'
+        ) {
+          conflict('Trial already used')
+        }
         if (remote.trial_start) {
           data.trialUsed = true
         }

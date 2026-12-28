@@ -1134,6 +1134,7 @@
     "sub_method": "Betaalmethode wijzigen",
     "sub_due": "Bedrag bij wijziging",
     "sub_ends": "Toegang eindigt",
+    "sub_trialCancel": "Zeg vóór het einde van de proefperiode op via Abonnementen om de eerste betaling te voorkomen.",
     "sub_conversion": "Na {days} proefdagen start het betaalde abonnement automatisch. Verwachte eerste betaling op {date}.",
     "sub_automatic": "Automatische verlenging. Zeg vóór verlenging op via Abonnementen.",
     "sub_once": "Eindigt na één betaalde periode.",

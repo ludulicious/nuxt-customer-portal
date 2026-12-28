@@ -226,6 +226,10 @@ try {
     assert.equal(active!.data.status, 'active')
     assert.equal(active!.revision, 3)
     assert.equal(active!.data.trialUsed, true)
+    remote.status = 'trialing'
+    await assert.rejects(sync(), /Trial already used/)
+    assert.equal((await ledger.readSubscription(paidScope))!.revision, active!.revision)
+    remote.status = 'active'
     invoice.post_payment_credit_notes_amount = 100
     await sync()
     assert.equal(

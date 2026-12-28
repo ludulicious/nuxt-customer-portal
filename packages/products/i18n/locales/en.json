@@ -1134,6 +1134,7 @@
     "sub_method": "Update payment method",
     "sub_due": "Charge at change",
     "sub_ends": "Access ends",
+    "sub_trialCancel": "Cancel under Subscriptions before the trial ends to avoid the first charge.",
     "sub_conversion": "After {days} trial days the paid plan starts automatically. Estimated first charge on {date}.",
     "sub_automatic": "Renews automatically. Cancel here under Subscriptions before renewal.",
     "sub_once": "Ends after one paid period.",

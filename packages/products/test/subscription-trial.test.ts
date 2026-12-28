@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { trialReminder, trialLength } from '../shared/subscription-trial'
+import { trialCharge, trialReminder, trialLength } from '../shared/subscription-trial'
 import { example } from './subscription-fixture'
 
 test('trial eligibility survives retries and reminders stop at the deadline', () => {
@@ -15,4 +15,17 @@ test('trial eligibility survives retries and reminders stop at the deadline', ()
     assert.equal(trialReminder(data, end), false)
     assert.equal(trialReminder({ ...data, scheduled: { at: data.end, terms: null, choices: {} } }, end - 1), false)
   }
+})
+
+test('a scheduled paid change uses the agreed first charge while cancellation and free fallback stay silent', () => {
+  const trial = { ...example, status: 'trialing' as const, terms: { ...example.terms, trialDays: 31, reminderDays: 3 } }
+  const change = { at: example.end!, choices: {}, terms: { ...example.terms, amount: 3000 } }
+  const now = Date.parse(example.end!) - 1
+  assert.equal(trialReminder({ ...trial, scheduled: change }, now), true)
+  assert.equal(trialCharge({ ...trial, scheduled: change })?.amount, 3000)
+  assert.equal(
+    trialReminder({ ...trial, scheduled: { ...change, terms: { ...change.terms, interval: 'free', amount: 0 } } }, now),
+    false
+  )
+  assert.equal(trialReminder({ ...trial, scheduled: { ...change, terms: null } }, now), false)
 })
