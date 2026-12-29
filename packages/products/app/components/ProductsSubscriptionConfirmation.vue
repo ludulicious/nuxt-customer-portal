@@ -7,6 +7,19 @@ const props = defineProps<{ flow: ReturnType<typeof useSubscriptionReview>; chec
 const { t, locale } = useI18n()
 const { account, busy, cancelling, date, execute, preview, price, reset, schema, selected, state, trial } = props.flow
 const quote = computed(() => (selected.value ? account.value?.prices?.[selected.value.version] : undefined))
+const submitLabel = computed(() => {
+  const plan = selected.value
+  if (!props.checkout || preview.value || !plan) {
+    return t('products.sub_confirm')
+  }
+  if (plan.interval === 'free') {
+    return t('products.joinFree')
+  }
+  if (trial(plan)) {
+    return t(plan.requireCard ? 'products.addPaymentMethod' : 'products.startTrial')
+  }
+  return t('products.continueWithPayment')
+})
 </script>
 
 <template>
@@ -88,17 +101,7 @@ const quote = computed(() => (selected.value ? account.value?.prices?.[selected.
         :size="checkout ? 'xl' : 'md'"
         :loading="busy"
         :disabled="!state.agreed"
-        >{{
-          t(
-            checkout && !preview
-              ? selected.interval === 'free'
-                ? 'products.joinFree'
-                : trial(selected) && !selected.requireCard
-                  ? 'products.startTrial'
-                  : 'products.continueToStripe'
-              : 'products.sub_confirm'
-          )
-        }}</UButton
+        >{{ submitLabel }}</UButton
       >
     </div>
   </UForm>

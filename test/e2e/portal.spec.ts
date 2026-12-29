@@ -842,7 +842,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
             if (company) {
               await expect(guest.locator('div.billing-form')).toContainText('NL123456789B01')
             }
-            await expect(guest.getByRole('button', { name: 'Continue to Stripe' })).toBeDisabled()
+            await expect(guest.getByRole('button', { name: 'Add payment method' })).toBeDisabled()
             expect((await guest.request.post(endpoint, { headers, data })).status()).toBe(409)
             expect(
               (
@@ -907,9 +907,9 @@ test('subscription publication, client access, cancellation and tenant boundarie
           await guest.getByRole('button', { name: 'Sign in', exact: true }).click()
           await guest.getByRole('combobox').click()
           await guest.getByRole('option', { name: customer, exact: true }).click()
-          await expect(guest.getByRole('button', { name: 'Continue to Stripe' })).toBeDisabled()
+          await expect(guest.getByRole('button', { name: 'Add payment method' })).toBeDisabled()
           await guest.getByRole('checkbox', { name: /I agree/ }).click()
-          await expect(guest.getByRole('button', { name: 'Continue to Stripe' })).toBeEnabled()
+          await expect(guest.getByRole('button', { name: 'Add payment method' })).toBeEnabled()
           await expect(guest).toHaveURL(path)
           await expect(guest.getByText(/€120.00 per Year, including €20.83 tax/)).toBeVisible()
           // Inspect the checkout handoff without opening a real billing session.
@@ -949,7 +949,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
             return route.fulfill({ json: { pending: false } })
           })
           const submitted = guest.waitForRequest((request) => new URL(request.url()).pathname === checkout)
-          await guest.getByRole('button', { name: 'Continue to Stripe' }).click()
+          await guest.getByRole('button', { name: 'Add payment method' }).click()
           expect((await submitted).postDataJSON()).toMatchObject({
             productId: paid,
             organizationId: customer,
@@ -996,6 +996,17 @@ test('subscription publication, client access, cancellation and tenant boundarie
         await expect(page).toHaveURL(legacy)
         await page.keyboard.press('Escape')
         await expect(confirmation).toHaveCount(0)
+      })
+      await test.step('show a payment action when the trial was already used', async () => {
+        await pool.query(
+          "UPDATE products.subscription SET data=jsonb_set(data,'{trialUsed}','true') WHERE organization_id=$1 AND family=$2",
+          [customer, family]
+        )
+        await page.goto(path)
+        const payment = page.getByRole('button', { name: 'Continue with payment' })
+        await expect(payment).toBeDisabled()
+        await page.getByRole('checkbox', { name: /I agree/ }).click()
+        await expect(payment).toBeEnabled()
       })
       await pool.query(
         "UPDATE products.product SET data=jsonb_set(data,'{subscription,annual,EUR}','15000') WHERE id=$1",
