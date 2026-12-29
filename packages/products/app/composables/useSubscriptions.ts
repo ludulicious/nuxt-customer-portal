@@ -1,3 +1,4 @@
+import type { RenewalPage } from '../../shared/subscription-renewals'
 import type { SubscriptionAccount, ChangePreview } from '../../shared/subscription-account'
 import type { AdminOverview, AdminRow } from '../../shared/subscription-admin'
 import {
@@ -17,6 +18,8 @@ export function useSubscriptions() {
       request<{ url?: string }, string>('/api/products/subscriptions/' + action, { method: 'POST', body }),
     overview: (locale: string) => request<AdminOverview, string>(url + '/overview', { query: { locale } }),
     administer: (body: object) => request<unknown, string>(url, { method: 'POST', body }),
+    renewals: (query: Record<string, unknown>, signal: AbortSignal) =>
+      request<RenewalPage, string>(url + '/renewals', { query, signal }),
     list: () =>
       usePaginatedResource<AdminRow, Record<string, unknown>>({
         getKey: (r) => r.id,

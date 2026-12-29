@@ -8,6 +8,15 @@ const api = useSubscriptions(),
   router = useRouter()
 const { locale, t } = useI18n()
 const resource = api.list()
+const isRenewals = computed(() => route.query.tab === 'renewals')
+const expanded = ref<string[]>([])
+function selectTab(tab: string | number) {
+  clearTimeout(timer)
+  void router.push({ query: tab === 'renewals' ? { tab: 'renewals' } : {} })
+}
+function toggleRenewals(id: string) {
+  expanded.value = expanded.value.includes(id) ? expanded.value.filter((v) => v !== id) : [...expanded.value, id]
+}
 const overview = shallowRef<AdminOverview>(),
   editing = ref(''),
   failed = ref(false)
@@ -35,6 +44,10 @@ async function load() {
   await resource.loadPage(query.value, { page: Math.max(1, Number(route.query.page) || 1) })
 }
 async function refresh() {
+  if (isRenewals.value) {
+    return
+  }
+  expanded.value = []
   failed.value = false
   try {
     overview.value = await api.overview(locale.value)
@@ -79,6 +92,13 @@ useAutoPagination({
 watch(
   () => route.fullPath,
   (path) => {
+    if (isRenewals.value) {
+      return
+    }
+    if (!overview.value) {
+      void refresh()
+      return
+    }
     if (path !== synced) {
       void load()
     }
@@ -98,12 +118,26 @@ await refresh()
     :title="t('products.subscriptions')"
     :subtitle="t('products.sub_intro')"
   >
-    <template #actions
+    <template v-if="!isRenewals" #actions
       ><UButton icon="i-lucide-plus" variant="outline" @click="toggle('new')">{{
         t('products.sub_assign')
       }}</UButton></template
     >
-    <div ref="scrollContainer" class="h-full overflow-y-auto space-y-3">
+    <template #controls>
+      <UTabs
+        :model-value="isRenewals ? 'renewals' : 'subscriptions'"
+        :items="[
+          { label: t('products.subscriptions'), value: 'subscriptions', icon: 'i-lucide-layers' },
+          { label: t('products.renewals.title'), value: 'renewals', icon: 'i-lucide-calendar-sync' }
+        ]"
+        :content="false"
+        variant="link"
+        :ui="{ list: 'justify-start', trigger: 'grow-0' }"
+        @update:model-value="selectTab"
+      />
+    </template>
+    <ProductsRenewals v-if="isRenewals" />
+    <div v-else ref="scrollContainer" class="h-full overflow-y-auto space-y-3">
       <UAlert v-if="failed || resource.error.value" color="error" :title="t('products.loadFailed')" />
       <template v-if="overview">
         <div class="flex flex-wrap gap-4 rounded-lg bg-elevated p-4">
@@ -179,7 +213,25 @@ await refresh()
               {{ t('products.sub_graceEnds') }} · {{ new Date(item.data.graceEnd).toLocaleString(locale) }}
             </p>
             <UAlert v-if="item.failed" color="error" :title="t('products.sub_failed')" />
-            <ProductsSubscriptionUsage :metrics="item.usage" /><ProductsSubscriptionInvoices :items="item.invoices" />
+            <ProductsSubscriptionUsage :metrics="item.usage" />
+            <div class="mt-4 mb-2 overflow-hidden rounded-xl ring-1 ring-default">
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 px-5 py-4 text-sm font-semibold text-highlighted hover:bg-elevated/50 sm:px-6"
+                :aria-expanded="expanded.includes(item.id)"
+                @click="toggleRenewals(item.id)"
+              >
+                <UIcon name="i-lucide-calendar-sync" class="size-5 text-primary" />
+                {{ t('products.renewals.title') }}
+                <UIcon
+                  name="i-lucide-chevron-down"
+                  class="ms-auto size-4 text-muted"
+                  :class="{ 'rotate-180': expanded.includes(item.id) }"
+                />
+              </button>
+              <ProductsRenewals v-if="expanded.includes(item.id)" :key="item.revision" :subscription="item.id" />
+            </div>
+            <ProductsSubscriptionInvoices :items="item.invoices" />
             <details class="mt-2 text-sm">
               <summary class="cursor-pointer">{{ t('products.sub_history') }}</summary>
               <div v-for="(e, i) in item.history" :key="i" class="mt-2 wrap-anywhere">
@@ -207,6 +259,8 @@ await refresh()
         <div v-if="resource.hasNextPage.value" ref="bottom" class="h-px" />
       </template>
     </div>
-    <template #footer>{{ resource.pagination.value.total }} {{ t('products.subscriptions') }}</template>
+    <template v-if="!isRenewals" #footer
+      >{{ resource.pagination.value.total }} {{ t('products.subscriptions') }}</template
+    >
   </ProductsShell>
 </template>

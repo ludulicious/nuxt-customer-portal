@@ -60,6 +60,12 @@ Store → Subscriptions lists the current Store mode. Select an organization and
 
 ARR annualizes renewable active plans without scheduled termination, using the agreed catalogue amount and tax behavior. A scheduled switch to another paid plan keeps the current amount until the switch takes effect. Trials stop counting at their deadline. Monthly amounts count twelve times and yearly amounts once. MRR divides ARR by twelve. Currency totals are independent. Upcoming renewals cover the next 30 days. Conversion counts trial-to-active events and churn counts paid-to-ended or free transitions over the previous 30 days. These are counts, not percentages.
 
+### Reviewing renewals
+
+Open **Store → Subscriptions** and expand **Renewals** on a subscription, or select the **Renewals** tab to see all customers in the current Store mode. Filter by customer name, product title, status and inclusive UTC date range. Open a row to see the billing period, payment attempts, sent notices, next retry and payment deadline when available. Select an invoice number to open the corresponding provider invoice.
+
+The list shows outstanding and processing payments first, then up to three scheduled dates per subscription, then completed periods with the most recent first. Scheduled amounts include applicable tax and assume successful payments. The forecast follows scheduled plan changes and keeps the original billing day across short months. Cancellation or a move to Free stops the forecast. A failed renewal stays on one row during retries and recovery. The initial checkout and mid-period upgrades remain in **Subscription invoices**. Only payment notices recorded since migration 0035 appear in the timeline.
+
 ## Customer self-service
 
 Visitors can open **Review terms** on a public subscription page without signing in. Choose **Subscribe** beside a price or **Join free** for a free plan. The public checkout at `/store/checkout/<slug>` shows the chosen price, interval, tax treatment and trial terms. Existing links to `/subscriptions` still open the signed-in portal.

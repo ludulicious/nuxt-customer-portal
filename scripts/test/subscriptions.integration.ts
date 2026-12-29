@@ -267,6 +267,9 @@ try {
     trialUsed: false,
     billing: { payer: 'owner', customer: 'cus_local', checkout: 'cs_local', portal: profile }
   }))
+  const { renewalReport } = await import('../../packages/products/server/utils/subscription-renewals')
+  const renewals = async (extra: Partial<Parameters<typeof renewalReport>[1]> = {}) =>
+    renewalReport('sandbox', { subscription: local!.id, page: 1, customer: '', product: '', status: 'all', ...extra })
   const metadata = { portalPayment: local!.id, version: localTerms.version }
   const payment = {
     id: 'pi_local',
@@ -380,6 +383,31 @@ try {
     { credited: '750', total: '1500' },
     { credited: '0', total: '1500' }
   ])
+  const history = await renewals()
+  assert.equal(history.total, 4)
+  assert.equal(history.items.filter((r) => r.status === 'scheduled').length, 3)
+  const paid = history.items.find((r) => r.status === 'paid')!
+  assert.equal(paid.amount, 1500)
+  assert.ok(paid.invoice?.number)
+  assert.deepEqual(
+    paid.activity.map((a) => a.kind),
+    ['paid']
+  )
+  assert.equal((await renewals({ product: 'other' })).total, 0)
+  assert.equal((await renewals({ customer: 'other' })).total, 0)
+  assert.equal(
+    (
+      await renewals({
+        product: 'STARTER',
+        customer: 'Customer',
+        status: 'paid',
+        from: paid.due.slice(0, 10),
+        through: paid.due.slice(0, 10)
+      })
+    ).total,
+    1
+  )
+  assert.equal((await renewalReport('live', { page: 1, customer: '', product: '', status: 'all' })).total, 0)
   decline = true
   await due()
   await check()
@@ -429,6 +457,11 @@ try {
   await check()
   assert.equal((await currentLocal()).terms.version, upgraded.version)
   assert.equal((await currentLocal()).end, recovered.end)
+  assert.equal((await renewals({ status: 'paid' })).total, 2)
+  assert.deepEqual(
+    (await renewals({ status: 'scheduled' })).items.map((r) => r.amount),
+    [3900, 3900, 3900]
+  )
   const upgradeInvoice = (await invoices())[4]
   const upgradeTitle =
     'Upgrade van Marpos Studio Starter naar Marpos Studio Professional – prijsverschil voor de resterende abonnementsperiode' +
@@ -443,6 +476,10 @@ try {
   await check()
   assert.equal((await currentLocal()).terms.version, upgraded.version)
   assert.equal((await invoices()).length, 5)
+  assert.deepEqual(
+    (await renewals({ status: 'scheduled' })).items.map((r) => r.amount),
+    [1500, 1500, 1500]
+  )
   decline = false
   await due()
   await check()
@@ -517,6 +554,13 @@ try {
     ).rows.map((row) => row.renewal_kind)
   await tick(0)
   assert.deepEqual(await renewalNotices(), ['failure'])
+  const unpaid = (await renewals({ status: 'past_due' })).items[0]!
+  assert.equal(unpaid.nextAttempt, at(1))
+  assert.equal(unpaid.deadline, at(7))
+  assert.deepEqual(
+    unpaid.activity.map((a) => a.kind),
+    ['failed', 'failure']
+  )
   assert.equal(creates, 4)
   await pool.query(
     `UPDATE products.product SET data=jsonb_set(data,'{subscription,retryDays}','[2,4]') WHERE id='paid'`
@@ -536,6 +580,13 @@ try {
   assert.equal((await invoices()).length, 6)
   assert.equal(creates, 6)
   assert.deepEqual(await renewalNotices(), ['failure', 'reminder', 'final', 'free'])
+  const closed = (await renewals({ status: 'free' })).items.find((r) => r.due === at(0))!
+  assert.equal(closed.product, localTerms.title)
+  assert.deepEqual(
+    closed.activity.map((a) => a.kind),
+    ['failed', 'failure', 'failed', 'failed', 'reminder', 'final', 'free']
+  )
+  assert.equal((await renewals({ status: 'scheduled' })).total, 0)
   assert.deepEqual(
     messages.map((m) => m.split(' ')[0]),
     ['Betaling', 'Betalingsherinnering.', 'Laatste', 'We']
@@ -552,6 +603,14 @@ try {
   assert.equal((await currentLocal()).status, 'active')
   assert.equal((await currentLocal()).billing?.portal?.recovery, undefined)
   assert.equal(creates, 8)
+  const settled = (await renewals({ status: 'paid' })).items.find((r) => r.due === at(0))!
+  assert.equal(settled.amount, 1500)
+  assert.equal(settled.nextAttempt, undefined)
+  assert.ok(settled.invoice?.number)
+  assert.equal(
+    (await renewals({ status: 'free' })).items.some((r) => r.due === at(0)),
+    false
+  )
   assert.equal((await invoices()).length, 7)
   assert.equal(messages.length, 4)
   const abandoned = {

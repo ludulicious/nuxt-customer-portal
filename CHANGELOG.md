@@ -4,6 +4,7 @@
 
 ### Store subscriptions
 
+- Store administrators can review past and upcoming renewals per subscription or across customers, filter by date, product, customer and status, and inspect payment attempts, reminders, deadlines and invoices (#290, #292).
 - After a temporary decline, the portal retries eligible payments on the configured days. Customers receive reminders and move to the agreed free plan at the grace deadline if payment is still outstanding. Without a fallback their access is suspended (#289, #292).
 - Providers can select payment retry days and reminder days separately for each subscription product. New products default to a seven-day grace period (#288).
 - Upgrade invoices name both plans and explain the price difference for the remaining billing period in the customer's invoice language (#294).

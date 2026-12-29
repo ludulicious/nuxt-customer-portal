@@ -1173,6 +1173,78 @@ test('subscription publication, client access, cancellation and tenant boundarie
       await expect(page.getByText(/Payment failed. Please pay by/)).toBeVisible()
       await expect(page.getByText(/try your saved card again/)).toBeVisible()
       await expect(page.getByText(/switch to the free plan/)).toBeVisible()
+      await test.step('review a failed renewal and its reminders in both provider views', async () => {
+        const endpoint = adminUrl + '/renewals'
+        expect((await page.request.get(endpoint)).status()).toBe(403)
+        const prior = {
+          ...active,
+          end: missed.end,
+          billing: { portal: { intent: 'pi_declined', method: 'pm_test', rate: 2100 } }
+        }
+        await pool.query(
+          `
+          INSERT INTO products.subscription_event(id,subscription_id,revision,actor,reason,previous,current_state,pending)
+          SELECT $1,id,revision+1,'{}','Payment failure',$2,data,'{}' FROM products.subscription WHERE organization_id=$3`,
+          ['declined-' + suffix, prior, customer]
+        )
+        await pool.query(
+          `
+          INSERT INTO products.subscription_notice(id,subscription_id,renewal_kind,renewal_at)
+          SELECT $1,id,'failure',$2 FROM products.subscription WHERE organization_id=$3`,
+          ['notice-' + suffix, missed.end, customer]
+        )
+        await switchTo(provider)
+        await page.goto('/admin/products/subscriptions')
+        await page.getByRole('button', { name: 'Renewals', exact: true }).click()
+        const renewal = page.getByRole('button', { name: /Renewal for / })
+        await renewal.click()
+        await expect(page.getByText('Next payment attempt', { exact: true })).toBeVisible()
+        await expect(page.getByText('Payment deadline', { exact: true })).toBeVisible()
+        const activity = page.locator('main ol > li')
+        await expect(activity).toHaveText([/Payment attempt failed/, /Payment failure email sent/])
+        await page.getByRole('tab', { name: 'Renewals' }).click()
+        await expect(page).toHaveURL(/tab=renewals/)
+        await expect(page.locator('main ul').getByText('Past due', { exact: true })).toBeVisible()
+        await page.getByLabel('Product', { exact: true }).fill('unknown product')
+        await page.getByRole('button', { name: 'Filter', exact: true }).click()
+        await expect(page.getByText('No renewals found.')).toBeVisible()
+        await page.getByRole('button', { name: 'Clear filters' }).click()
+        await expect(renewal).toBeVisible()
+        await page.getByLabel('From', { exact: true }).fill('2027-03-01')
+        await page.getByLabel('Through', { exact: true }).fill('2027-02-01')
+        await page.getByRole('button', { name: 'Filter', exact: true }).click()
+        await expect(page.getByText('Choose an end date on or after the start date.')).toBeVisible()
+        await page.getByRole('button', { name: 'Clear filters' }).click()
+        await expect(page.getByText('Choose an end date on or after the start date.')).toHaveCount(0)
+        const success = { ...active, start: missed.end }
+        const invoice = {
+          id: 'renewal-' + suffix,
+          number: 'RENEWAL-001',
+          url: '/invoices/renewal-' + suffix,
+          currency: 'EUR',
+          total: 600,
+          refunded: 0
+        }
+        await pool.query(
+          `INSERT INTO products.subscription_event(id,subscription_id,revision,actor,reason,previous,current_state,pending,payment_id,receipt)
+          SELECT $1,id,revision+2,'{}','Recovery',$2,$3,'{}',$1,$4 FROM products.subscription WHERE organization_id=$5`,
+          [
+            'recovery-' + suffix,
+            { ...missed, billing: { portal: { action: { kind: 'recover' } } } },
+            success,
+            invoice,
+            customer
+          ]
+        )
+        await pool.query('UPDATE products.subscription SET data=$1 WHERE organization_id=$2', [success, customer])
+        await page.reload()
+        await expect(page.locator('main ul').getByText('Scheduled', { exact: true })).toHaveCount(3)
+        await expect(page.getByRole('link', { name: invoice.number })).toHaveAttribute('href', '/admin' + invoice.url)
+        await renewal.last().click()
+        await expect(activity).toHaveText([/Payment attempt failed/, /Payment failure email sent/, /Payment succeeded/])
+        await expect(page.getByText('Next payment attempt', { exact: true })).not.toBeVisible()
+        await switchTo(customer)
+      })
     })
     expect(roleLookups).toEqual([])
     await pool.query("UPDATE member SET role='member' WHERE organization_id=$1", [customer])
@@ -1182,6 +1254,10 @@ test('subscription publication, client access, cancellation and tenant boundarie
     if (saved) {
       await page.request.put('/api/admin/portal-settings', { data: { settings: saved } })
     }
+    await pool.query(
+      'DELETE FROM products.subscription_notice WHERE subscription_id IN (SELECT id FROM products.subscription WHERE organization_id=$1)',
+      [customer]
+    )
     await pool.query(
       'DELETE FROM products.subscription_event WHERE subscription_id IN (SELECT id FROM products.subscription WHERE organization_id=$1)',
       [customer]
