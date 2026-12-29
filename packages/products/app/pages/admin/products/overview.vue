@@ -117,19 +117,23 @@ const renewals = { path: '/admin/products/subscriptions', query: { tab: 'renewal
         <section v-if="orders">
           <div class="bar">
             <h2>{{ t('products.orders') }}</h2>
-            <NuxtLink to="/admin/products/orders" class="action"
+            <NuxtLink :to="{ path: '/admin/products/orders', query: { mode: data.mode } }" class="action"
               >{{ t('products.storeOverview.allOrders') }}<UIcon name="i-lucide-arrow-right"
             /></NuxtLink>
           </div>
-          <dl>
-            <div v-for="row in orderStates" :key="row.key" class="line">
-              <dt class="flex items-center gap-3">
-                <span class="symbol"><UIcon :name="row.icon" /></span>
-                {{ row.key === 'accepted' ? t('products.storeOverview.invoice') : t(`products.${row.key}`) }}
-              </dt>
-              <dd>{{ orders[row.key].toLocaleString(locale) }}</dd>
-            </div>
-          </dl>
+          <NuxtLink
+            v-for="row in orderStates"
+            :key="row.key"
+            :to="{ path: '/admin/products/orders', query: { status: row.key, mode: data.mode } }"
+            class="line hover:text-primary"
+          >
+            <span class="symbol"><UIcon :name="row.icon" /></span>
+            <span class="flex-1">{{
+              row.key === 'accepted' ? t('products.storeOverview.invoice') : t(`products.${row.key}`)
+            }}</span>
+            <strong>{{ orders[row.key].toLocaleString(locale) }}</strong>
+            <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
+          </NuxtLink>
         </section>
         <section v-if="metrics">
           <div class="bar">

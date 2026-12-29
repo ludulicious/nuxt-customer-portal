@@ -62,6 +62,8 @@ Store → Subscriptions lists the current Store mode. Select an organization and
 
 Open **Store → Overview** to see figures for the current Store mode. The dashboard follows the published catalogue. A store selling only subscriptions shows only subscription figures. A store selling only services or digital products shows only regular orders. A mixed catalogue shows both. Draft and archived products do not activate sections. Historical records remain available under **Orders** and **Subscriptions**.
 
+Select an order status to open the corresponding list in the same Store environment. **All orders** keeps the environment filter. Use the environment selector in **Orders** to switch between sandbox, live and all orders.
+
 Order value includes all paid orders and accepted orders on invoice, including tax and less refunds. The average divides that amount by the number of confirmed orders in the same currency. An accepted order on invoice can still await payment. The 30-day count uses the creation date of confirmed orders.
 
 Subscription figures include recurring revenue by currency, current subscriptions, and trial conversions and losses over the past 30 days. Each status links to the filtered subscription list. Select the next renewal to open the full schedule. The date uses UTC and can fall outside the 30-day count.

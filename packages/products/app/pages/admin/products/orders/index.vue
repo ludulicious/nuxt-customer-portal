@@ -71,9 +71,10 @@ onBeforeRouteLeave(() => {
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 const search = computed(() => String(route.query.search || ''))
 const status = computed(() => String(route.query.status || 'all'))
+const mode = computed(() => String(route.query.mode || 'all'))
 const sortBy = computed(() => String(route.query.sortBy || 'createdAt'))
 const sortDir = computed<'asc' | 'desc'>(() => (route.query.sortDir === 'asc' ? 'asc' : 'desc'))
-const filtered = computed(() => Boolean(search.value || status.value !== 'all'))
+const filtered = computed(() => Boolean(search.value || status.value !== 'all' || mode.value !== 'all'))
 const statusColor = (value: Order['status']) => {
   if (value === 'paid') {
     return 'success'
@@ -322,12 +323,21 @@ async function action(order: Order, name: 'retry' | 'fulfill') {
                 { value: 'all', label: t('products.allStatuses') },
                 ...['pending', 'accepted', 'paid', 'failed', 'expired'].map((value) => ({
                   value,
-                  label: t(`products.${value}`)
+                  label: value === 'accepted' ? t('products.storeOverview.invoice') : t(`products.${value}`)
                 }))
+              ]
+            },
+            {
+              key: 'mode',
+              placeholder: t('products.storeMode'),
+              items: [
+                { value: 'all', label: t('products.allEnvironments') },
+                { value: 'sandbox', label: t('products.sandboxMode') },
+                { value: 'live', label: t('products.liveMode') }
               ]
             }
           ]"
-          :filter-values="{ status }"
+          :filter-values="{ status, mode }"
           :sort-options="[
             { value: 'createdAt', label: t('products.orderSortCreated') },
             { value: 'total', label: t('products.orderSortTotal') },

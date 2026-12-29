@@ -1287,13 +1287,33 @@ test('subscription publication, client access, cancellation and tenant boundarie
             await pool.query(
               `INSERT INTO products.order_line(id,order_id,position,product_id,price_id,quantity,snapshot,unit_amount)
                VALUES($1,$2,0,$3,$3,1,$4,600),($5,$2,1,$3,$3,1,$4,600)`,
-              [orderId + 'a', orderId, service, { price: { currency: 'EUR' } }, orderId + 'b']
+              [
+                orderId + 'a',
+                orderId,
+                service,
+                { title: service, product: { type: 'service' }, price: { currency: 'EUR' } },
+                orderId + 'b'
+              ]
             )
           }
           await page.goto('/admin/products/overview')
           await expect(orderValue.getByText('€10.00', { exact: true })).toBeVisible()
           await expect(orderValue).toContainText('Refunded €2.00')
           await expect(kpis.getByText('€6.00', { exact: true })).toBeVisible()
+          await page.getByRole('link', { name: 'Paid 1', exact: true }).click()
+          await expect(page).toHaveURL(/orders\?status=paid&mode=sandbox$/)
+          const cards = page.getByRole('link', { name: /^Open order / })
+          await expect(cards).toHaveCount(1)
+          await expect(cards).toContainText('Test order')
+          await page.reload()
+          await expect(cards).toHaveCount(1)
+          await page.goBack()
+          await page.getByRole('link', { name: 'Failed 0', exact: true }).click()
+          await expect(page.getByRole('heading', { name: 'No matching orders' })).toBeVisible()
+          await page.getByRole('button', { name: 'Clear filters' }).click()
+          await expect(cards).toHaveCount(2)
+          await page.goto('/admin/products/overview')
+          await expect(orderValue).toBeVisible()
           await pool.query(
             `UPDATE products.product SET data=jsonb_set(data,'{status}','"archived"') WHERE id=ANY($1::text[])`,
             [[id, paid]]
