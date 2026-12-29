@@ -1163,6 +1163,22 @@
         "abandoned": "Betaalpagina verlopen"
       }
     },
+    "subscriptionOverview": {
+      "title": "Overzicht",
+      "revenue": "Terugkerende omzet",
+      "mrr": "Maandelijks terugkerende omzet (MRR)",
+      "arr": "Jaarlijks terugkerende omzet (ARR)",
+      "next": "Volgende verlenging",
+      "allRenewals": "Alle verlengingen bekijken",
+      "noRevenue": "Nog geen terugkerende omzet.",
+      "noNext": "Geen betaalde verlengingen gepland.",
+      "now": "Huidige abonnementen",
+      "last": "Afgelopen 30 dagen",
+      "converted": "Van proefperiode naar betaald",
+      "churn": "Verloren betaalde abonnementen",
+      "ahead": "Komende 30 dagen",
+      "renewing": "Te verlengen abonnementen"
+    },
     "sub_intro": "Beheer afspraken en bekijk terugkerende omzet.",
     "sub_free": "Gratis",
     "sub_active": "Actief",

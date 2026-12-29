@@ -74,6 +74,7 @@ export interface AdminRow extends Subscription {
 }
 export function recurringMetrics(items: Agreement[], now: number) {
   const revenue: Record<string, number> = {}
+  let nextRenewal: { date: string; product: string } | null = null
   let paid = 0,
     free = 0,
     trials = 0,
@@ -85,6 +86,9 @@ export function recurringMetrics(items: Agreement[], now: number) {
       paid++
       if (t.renew && (!item.scheduled || (item.scheduled.terms && item.scheduled.terms.interval !== 'free'))) {
         revenue[t.currency] = (revenue[t.currency] ?? 0) + t.amount * (t.interval === 'year' ? 1 : 12)
+        if (!nextRenewal || Date.parse(item.end) < Date.parse(nextRenewal.date)) {
+          nextRenewal = { date: item.end, product: (item.scheduled?.terms ?? t).title }
+        }
         if (Date.parse(item.end) <= now + 30 * 86400000) {
           renewals++
         }
@@ -100,9 +104,10 @@ export function recurringMetrics(items: Agreement[], now: number) {
       arrears++
     }
   }
-  return { paid, free, trials, arrears, renewals, revenue }
+  return { paid, free, trials, arrears, renewals, revenue, nextRenewal }
 }
 export interface AdminOverview {
+  mode: Subscription['mode']
   organizations: { label: string; value: string }[]
   plans: Terms[]
   metrics: ReturnType<typeof recurringMetrics> & { converted: number; churn: number }

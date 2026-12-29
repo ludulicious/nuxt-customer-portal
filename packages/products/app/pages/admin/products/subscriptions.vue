@@ -8,11 +8,13 @@ const api = useSubscriptions(),
   router = useRouter()
 const { locale, t } = useI18n()
 const resource = api.list()
-const isRenewals = computed(() => route.query.tab === 'renewals')
+const activeTab = computed(() =>
+  route.query.tab === 'overview' || route.query.tab === 'renewals' ? route.query.tab : 'subscriptions'
+)
 const expanded = ref<string[]>([])
 function selectTab(tab: string | number) {
   clearTimeout(timer)
-  void router.push({ query: tab === 'renewals' ? { tab: 'renewals' } : {} })
+  void router.push({ query: tab === 'subscriptions' ? {} : { tab: String(tab) } })
 }
 function toggleRenewals(id: string) {
   expanded.value = expanded.value.includes(id) ? expanded.value.filter((v) => v !== id) : [...expanded.value, id]
@@ -44,14 +46,16 @@ async function load() {
   await resource.loadPage(query.value, { page: Math.max(1, Number(route.query.page) || 1) })
 }
 async function refresh() {
-  if (isRenewals.value) {
+  if (activeTab.value === 'renewals') {
     return
   }
   expanded.value = []
   failed.value = false
   try {
     overview.value = await api.overview(locale.value)
-    await load()
+    if (activeTab.value === 'subscriptions') {
+      await load()
+    }
   } catch {
     failed.value = true
   }
@@ -92,10 +96,10 @@ useAutoPagination({
 watch(
   () => route.fullPath,
   (path) => {
-    if (isRenewals.value) {
+    if (activeTab.value === 'renewals') {
       return
     }
-    if (!overview.value) {
+    if (failed.value || !overview.value || activeTab.value === 'overview') {
       void refresh()
       return
     }
@@ -118,41 +122,38 @@ await refresh()
     :title="t('products.subscriptions')"
     :subtitle="t('products.sub_intro')"
   >
-    <template v-if="!isRenewals" #actions
+    <template v-if="activeTab === 'subscriptions'" #actions
       ><UButton icon="i-lucide-plus" variant="outline" @click="toggle('new')">{{
         t('products.sub_assign')
       }}</UButton></template
     >
     <template #controls>
       <UTabs
-        :model-value="isRenewals ? 'renewals' : 'subscriptions'"
+        :model-value="activeTab"
         :items="[
+          { label: t('products.subscriptionOverview.title'), value: 'overview', icon: 'i-lucide-layout-dashboard' },
           { label: t('products.subscriptions'), value: 'subscriptions', icon: 'i-lucide-layers' },
           { label: t('products.renewals.title'), value: 'renewals', icon: 'i-lucide-calendar-sync' }
         ]"
         :content="false"
         variant="link"
-        :ui="{ list: 'justify-start', trigger: 'grow-0' }"
+        :ui="{ list: 'justify-start', trigger: 'grow-0 max-sm:px-2 max-sm:text-xs', leadingIcon: 'max-sm:hidden' }"
         @update:model-value="selectTab"
       />
     </template>
-    <ProductsRenewals v-if="isRenewals" />
+    <ProductsRenewals v-if="activeTab === 'renewals'" />
+    <template v-else-if="activeTab === 'overview'">
+      <UAlert v-if="failed" color="error" :title="t('products.loadFailed')">
+        <template #actions
+          ><UButton @click="refresh">{{ t('products.tryAgain') }}</UButton></template
+        >
+      </UAlert>
+      <ProductsSubscriptionOverview v-else-if="overview" :metrics="overview.metrics" :mode="overview.mode" />
+      <p v-else role="status">{{ t('products.loading') }}</p>
+    </template>
     <div v-else ref="scrollContainer" class="h-full overflow-y-auto space-y-3">
       <UAlert v-if="failed || resource.error.value" color="error" :title="t('products.loadFailed')" />
       <template v-if="overview">
-        <div class="flex flex-wrap gap-4 rounded-lg bg-elevated p-4">
-          <div v-for="k in ['paid', 'free', 'trials', 'arrears', 'renewals', 'converted', 'churn'] as const" :key="k">
-            <p class="text-xs text-muted">{{ t(`products.sub_${k}`) }}</p>
-            <strong>{{ overview.metrics[k] }}</strong>
-          </div>
-          <div v-for="(value, currency) in overview.metrics.revenue" :key="currency">
-            <p class="text-xs text-muted">MRR / ARR · {{ currency }}</p>
-            <strong
-              >{{ formatMoney(value / 12, String(currency), locale) }} /
-              {{ formatMoney(value, String(currency), locale) }}</strong
-            >
-          </div>
-        </div>
         <PortalListToolbar
           v-model:search="search"
           :search-placeholder="t('products.search')"
@@ -259,7 +260,7 @@ await refresh()
         <div v-if="resource.hasNextPage.value" ref="bottom" class="h-px" />
       </template>
     </div>
-    <template v-if="!isRenewals" #footer
+    <template v-if="activeTab === 'subscriptions'" #footer
       >{{ resource.pagination.value.total }} {{ t('products.subscriptions') }}</template
     >
   </ProductsShell>

@@ -1163,6 +1163,22 @@
         "abandoned": "Checkout expired"
       }
     },
+    "subscriptionOverview": {
+      "title": "Overview",
+      "revenue": "Recurring revenue",
+      "mrr": "Monthly recurring revenue (MRR)",
+      "arr": "Annual recurring revenue (ARR)",
+      "next": "Next renewal",
+      "allRenewals": "View all renewals",
+      "noRevenue": "No recurring revenue yet.",
+      "noNext": "No paid renewals scheduled.",
+      "now": "Current subscriptions",
+      "last": "Last 30 days",
+      "converted": "Trials converted to paid plans",
+      "churn": "Paid subscriptions lost",
+      "ahead": "Next 30 days",
+      "renewing": "Subscriptions due to renew"
+    },
     "sub_intro": "Manage agreements and review recurring revenue.",
     "sub_free": "Free",
     "sub_active": "Active",

@@ -20,7 +20,7 @@ test('only current trials count and paid interval changes keep current recurring
   const now = Date.parse(example.end!) - 1
   const change = {
     at: example.end!,
-    terms: { ...example.terms, interval: 'month' as const, amount: 1500 },
+    terms: { ...example.terms, title: 'Monthly plan', interval: 'month' as const, amount: 1500 },
     choices: {}
   }
   const result = recurringMetrics(
@@ -34,6 +34,7 @@ test('only current trials count and paid interval changes keep current recurring
   )
   assert.equal(result.trials, 0)
   assert.equal(result.renewals, 1)
+  assert.deepEqual(result.nextRenewal, { date: example.end, product: 'Monthly plan' })
   assert.deepEqual(result.revenue, { EUR: 12000 })
 })
 
@@ -55,4 +56,27 @@ test('renewal filters accept a single date but reject reversed ranges and unknow
   assert.ok(renewalFilters.safeParse({ from: '2027-02-28', through: '2027-02-28' }).success)
   assert.ok(!renewalFilters.safeParse({ from: '2027-03-01', through: '2027-02-28' }).success)
   assert.ok(!renewalFilters.safeParse({ status: 'unknown' }).success)
+})
+
+test('overview separates the next paid renewal from the rolling 30 day count', () => {
+  const now = Date.parse('2026-12-29T10:21:38.000Z')
+  const agency = {
+    ...example,
+    end: '2027-01-29T10:21:38.000Z',
+    terms: { ...example.terms, title: 'Marpos Studio Agency', interval: 'month' as const, amount: 9900 }
+  }
+  const result = recurringMetrics(
+    [
+      { ...agency, end: '2027-04-29T10:21:38.000Z' },
+      agency,
+      { ...agency, status: 'past_due', end: '2026-12-27T10:21:38.000Z' }
+    ],
+    now
+  )
+  assert.deepEqual(result.nextRenewal, { date: agency.end, product: agency.terms.title })
+  assert.equal(result.renewals, 0)
+  assert.equal(result.arrears, 1)
+  assert.deepEqual(result.revenue, { EUR: 237600 })
+  assert.equal(recurringMetrics([agency], now + 86400000).renewals, 1)
+  assert.equal(recurringMetrics([], now).nextRenewal, null)
 })
