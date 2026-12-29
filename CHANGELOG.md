@@ -2,8 +2,40 @@
 
 ## Unreleased
 
+### Store subscriptions
+
+- Store → Overview shows order value, average order size, recurring revenue and upcoming renewals. The dashboard shows only the sections that apply to published products and keeps currencies and test data separate. Select an order status to see the matching orders in that environment (#290).
+- Store administrators can review past and upcoming renewals per subscription or across customers, filter by date, product, customer and status, and inspect payment attempts, reminders, deadlines and invoices (#290, #292).
+- After a temporary decline, the portal retries eligible payments on the configured days. Customers receive reminders and move to the agreed free plan at the grace deadline if payment is still outstanding. Without a fallback their access is suspended (#289, #292).
+- Providers can select payment retry days and reminder days separately for each subscription product. New products default to a seven-day grace period (#288).
+- Upgrade invoices name both plans and explain the price difference for the remaining billing period in the customer's invoice language (#294).
+- **Change plan** shows the current subscription and alternatives in the order currency. Customers can review the prorated upgrade cost or switch to a cheaper plan or another billing interval at renewal (#294).
+- The subscription overview shows each plan’s price, next payment and included benefits. Customer invoice lists now show only invoices issued by the portal (#294).
+
+- The portal now manages new subscriptions and renewals. Stripe processes card payments. The existing invoice module issues paid invoices, PDFs and credit notes. Migration 0034 removes old sandbox Stripe Billing history and the separate subscription invoice table. It stops if live Stripe Billing data remains (#292).
+- Trial periods run in the portal. Customers can save a card without an initial charge, pay an outstanding balance or review an upgrade before paying (#293, #294).
+- Checkout shows the total including VAT and requests permission for automatic payments. Customers can open each paid invoice from its subscription (#295).
+
+- Subscription checkout reuses billing details in Stripe. The overview checks payment status on return (#295).
+
+- New subscribers can enter billing details, create an account and verify their email on the checkout page when registration is open. Returning customers can sign in and review the billing details for their selected account (#295).
+
+- **Subscribe** and **Join free** open a public checkout with the chosen price and billing period. Customers can sign in, select an account and confirm on the same page. External Store offer links use this checkout too.
+- Providers can describe each included feature in English and Dutch in Product Information. Customers see these descriptions when comparing plans, reviewing terms and managing their subscriptions.
+- Visitors can review subscription terms before signing in and choose **Subscribe** or **Join free** on the product page.
+- Customers can switch organizations without losing a subscription offer. Checkout flags changed terms, separates immediate charges from future payments and explains how to cancel before a trial converts.
+- Annual revenue reporting keeps the current amount during a scheduled paid switch. Trial reminders use the scheduled price. Pending upgrades retain the free plan’s usage period.
+- Billing checks the invoice owner, billing interval and tax treatment before applying payments. Scheduled changes protect their fallback plans from retirement.
+
+- Providers can publish free, monthly and yearly plans, set trial and fallback terms, manage organization agreements and report recurring revenue by currency.
+- The product editor remembers monthly and annual prices separately and lists eligible free fallback plans. Public subscription pages show product images, descriptions, trial terms and tax treatment.
+- Providers can restore access during a payment grace period and customize rights on free assignments. Subscription actions now reflect the current status. The portal loads membership roles together when switching organizations.
+- Client managers can review and change plans, manage payment methods and see portal invoices. The external Store API supports opt-in subscription listings. Extensions can report usage and receive lifecycle events.
+- Apply Products migrations 0031–0034 and configure Stripe payment webhooks before accepting payments. See the [subscription guide](docs/subscriptions.md) for setup and testing.
+
 ### Portal
 
+- Choosing **Set active** keeps you on My Organizations. The mobile menu now opens a single organization switcher.
 - Clients, invoices, organization settings, planning synchronization, products, marketing preferences and timesheet administration now wait for their initial data before showing results. Returning to the media library loads the saved page once.
 
 ### Ludu Services

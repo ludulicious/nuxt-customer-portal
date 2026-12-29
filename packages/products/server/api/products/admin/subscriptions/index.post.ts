@@ -1,0 +1,98 @@
+import { admin, getStore } from '../../../../utils/access'
+import { actor, changeSubscription, readSubscription, conflict } from '../../../../utils/subscriptions'
+import { parseInput } from '../../../../utils/validation'
+import { selectedOffer } from '../../../../utils/subscription-offers'
+import { cancellation } from '../../../../utils/subscription-free'
+import { updateBilling, reconcileBilling } from '../../../../utils/subscription-billing'
+import { adminActions, adminCommand, parseRights } from '../../../../../shared/subscription-admin'
+import { freeAgreement, lifecycle } from '../../../../../shared/agreement'
+
+export default defineEventHandler(async (event) => {
+  const { session } = await admin(event)
+  const store = await getStore()
+  const input = parseInput(adminCommand, await readBody(event))
+  const { organizationId, family, action } = input
+  const scope = { organizationId, mode: store.mode, family }
+  if (action === 'retry') {
+    const current = await readSubscription(scope)
+    if (!current?.data.billing) {
+      conflict()
+    }
+    await reconcileBilling(current)
+    return { ok: true }
+  }
+  await changeSubscription(
+    scope,
+    actor(session),
+    action + ' — ' + input.reason,
+    async (current, tx) => {
+      const client = await tx.query("SELECT id FROM public.organization WHERE id=$1 AND organization_type='CLIENT'", [
+        organizationId
+      ])
+      if (!client.rowCount) {
+        conflict()
+      }
+      if (current && action === 'assign' && input.revision === 0) {
+        throw createError({
+          statusCode: 409,
+          message: 'Subscription already exists',
+          data: { code: 'subscriptionExists' }
+        })
+      }
+      if ((current?.revision ?? 0) !== input.revision) {
+        conflict()
+      }
+      const data = current?.data
+      const now = Date.now()
+      if (!adminActions(data, now).includes(action)) {
+        conflict()
+      }
+      if (action === 'assign') {
+        const terms = await selectedOffer(input, store, tx)
+        if (input.amount !== null && terms.interval !== 'free') {
+          terms.amount = input.amount
+        }
+        terms.rights = parseRights(input.rights)
+        if (data?.billing && data.end) {
+          return { ...data, scheduled: { at: data.end, terms, choices: {} } }
+        }
+        if (terms.interval === 'free') {
+          return freeAgreement(data, terms, now)
+        }
+        return {
+          terms,
+          status: 'pending',
+          start: new Date(now).toISOString(),
+          end: null,
+          trialUsed: data?.trialUsed ?? false,
+          previousFree: data?.status === 'free' ? data : data?.previousFree
+        }
+      }
+      if (!data) {
+        conflict()
+      }
+      if (action === 'rights') {
+        return {
+          ...data,
+          terms: { ...data.terms, rights: parseRights(input.rights) }
+        }
+      }
+      if (action === 'cancel') {
+        return cancellation(data, store, tx, {})
+      }
+      try {
+        return lifecycle(data, action, now, input.days)
+      } catch {
+        conflict()
+      }
+    },
+    {},
+    true,
+    async (next, _id, current) => {
+      if (current) {
+        updateBilling(current, next)
+      }
+    }
+  )
+  return { ok: true }
+})

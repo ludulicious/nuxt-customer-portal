@@ -1,9 +1,10 @@
+import { subscriptionNotice } from './subscription-trial'
 import type { PortalFeatureDefinition } from '@nuxt-customer-portal/core/shared/types/feature'
 import { purchaseConfirmationEmail, storeOrderNotificationEmail } from './emails'
 
 export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
   id: 'products',
-  emails: [purchaseConfirmationEmail, storeOrderNotificationEmail],
+  emails: [subscriptionNotice, purchaseConfirmationEmail, storeOrderNotificationEmail],
   apiScopes: [
     {
       id: 'products.media',
@@ -35,10 +36,18 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
       id: 'products',
       labelKey: 'products.store',
       icon: 'i-lucide-shopping-bag',
-      to: '/admin/products',
+      to: '/admin/products/overview',
       routePrefixes: ['/admin/products'],
       audiences: ['providerAdmin'],
       menuItems: [
+        {
+          id: 'store-overview',
+          icon: 'i-lucide-layout-dashboard',
+          labelKey: 'products.storeOverview.menu',
+          to: '/admin/products/overview',
+          audiences: ['providerAdmin'],
+          exact: true
+        },
         {
           id: 'catalog',
           icon: 'i-lucide-shopping-bag',
@@ -59,6 +68,13 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
           icon: 'i-lucide-images',
           labelKey: 'products.media.library',
           to: '/admin/products/media',
+          audiences: ['providerAdmin']
+        },
+        {
+          id: 'subscriptions-admin',
+          icon: 'i-lucide-repeat',
+          labelKey: 'products.subscriptions',
+          to: '/admin/products/subscriptions',
           audiences: ['providerAdmin']
         },
         {
@@ -96,9 +112,16 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
       labelKey: 'products.purchasesModule',
       icon: 'i-lucide-library',
       to: '/purchases',
-      routePrefixes: ['/purchases', '/invoices'],
+      routePrefixes: ['/purchases', '/invoices', '/subscriptions'],
       audiences: ['clientAuthenticated'],
       menuItems: [
+        {
+          id: 'subscriptions',
+          labelKey: 'products.subscriptions',
+          icon: 'i-lucide-repeat',
+          to: '/subscriptions',
+          audiences: ['clientAdmin']
+        },
         {
           id: 'purchases',
           icon: 'i-lucide-library',

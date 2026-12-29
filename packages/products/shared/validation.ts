@@ -1,3 +1,5 @@
+import { planSchema } from './subscriptions'
+import { countryCodes } from './countries'
 import { z } from 'zod'
 import { checkoutFormSubmissionSchema } from './checkout-forms'
 import { purchasedLinksSchema, type PurchasedLink } from './links'
@@ -9,6 +11,10 @@ import { checkoutAppearanceSchema, defaultCheckoutAppearance } from './checkout-
 export const localeSchema = z.enum(portalLanguageCodes).default('en')
 const text = (max: number) => z.string().trim().max(max)
 const copy = z.object({
+  rightLabels: z
+    .array(z.object({ right: text(100).min(1), label: text(200) }))
+    .max(100)
+    .optional(),
   title: text(200),
   subtitle: text(200).default(''),
   buyButtonLabel: text(80).default(''),
@@ -42,6 +48,7 @@ export const priceSchema = z.object({
   taxBehavior: z.enum(['inclusive', 'exclusive'])
 })
 const productShape = {
+  subscription: planSchema.optional(),
   requiresFulfillment: z.boolean().default(false),
   visibility: z.enum(['listed', 'unlisted']).default('listed'),
   planning: productPlanningSchema.default(defaultPlanning()),
@@ -49,7 +56,7 @@ const productShape = {
   slug: text(120)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     .or(z.literal('')),
-  type: z.enum(['digital', 'service']),
+  type: z.enum(['digital', 'service', 'subscription']),
   categoryId: text(100).min(1).nullable().default(null),
   status: z.enum(['draft', 'published', 'archived']),
   content: z.object({ en: copy, nl: copy }),
@@ -70,6 +77,55 @@ const productShape = {
   prices: z.array(priceSchema.extend({ amount: z.number().int().nonnegative().max(100000000) })).max(30)
 }
 const validateProduct = (v: z.infer<ReturnType<typeof z.object<typeof productShape>>>, ctx: z.RefinementCtx) => {
+  if (v.type === 'subscription') {
+    const plan = v.subscription
+    const fail = (field: string) =>
+      ctx.addIssue({ code: 'custom', path: ['subscription', field], message: 'Invalid plan terms' })
+    if (!plan) {
+      fail('family')
+    } else {
+      if (v.isFree && (plan.trialDays || plan.fallback || v.prices.some((p) => p.amount !== 0))) {
+        fail('trialDays')
+      }
+      if (plan.reminderDays && plan.reminderDays >= plan.trialDays) {
+        fail('reminderDays')
+      }
+      if (!v.isFree) {
+        for (const field of ['retryDays', 'paymentReminderDays'] as const) {
+          const days = plan[field] ?? []
+          if (new Set(days).size !== days.length || days.some((day) => day >= plan.graceDays)) {
+            fail(field)
+          }
+        }
+        if (!v.prices.length) {
+          fail('intervals')
+        }
+        v.prices.forEach((price, index) => {
+          if (price.amount === 0 || price.amount > 99999999) {
+            ctx.addIssue({ code: 'custom', path: ['prices', index, 'amount'], message: 'Invalid subscription price' })
+          }
+        })
+      }
+      if (plan.intervals === 'both' && !v.isFree) {
+        for (const price of v.prices) {
+          if (!(price.currency in plan.annual)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['subscription', 'annual', price.currency],
+              message: 'Missing annual price'
+            })
+          }
+        }
+        if (Object.keys(plan.annual).some((currency) => !v.prices.some((p) => p.currency === currency))) {
+          fail('annual')
+        }
+      } else if (Object.keys(plan.annual).length) {
+        fail('annual')
+      }
+    }
+  } else if (v.subscription) {
+    ctx.addIssue({ code: 'custom', path: ['type'], message: 'Unexpected plan' })
+  }
   if (v.visibility === 'listed' && !v.slug) {
     ctx.addIssue({ code: 'custom', path: ['slug'], message: 'A slug is required' })
   }
@@ -94,7 +150,7 @@ const validateProduct = (v: z.infer<ReturnType<typeof z.object<typeof productSha
   if (new Set(v.prices.map((p) => p.currency)).size !== v.prices.length) {
     ctx.addIssue({ code: 'custom', path: ['prices'], message: 'Only one price per currency' })
   }
-  if (v.status === 'published' && !v.isFree) {
+  if (v.status === 'published' && !v.isFree && v.type !== 'subscription') {
     v.prices.forEach((price, index) => {
       if (price.amount <= 0) {
         ctx.addIssue({
@@ -188,6 +244,13 @@ export const billingSchema = z
       c.addIssue({ code: 'custom', path: ['company'], message: 'Company name is required' })
     }
   })
+export const subscriptionBillingSchema = billingSchema.safeExtend({
+  firstName: text(80).min(1),
+  lastName: text(80).min(1),
+  clientId: z.literal('').optional(),
+  country: z.string().refine((value) => countryCodes.includes(value))
+})
+export type CheckoutBilling = z.infer<typeof billingSchema>
 export const checkoutSchema = z.object({
   checkoutForm: checkoutFormSubmissionSchema.optional(),
   paymentMethod: z.enum(['online', 'invoice']).optional(),
@@ -203,7 +266,7 @@ export const listSchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   search: text(200).default(''),
   status: z.enum(['draft', 'published', 'archived']).optional(),
-  type: z.enum(['digital', 'service']).optional(),
+  type: z.enum(['digital', 'service', 'subscription']).optional(),
   category: text(100).optional(),
   categoryId: text(100).min(1).optional(),
   sortBy: z.enum(['title', 'updatedAt']).default('updatedAt'),

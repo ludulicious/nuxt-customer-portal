@@ -8,7 +8,12 @@ import type { CheckoutAppearance } from './checkout-appearance'
 export type { CheckoutAppearance } from './checkout-appearance'
 
 export type Locale = 'en' | 'nl'
+export interface RightLabel {
+  right: string
+  label: string
+}
 export interface ProductCopy {
+  rightLabels?: RightLabel[]
   title: string
   subtitle?: string
   buyButtonLabel?: string
@@ -22,7 +27,8 @@ export interface ProductData {
   visibility?: 'listed' | 'unlisted'
   isFree?: boolean
   slug: string
-  type: 'digital' | 'service'
+  type: 'digital' | 'service' | 'subscription'
+  subscription?: import('./subscriptions').Plan
   status: 'draft' | 'published' | 'archived'
   content: Record<Locale, ProductCopy>
   taxCode: string
@@ -225,6 +231,22 @@ export interface CartLine {
   updated_at: string
 }
 export interface CatalogProduct {
+  plans?: {
+    family: string
+    version: string
+    amount: number
+    currency: string
+    interval: 'month' | 'year' | 'free'
+    taxBehavior: 'inclusive' | 'exclusive'
+    rights: string[]
+    benefits: string[]
+    trialDays: number
+    requireCard: boolean
+    renew: boolean
+    changes: boolean
+    available: boolean
+    purchaseUrl: string
+  }[]
   checkoutForm?: PublicCheckoutForm
   thankYou?: { free: ThankYouCopy; paid: ThankYouCopy }
   visibility?: 'listed' | 'unlisted'

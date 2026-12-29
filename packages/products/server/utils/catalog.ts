@@ -1,3 +1,5 @@
+import { publicPlans } from './subscription-catalog'
+import { validateOptions } from './plan-options'
 import { orderedProductImagePlacements, orderedProductImageIds } from '../../shared/product-media'
 import { lockMediaStore } from './media-variants'
 import { purchasedLinksSchema, type PurchasedLink } from '../../shared/links'
@@ -97,7 +99,8 @@ export async function listProducts(
   storeId: string,
   input: unknown,
   published = false,
-  listedOnly = published
+  listedOnly = published,
+  external = false
 ): Promise<Page<Product>> {
   const q = parseInput(listSchema, input),
     params: unknown[] = [storeId],
@@ -105,6 +108,15 @@ export async function listProducts(
   const add = (sql: string, value: unknown) => {
     params.push(value)
     conditions.push(sql.replace('?', `$${params.length}`))
+  }
+  if (external && q.type === 'subscription') {
+    conditions.push(`(data->>'isFree'='true' OR EXISTS (
+      SELECT 1 FROM products.store st JOIN products.price pr ON pr.currency=ANY(st.currencies)
+      WHERE st.organization_id=products.product.store_id AND st.online_payment
+      AND pr.product_id=products.product.id AND pr.active AND pr.offer_id IS NULL AND pr.amount>0))`)
+  }
+  if (external && q.type !== 'subscription') {
+    conditions.push("data->>'type'<>'subscription'")
   }
   if (listedOnly) {
     conditions.push("COALESCE(data->>'visibility','listed')='listed'")
@@ -130,8 +142,14 @@ export async function listProducts(
     add("concat_ws(' ',data->'content'->'en'->>'title',data->'content'->'nl'->>'title',slug) ILIKE ?", `%${q.search}%`)
   }
   if (q.currency) {
+    if (external && q.type === 'subscription') {
+      add(
+        "(data->>'isFree'='true' OR EXISTS (SELECT 1 FROM products.store st WHERE st.organization_id=products.product.store_id AND ?=ANY(st.currencies)))",
+        q.currency
+      )
+    }
     add(
-      'EXISTS(SELECT 1 FROM products.price pr WHERE pr.product_id=products.product.id AND pr.active AND pr.offer_id IS NULL AND pr.currency=?)',
+      "(EXISTS(SELECT 1 FROM products.price pr WHERE pr.product_id=products.product.id AND pr.active AND pr.offer_id IS NULL AND pr.currency=?) OR (data->>'type'='subscription' AND data->>'isFree'='true'))",
       q.currency
     )
   }
@@ -185,6 +203,9 @@ export async function saveProductPricing(storeId: string, id: string, input: unk
     )
     if (!product) {
       throw createError({ statusCode: 404, message: 'Product not found' })
+    }
+    if (product.data.type === 'subscription') {
+      throw createError({ statusCode: 409, message: 'Edit the complete subscription terms' })
     }
     await validateOutstandingOffers(id, { isFree: data.isFree, prices }, store.currencies, tx)
     await tx.query(
@@ -400,8 +421,59 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
       ) {
         throw createError({ statusCode: 404, message: 'Product not found' })
       }
+      if (existing && (existing.data.type === 'subscription') !== (data.type === 'subscription')) {
+        throw createError({ statusCode: 409, message: 'Create a separate subscription product' })
+      }
       if (data.visibility === 'unlisted') {
         data.slug = existing?.data.visibility === 'unlisted' ? existing.data.slug : randomBytes(24).toString('hex')
+      }
+      if (data.subscription) {
+        if (
+          !data.isFree &&
+          (!hasRequiredPrices({ prices }, currentStore!.currencies) ||
+            prices.some((p) => !currentStore!.currencies.includes(p.currency)))
+        ) {
+          throw createError({ statusCode: 400, message: 'Invalid plan currencies' })
+        }
+        const plan = data.subscription
+        if (plan.fallback) {
+          const valid = await tx.query(
+            `SELECT 1 FROM products.product WHERE store_id=$1 AND slug=$2 AND id<>$3 AND data->>'type'='subscription' AND data->>'isFree'='true' AND data->>'status'='published' AND data->'subscription'->>'family'=$4 FOR SHARE`,
+            [storeId, plan.fallback, id, plan.family]
+          )
+          if (!valid.rowCount) {
+            throw createError({
+              statusCode: 409,
+              message: 'Select a published free plan in this family',
+              data: { field: 'subscription.fallback' }
+            })
+          }
+        }
+        if (
+          existing?.data.subscription &&
+          (existing.data.slug !== data.slug ||
+            !data.isFree ||
+            data.status !== 'published' ||
+            plan.family !== existing.data.subscription.family)
+        ) {
+          const linked = await tx.query<{ title: string }>(
+            `SELECT COALESCE(NULLIF(data->'content'->($3::text)->>'title',''),slug) AS title
+               FROM products.product WHERE store_id=$1 AND data->'subscription'->>'fallback'=$2 AND data->>'status'<>'archived'
+             UNION SELECT data->'terms'->>'title' AS title FROM products.subscription
+               WHERE data->>'status' NOT IN ('cancelled','expired')
+                 AND (data->'terms'->>'fallback'=$2 OR data->'scheduled'->'terms'->>'fallback'=$2 OR data->'upgrade'->>'fallback'=$2)
+             ORDER BY title`,
+            [storeId, existing.data.slug, store.default_locale]
+          )
+          if (linked.rowCount) {
+            throw createError({
+              statusCode: 409,
+              message: 'This plan is a fallback',
+              data: { code: 'fallbackInUse', plans: linked.rows.map((r) => r.title) }
+            })
+          }
+        }
+        await validateOptions(plan)
       }
       if (existing?.data.isFree && !data.isFree) {
         for (const currency of currentStore!.currencies) {
@@ -492,7 +564,10 @@ export async function saveProduct(storeId: string, input: unknown, id: string = 
   return getProduct(storeId, id)
 }
 export async function deletion(storeId: string, id: string) {
-  await getProduct(storeId, id)
+  const product = await getProduct(storeId, id)
+  if (product.subscription && product.status !== 'draft') {
+    return { eligible: false }
+  }
   const [r] = await rows<{ exists: boolean }>(
     'SELECT EXISTS(SELECT 1 FROM products.order_line WHERE product_id=$1) AS exists',
     [id]
@@ -527,14 +602,18 @@ export async function publicProduct(
   locale = store.languages.includes(locale) ? locale : store.default_locale
   const copy = selectCopy(product, locale, store.default_locale)
   const [category] = product.categoryId
-    ? await rows<{ code: string; content: Record<Locale, { name: string; description: string }> }>(
-        'SELECT code,content FROM products.category WHERE store_id=$1 AND id=$2',
-        [store.organization_id, product.categoryId]
-      )
+    ? await rows<{
+        code: string
+        name: string
+        content: Partial<Record<Locale, { name: string; description: string }>>
+      }>('SELECT code,name,content FROM products.category WHERE store_id=$1 AND id=$2', [
+        store.organization_id,
+        product.categoryId
+      ])
     : []
-  const categoryCopy = category?.content[locale].name
+  const categoryCopy = category?.content?.[locale]?.name
     ? category.content[locale]
-    : category?.content[store.default_locale]
+    : category?.content?.[store.default_locale]
   const imageAssets = product.imageIds.length
     ? await rows<{ id: string; object_key: string; media_id: string | null }>(
         "SELECT id,object_key,media_id FROM products.asset WHERE ready AND visibility='public' AND id=ANY($1::text[])",
@@ -562,6 +641,7 @@ export async function publicProduct(
       : url
   }
   return {
+    ...(product.subscription ? { plans: publicPlans(regularProduct, store, locale, baseUrl(), currency) } : {}),
     thankYou: await productThankYouCopies(store.organization_id, product.slug, locale),
     storeMode: store.mode,
     visibility: product.visibility || 'listed',
@@ -569,7 +649,9 @@ export async function publicProduct(
       ...(store.online_payment !== false ? ['online'] : []),
       ...(store.invoice_payment ? ['invoice'] : [])
     ],
-    categoryDetails: category && categoryCopy ? { code: category.code, ...categoryCopy } : undefined,
+    categoryDetails: category
+      ? { code: category.code, name: categoryCopy?.name || category.name, description: categoryCopy?.description || '' }
+      : undefined,
     isFree: product.isFree || (!!currency && product.prices.find((p) => p.currency === currency)?.amount === 0),
     pricingComplete: !!hasRequiredPrices(regularProduct, store.currencies),
     id: product.id,

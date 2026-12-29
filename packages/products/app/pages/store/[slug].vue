@@ -180,13 +180,9 @@ async function backToTimeSelection() {
   }
 }
 const signInOpen = ref(false)
-const displayNameCustomized = ref(false)
 const checkoutForm = useTemplateRef('checkoutForm')
 const { currentUser, isAuthenticated } = usePortalSession()
 const canBuyAsBusiness = ref(initialBillingProfile?.canBuyAsBusiness ?? true)
-function toggleBuyerType() {
-  state.billing.type = state.billing.type === 'person' ? 'organization' : 'person'
-}
 const clients = ref<Array<{ id: string; name: string }>>([])
 const state = reactive({
   answers: {} as Partial<Record<string, CheckoutAnswer>>,
@@ -208,12 +204,6 @@ const state = reactive({
     registrationNumber: '',
     vatNumber: ''
   }
-})
-const countryOptions = computed(() => {
-  const names = new Intl.DisplayNames(locale.value, { type: 'region' })
-  return countryCodes
-    .map((value) => ({ value, label: `${names.of(value) || value} (${value})` }))
-    .sort((a, b) => a.label.localeCompare(b.label, locale.value))
 })
 const customForm = computed(() => (hold.value?.isAppointmentChange ? undefined : product.value?.checkoutForm))
 const schema = useProductFormSchema(
@@ -256,7 +246,7 @@ async function applySession() {
 
 try {
   product.value = await api.catalog(String(route.params.slug), requestedLocale, currency)
-  if (!product.value.prices.length && currency) {
+  if (product.value.type !== 'subscription' && !product.value.prices.length && currency) {
     product.value = await api.catalog(String(route.params.slug), requestedLocale)
   }
   state.priceId = product.value.prices[0]?.id || ''
@@ -267,35 +257,23 @@ try {
     hold.value = undefined
     holdExpired.value = true
   }
-  await applySession()
+  if (product.value.type !== 'subscription') {
+    await applySession()
+  }
 } catch {
   error.value = t('products.unavailable')
 }
 
-watch(
-  () => state.billing.type,
-  (type) => {
-    state.billing.clientId = ''
-    if (type === 'person') {
-      displayNameCustomized.value = false
-      state.billing.name = [state.billing.firstName.trim(), state.billing.lastName.trim()].filter(Boolean).join(' ')
-      state.billing.address = savedPersonalAddress.value
-    }
-  }
-)
-watch(
-  () => [state.billing.firstName, state.billing.lastName],
-  () => {
-    if (state.billing.type === 'person' && !displayNameCustomized.value) {
-      state.billing.name = [state.billing.firstName.trim(), state.billing.lastName.trim()].filter(Boolean).join(' ')
-    }
-  }
-)
 watch(state, () => (requestId = crypto.randomUUID()), { deep: true })
 
 const appearance = computed(() => product.value?.checkoutAppearance || defaultCheckoutAppearance())
 const checkoutReturnUrl = computed(() =>
-  resolveCheckoutReturnUrl(route.query.returnUrl, appearance.value.returnUrl, portalOrigin)
+  resolveCheckoutReturnUrl(
+    route.query.returnUrl,
+    appearance.value.returnUrl,
+    portalOrigin,
+    product.value?.type === 'subscription' ? '' : undefined
+  )
 )
 const productReturnUrl = computed(() => resolveProductReturnUrl(checkoutReturnUrl.value, portalOrigin))
 const themeStyle = computed(() => checkoutThemeStyle(appearance.value))
@@ -422,7 +400,7 @@ async function refreshCheckoutForm() {
 <template>
   <main class="checkout-theme checkout-page" :style="themeStyle">
     <div class="checkout-shell">
-      <header class="checkout-header">
+      <header class="checkout-header" :class="{ 'plan-header': product?.type === 'subscription' }">
         <button
           v-if="hold && product"
           type="button"
@@ -435,7 +413,15 @@ async function refreshCheckoutForm() {
         <a v-else-if="checkoutReturnUrl" :href="checkoutReturnUrl" class="checkout-back"
           >← {{ t(productReturnUrl ? 'products.backToProduct' : 'products.backToOffering') }}</a
         >
-        <img v-if="appearance.logoUrl" :src="appearance.logoUrl" :alt="appearance.hostName" class="checkout-logo" />
+        <span v-if="product?.type === 'subscription'" class="checkout-wordmark">{{
+          product.categoryDetails?.name || t('products.subscription')
+        }}</span>
+        <img
+          v-else-if="appearance.logoUrl"
+          :src="appearance.logoUrl"
+          :alt="appearance.hostName"
+          class="checkout-logo"
+        />
         <span v-else class="checkout-wordmark">{{ appearance.hostName }}</span>
         <span class="checkout-secure" :class="{ 'checkout-test': product?.storeMode === 'sandbox' }">{{
           t(product?.storeMode === 'sandbox' ? 'products.testCheckoutLabel' : 'products.secureCheckout')
@@ -454,7 +440,8 @@ async function refreshCheckoutForm() {
         >{{ t(hold ? 'products.chooseAnotherSlot' : 'products.offers.reviewPrice') }}</UButton
       >
 
-      <div v-if="product" class="checkout-grid">
+      <ProductsSubscriptionOffer v-if="product?.type === 'subscription'" :product="product" />
+      <div v-else-if="product" class="checkout-grid">
         <aside class="order-card" aria-labelledby="order-title">
           <p class="checkout-eyebrow">{{ t('products.yourSelection') }}</p>
           <div class="order-product">
@@ -548,25 +535,7 @@ async function refreshCheckoutForm() {
               </div>
               <button type="button" class="text-action" @click="logout">{{ t('products.logout') }}</button>
             </div>
-            <template v-else>
-              <button
-                type="button"
-                class="sign-in-toggle"
-                :aria-expanded="signInOpen"
-                @click="signInOpen = !signInOpen"
-              >
-                <span>{{ t('products.optionalLogin') }}</span
-                ><span aria-hidden="true">{{ signInOpen ? '−' : '+' }}</span>
-              </button>
-              <div v-if="signInOpen" class="sign-in-body">
-                <AuthenticationSignInForm
-                  :redirect-to="route.fullPath"
-                  embedded
-                  :redirect-on-success="false"
-                  @success="applySession"
-                />
-              </div>
-            </template>
+            <ProductsCheckoutLogin v-else v-model:open="signInOpen" @success="applySession" />
           </div>
 
           <UForm ref="checkoutForm" :state="state" :schema="schema" novalidate class="billing-form" @submit="buy">
@@ -585,87 +554,13 @@ async function refreshCheckoutForm() {
                   }))
                 "
             /></UFormField>
-            <UFormField v-if="isAuthenticated && canBuyAsBusiness" name="billing.type" :label="t('products.buyingAs')"
-              ><USelect
-                v-model="state.billing.type"
-                class="w-full"
-                :items="[
-                  { value: 'person', label: t('products.person') },
-                  { value: 'organization', label: t('products.organization') }
-                ]"
-            /></UFormField>
-            <UFormField
-              v-if="state.billing.type === 'organization' && clients.length"
-              name="billing.clientId"
-              :label="t('products.billingClient')"
-              ><USelect
-                v-model="state.billing.clientId"
-                class="w-full"
-                :items="[
-                  { value: '', label: t('products.newBusiness') },
-                  ...clients.map((client) => ({ value: client.id, label: client.name }))
-                ]"
-            /></UFormField>
-            <div class="field-grid">
-              <template v-if="state.billing.type === 'person'">
-                <UFormField name="billing.firstName" :label="t('products.firstName')" required
-                  ><UInput v-model="state.billing.firstName" autocomplete="given-name" autofocus class="w-full"
-                /></UFormField>
-                <UFormField name="billing.lastName" :label="t('products.lastName')" required
-                  ><UInput v-model="state.billing.lastName" autocomplete="family-name" class="w-full"
-                /></UFormField>
-              </template>
-              <UFormField name="billing.name" :label="t('products.yourName')"
-                ><UInput
-                  v-model="state.billing.name"
-                  autocomplete="name"
-                  class="w-full"
-                  @update:model-value="displayNameCustomized = true"
-              /></UFormField>
-              <UFormField name="billing.email" :label="t('products.email')"
-                ><UInput v-model="state.billing.email" type="email" autocomplete="email" class="w-full"
-              /></UFormField>
-              <UFormField name="billing.address" :label="t('products.address')" class="col-span-full"
-                ><UTextarea v-model="state.billing.address" autocomplete="street-address" class="w-full"
-              /></UFormField>
-              <UFormField name="billing.country" :label="t('products.country')" class="col-span-full"
-                ><USelectMenu
-                  v-model="state.billing.country"
-                  :items="countryOptions"
-                  value-key="value"
-                  :placeholder="t('products.selectCountry')"
-                  class="w-full"
-              /></UFormField>
-              <div v-if="!isAuthenticated" class="col-span-full">
-                <UButton
-                  v-if="state.billing.type === 'person'"
-                  type="button"
-                  color="neutral"
-                  variant="link"
-                  class="buyer-type-link text-sm p-0"
-                  @click="toggleBuyerType"
-                  >{{ t('products.buyingAsCompany') }}</UButton
-                >
-                <UButton
-                  v-else
-                  type="button"
-                  color="neutral"
-                  variant="soft"
-                  icon="i-lucide-arrow-left"
-                  class="cursor-pointer"
-                  @click="toggleBuyerType"
-                  >{{ t('products.switchToPrivatePurchase') }}</UButton
-                >
-              </div>
-              <template v-if="state.billing.type === 'organization'">
-                <UFormField name="billing.company" :label="t('products.company')"
-                  ><UInput v-model="state.billing.company" autocomplete="organization" class="w-full"
-                /></UFormField>
-                <UFormField name="billing.vatNumber" :label="t('products.vatNumber')"
-                  ><UInput v-model="state.billing.vatNumber" class="w-full"
-                /></UFormField>
-              </template>
-            </div>
+            <ProductsCheckoutBillingFields
+              v-model="state.billing"
+              :authenticated="isAuthenticated"
+              :clients="clients"
+              :can-buy-as-business="canBuyAsBusiness"
+              :personal-address="savedPersonalAddress"
+            />
             <UFormField
               v-if="selectedPrice?.amount && paymentMethods.length > 1"
               name="paymentMethod"

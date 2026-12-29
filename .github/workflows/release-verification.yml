@@ -83,6 +83,13 @@ jobs:
       - run: pnpm test:db
         env:
           PORTAL_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/customer_portal_ci_test
+      - name: Verify subscription upgrade and reconciliation
+        env:
+          PGPASSWORD: postgres
+          PORTAL_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/portal_upgrade_test
+        run: |
+          createdb -h localhost -U postgres portal_upgrade_test
+          pnpm test:subscriptions
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e

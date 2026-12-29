@@ -1,3 +1,4 @@
+import type { FallbackPlan } from '../../shared/subscriptions'
 import type {
   CheckoutForm,
   CheckoutFormInput,
@@ -100,6 +101,7 @@ export const useProducts = () => ({
         body: { checkoutFormId }
       }
     ),
+  fallbacks: () => $fetch<FallbackPlan[], string>('/api/products/admin/fallbacks'),
   categories: () => $fetch<ProductCategory[], string>('/api/products/admin/categories'),
   categoryPage: (query: Record<string, unknown>, signal?: AbortSignal) =>
     $fetch<Page<ProductCategory>, string>('/api/products/admin/categories/list', { query, signal }),

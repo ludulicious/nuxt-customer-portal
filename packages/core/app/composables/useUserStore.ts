@@ -12,6 +12,7 @@ interface PermissionsResponse {
   permissions: UserPermissions
   role: string
   organizationRole: string | null
+  organizationRoles: Record<string, string>
   activeOrganization: Organization | null
   organizationType: 'PROVIDER' | 'CLIENT' | null
   isPersonalClient: boolean
@@ -73,14 +74,14 @@ export const useUserStore = defineStore('user', () => {
   }))
 
   const refreshOrganizations = async () => {
-    await fetchOrganizations()
+    await Promise.all([fetchOrganizations(), fetchUserPermissions()])
   }
 
   // Watch authentication status and fetch organizations when user becomes authenticated
   watch(
     currentUser,
     (user, oldUser) => {
-      if (user && !oldUser) {
+      if (user && user.id !== oldUser?.id) {
         // User just logged in, fetch organizations
         fetchOrganizations()
       } else if (!user) {
@@ -95,13 +96,15 @@ export const useUserStore = defineStore('user', () => {
   const permissions = ref<UserPermissions>({})
   const role = ref<string | null>(null)
   const organizationRole = ref<string | null>(null)
+  const organizationRoles = ref<Record<string, string>>({})
   const activeOrganizationFromPermissions = ref<Organization | null>(null)
   const activeOrganizationIsPersonal = ref(false)
   const isLoading = ref(false)
   const activeOrganization = computed(() => {
     // Prefer the one from permissions API if available, otherwise use organizationsHelper
     return (
-      activeOrganizationFromPermissions.value ||
+      (activeOrganizationFromPermissions.value?.id === activeOrganizationId.value &&
+        activeOrganizationFromPermissions.value) ||
       organizationsHelper.value.data?.find((org: Organization) => org.id === activeOrganizationId.value)
     )
   })
@@ -151,32 +154,10 @@ export const useUserStore = defineStore('user', () => {
     return currentSession.value?.activeOrganizationId
   })
 
-  // Store the active organization role
-  const activeOrganizationRoleValue = ref<string | null>(null)
-
-  // Watch for changes in activeOrganizationId and fetch the role
-  watch(
-    [activeOrganizationId, currentUser],
-    async ([newOrgId, user]) => {
-      if (newOrgId && user) {
-        try {
-          const { data: roleData } = await authClient.organization.getActiveMemberRole()
-          activeOrganizationRoleValue.value = roleData?.role || null
-        } catch (error) {
-          console.error('Error fetching active organization role:', error)
-          activeOrganizationRoleValue.value = null
-        }
-      } else {
-        activeOrganizationRoleValue.value = null
-      }
-    },
-    { immediate: true }
+  // Only expose the role verified for this active organization.
+  const activeOrganizationRole = computed(() =>
+    activeOrganizationFromPermissions.value?.id === activeOrganizationId.value ? organizationRole.value : null
   )
-
-  // Computed property that returns the active organization role
-  const activeOrganizationRole = computed(() => {
-    return activeOrganizationRoleValue.value
-  })
   const activeOrganizationType = computed(() => activeOrganization.value?.organizationType ?? null)
 
   const loggedInUsingEmail = computed(() => {
@@ -187,21 +168,26 @@ export const useUserStore = defineStore('user', () => {
     return user.providerId === 'credential'
   })
 
+  let permissionRequest = 0
   const fetchUserPermissions = async () => {
-    // If there is no current user, or permissions have already been fetched, do nothing.
+    const request = ++permissionRequest
     if (!currentUser.value) {
       permissions.value = {}
       role.value = null
       return
     }
 
-    // console.log('Fetching user permissions from API for user:', currentUser.value.id)
+    const organizationId = activeOrganizationId.value
     try {
       const data = await $fetch<PermissionsResponse, string>('/api/auth/permissions')
+      if (request !== permissionRequest || organizationId !== activeOrganizationId.value) {
+        return
+      }
       if (data) {
         permissions.value = data.permissions
         role.value = data.role
         organizationRole.value = data.organizationRole
+        organizationRoles.value = data.organizationRoles
         activeOrganizationFromPermissions.value = data.activeOrganization
         activeOrganizationIsPersonal.value = data.isPersonalClient
       } else {
@@ -209,13 +195,17 @@ export const useUserStore = defineStore('user', () => {
         clearUserData() // Clear data if API returns nothing, as state is uncertain
       }
     } catch (error) {
+      if (request !== permissionRequest) {
+        return
+      }
       console.error('Error in fetchUserPermissions:', error)
       clearUserData()
     }
   }
 
   const clearUserData = () => {
-    console.log('Clearing user data and permissions fetch status.')
+    permissionRequest++
+    organizationRoles.value = {}
     permissions.value = {}
     role.value = null
     organizationRole.value = null
@@ -223,7 +213,6 @@ export const useUserStore = defineStore('user', () => {
     activeOrganizationIsPersonal.value = false
     currentSession.value = null
     currentUser.value = null
-    activeOrganizationRoleValue.value = null
   }
 
   const setActiveOrganizationId = async (organizationId: string) => {
@@ -277,6 +266,12 @@ export const useUserStore = defineStore('user', () => {
     if (data) {
       try {
         const { user, ...session } = data
+        if (currentUser.value?.id !== user.id || activeOrganizationId.value !== session.activeOrganizationId) {
+          permissions.value = {}
+          organizationRole.value = null
+          activeOrganizationFromPermissions.value = null
+          activeOrganizationIsPersonal.value = false
+        }
         currentSession.value = session
         currentUser.value = data.user as AuthUser
 
@@ -299,9 +294,6 @@ export const useUserStore = defineStore('user', () => {
   const isAuthenticated = computed(() => {
     return currentUser.value !== null
   })
-
-  // Store roles for each organization
-  const organizationRoles = ref<Record<string, string>>({})
 
   // Track if we've attempted to auto-set the first organization
   const hasAttemptedAutoSet = ref(false)
@@ -359,35 +351,6 @@ export const useUserStore = defineStore('user', () => {
       hasAttemptedAutoSet.value = false
     }
   })
-
-  // Fetch roles for all organizations when organizations are loaded
-  watch(
-    () => organizationsHelper.value.data,
-    async (organizations) => {
-      if (!organizations || !currentUser.value) {
-        organizationRoles.value = {}
-        return
-      }
-
-      // Fetch only the current user's role. Listing the full member directory is
-      // restricted to organization owners and admins.
-      const roles: Record<string, string> = {}
-      for (const org of organizations) {
-        try {
-          const { data } = await authClient.organization.getActiveMemberRole({
-            query: { organizationId: org.id }
-          })
-          if (data?.role) {
-            roles[org.id] = data.role
-          }
-        } catch (error) {
-          console.error(`Error fetching role for organization ${org.id}:`, error)
-        }
-      }
-      organizationRoles.value = roles
-    },
-    { immediate: true }
-  )
 
   // Enhanced organizations with roles
   const myOrganizations = computed(() => {

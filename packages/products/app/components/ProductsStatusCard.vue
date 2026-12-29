@@ -7,6 +7,8 @@ const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 const api = useProducts()
 const toast = useToast()
+const saveError = useProductSaveError()
+const error = ref('')
 const busy = ref(false)
 const publishOpen = ref(false)
 const statusConfirmOpen = ref(false)
@@ -19,6 +21,7 @@ const action = computed(
     })[props.product.status]
 )
 async function changeStatus() {
+  error.value = ''
   if (action.value.next === 'published') {
     publishOpen.value = true
     return
@@ -38,8 +41,8 @@ async function confirmStatusChange() {
   try {
     await api.save(parsed.data, props.product.id)
     emit('saved')
-  } catch {
-    toast.add({ title: t('products.saveFailed'), color: 'error' })
+  } catch (e) {
+    error.value = saveError(e).message
   } finally {
     busy.value = false
   }
@@ -55,6 +58,7 @@ async function confirmStatusChange() {
       </UBadge>
     </div>
     <p class="text-sm text-muted">{{ t(`products.${product.status}StatusHelp`) }}</p>
+    <UAlert v-if="error" color="error" :title="error" role="alert" />
     <UButton
       block
       :icon="action.icon"

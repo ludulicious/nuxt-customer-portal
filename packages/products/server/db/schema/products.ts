@@ -20,6 +20,49 @@ import { organization, user } from '@nuxt-customer-portal/core/schema'
 import type { ProductData, OrderSnapshot, OrderLineSnapshot, CheckoutAppearance } from '../../../shared/types'
 
 const schema = pgSchema('products')
+export const subscriptionNoticeLog = schema.table('subscription_notice', {
+  id: text('id').primaryKey(),
+  subscriptionId: text('subscription_id').notNull(),
+  renewalAt: timestamp('renewal_at', { withTimezone: true }),
+  renewalKind: text('renewal_kind'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+})
+export const subscription = schema.table(
+  'subscription',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id),
+    mode: text('mode').notNull(),
+    checkedAt: timestamp('checked_at', { withTimezone: true }),
+    billingError: text('billing_error'),
+    family: text('family').notNull(),
+    revision: integer('revision').notNull(),
+    data: jsonb('data').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [uniqueIndex('subscription_scope').on(t.organizationId, t.mode, t.family)]
+)
+export const subscriptionEvent = schema.table(
+  'subscription_event',
+  {
+    id: text('id').primaryKey(),
+    subscriptionId: text('subscription_id')
+      .notNull()
+      .references(() => subscription.id),
+    revision: integer('revision').notNull(),
+    actor: jsonb('actor').notNull(),
+    reason: text('reason').notNull(),
+    previous: jsonb('previous'),
+    currentState: jsonb('current_state').notNull(),
+    paymentId: text('payment_id').unique(),
+    receipt: jsonb('receipt'),
+    pending: text('pending').array().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
+  },
+  (t) => [uniqueIndex('subscription_revision').on(t.subscriptionId, t.revision)]
+)
 const stamp = (name: string) => timestamp(name, { withTimezone: true }).defaultNow().notNull()
 export const store = schema.table('store', {
   id: boolean('id').primaryKey().default(true),

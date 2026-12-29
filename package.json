@@ -15,7 +15,7 @@
     "db:doctor": "pnpm portal doctor",
     "db:status": "pnpm portal db status",
     "db:migrate": "pnpm portal db migrate",
-    "stripe:listen": "stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.refunded,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated --forward-to http://localhost:3052/api/store/webhooks/stripe",
+    "stripe:listen": "stripe listen --events payment_intent.succeeded,payment_intent.payment_failed,checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.refunded,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated --forward-to http://localhost:3052/api/store/webhooks/stripe",
     "format": "prettier --write . && eslint . --fix && prettier --write . && eslint .",
     "format:check": "prettier --check . && eslint .",
     "lint": "pnpm -r --if-present lint",
@@ -29,6 +29,7 @@
     "test:e2e": "node --import tsx test/e2e/portal.setup.ts && playwright test",
     "verify:docs-links": "pnpm --filter @nuxt-customer-portal/docs verify:public-links",
     "verify:saas-boundary": "node --import tsx scripts/verify-saas-boundary.ts",
+    "test:subscriptions": "node --import tsx scripts/test/subscriptions.integration.ts",
     "test:db": "node --import tsx scripts/test/migrations.integration.ts"
   },
   "devDependencies": {

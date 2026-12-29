@@ -29,13 +29,18 @@ export function resolveProductReturnUrl(candidate: unknown, portalOrigin: string
   return undefined
 }
 
-export function resolveCheckoutReturnUrl(candidate: unknown, configuredReturnUrl: string, portalOrigin = '') {
+export function resolveCheckoutReturnUrl(
+  candidate: unknown,
+  configuredReturnUrl: string,
+  portalOrigin = '',
+  fallback = configuredReturnUrl
+) {
   const productReturnUrl = resolveProductReturnUrl(candidate, portalOrigin)
   if (productReturnUrl) {
     return productReturnUrl
   }
   if (typeof candidate !== 'string' || !candidate || candidate.length > 2000) {
-    return configuredReturnUrl
+    return fallback
   }
   try {
     const candidateUrl = new URL(candidate)
@@ -47,10 +52,10 @@ export function resolveCheckoutReturnUrl(candidate: unknown, configuredReturnUrl
       candidateUrl.password ||
       (candidateUrl.origin !== configuredUrl.origin && !isLocalDevelopment)
     ) {
-      return configuredReturnUrl
+      return fallback
     }
     return candidateUrl.toString()
   } catch {
-    return configuredReturnUrl
+    return fallback
   }
 }

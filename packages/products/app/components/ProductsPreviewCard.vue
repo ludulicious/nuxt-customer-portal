@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MarkdownStyle } from '../../shared/markdown-style'
 import type { Product, ProductPreview, Locale } from '../../shared/types'
+import { planLabels, subscriptionBenefits } from '../../shared/subscription-benefits'
 
 const props = defineProps<{
   markdownStyle?: MarkdownStyle
@@ -15,6 +16,10 @@ const titleHtml = computed(() => {
   return `<h1>${escape(props.copy.title)}</h1>${subtitle ? `<h2>${escape(subtitle)}</h2>` : ''}`
 })
 const language = defineModel<Locale>('language', { required: true })
+const benefits = computed(() => {
+  const rights = props.product.subscription?.rights ?? []
+  return subscriptionBenefits({ rights, rightLabels: planLabels(props.product.content, rights) }, language.value)
+})
 const emit = defineEmits<{ edit: []; editMedia: [] }>()
 const { t } = useI18n()
 const api = useProducts()
@@ -97,6 +102,12 @@ const hasDetailPreview = computed(() => !!props.product.detailImageIds[0])
             <UIcon name="i-lucide-languages" class="size-4 shrink-0" aria-hidden="true" />
             {{ t('products.noDescription') }}
           </p>
+        </div>
+        <div v-if="benefits.length" class="space-y-1">
+          <h4 class="text-sm font-medium text-muted">{{ t('products.includedRights') }}</h4>
+          <ul class="list-disc ps-5">
+            <li v-for="(benefit, index) in benefits" :key="index">{{ benefit }}</li>
+          </ul>
         </div>
         <div v-if="product.nextSteps[language]?.trim()" class="space-y-1 border-t border-default pt-4 text-sm">
           <h4 class="font-medium text-muted">{{ t('products.nextSteps') }}</h4>

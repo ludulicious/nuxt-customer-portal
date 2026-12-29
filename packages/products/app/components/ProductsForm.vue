@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { newPlan } from '../../shared/subscriptions'
 import { orderedProductImageIds, orderedProductImagePlacements } from '../../shared/product-media'
 
 import { portalLanguages } from '@nuxt-customer-portal/core/shared/languages'
@@ -33,6 +34,7 @@ const props = withDefaults(
   emit = defineEmits<{ saved: [product: Product]; cancel: []; dirty: [dirty: boolean] }>()
 const { t } = useI18n(),
   api = useProducts(),
+  saveError = useProductSaveError(),
   schema = useProductFormSchema(productSchema),
   pricingSchema = useProductFormSchema(productPricingSchema),
   contentSchema = useProductFormSchema(productContentSchema),
@@ -129,7 +131,7 @@ const selectedLanguage = ref<'en' | 'nl'>(props.language || 'en')
 const defaultLanguage = ref<'en' | 'nl'>('en')
 const createSchema = computed(() =>
   useProductFormSchema(
-    z.object({ ...productCreateSchema.shape }).superRefine((value, context) => {
+    productCreateSchema.superRefine((value, context) => {
       if (!value.content[defaultLanguage.value].title.trim()) {
         context.addIssue({ code: 'custom', path: ['content', defaultLanguage.value, 'title'], message: 'required' })
       }
@@ -175,7 +177,7 @@ const visiblePrices = computed(() =>
     .filter(({ price }) => props.section === 'pricing' || !props.currency || price.currency === props.currency)
 )
 const pricingErrors = () =>
-  state.status === 'published' && !state.isFree && !hasRequiredPrices(state, currencies.value)
+  !state.subscription && state.status === 'published' && !state.isFree && !hasRequiredPrices(state, currencies.value)
     ? [{ name: 'prices', message: t('products.requiredPrices') }]
     : []
 watch(
@@ -234,7 +236,11 @@ const planningPolicy = computed({
     ) as typeof state.planning.policyOverrides
   }
 })
-const types = computed(() => ['digital', 'service'].map((value) => ({ value, label: t(`products.${value}`) })))
+const types = computed(() =>
+  (props.product && !props.product.subscription ? ['digital', 'service'] : ['digital', 'service', 'subscription']).map(
+    (value) => ({ value, label: t(`products.${value}`) })
+  )
+)
 async function loadInitialData() {
   try {
     planningProviders.value = await $fetch<typeof planningProviders.value, string>('/api/planning/admin/providers')
@@ -287,6 +293,45 @@ async function loadInitialData() {
   }
 }
 await loadInitialData()
+watch(
+  () => state.type,
+  (type) => {
+    state.subscription = type === 'subscription' ? newPlan() : undefined
+  }
+)
+watch(
+  () => state.isFree,
+  () => {
+    const p = state.subscription
+    if (!p) {
+      return
+    }
+    if (state.isFree) {
+      p.trialDays = 0
+      p.reminderDays = 0
+      p.fallback = ''
+      p.inactivePrices = undefined
+      p.annual = {}
+    }
+  }
+)
+if (props.section === 'basic' || props.section === 'all') {
+  watch(
+    () => state.subscription?.rights,
+    (rights) => {
+      if (!rights) {
+        return
+      }
+      for (const language of ['en', 'nl'] as const) {
+        const copy = state.content[language]
+        copy.rightLabels = [...new Set(rights)].map(
+          (right) => copy.rightLabels?.find((item) => item.right === right) ?? { right, label: '' }
+        )
+      }
+    },
+    { immediate: true }
+  )
+}
 const initialStateSnapshot = JSON.stringify(toRaw(state))
 watch(
   () => JSON.stringify(state),
@@ -298,7 +343,7 @@ async function save() {
   if (props.section === 'planning' && appointmentSetupRequired.value) {
     return
   }
-  if (['basic', 'pricing'].includes(props.section) && props.product) {
+  if ((props.section === 'basic' || (props.section === 'pricing' && !state.subscription)) && props.product) {
     saving.value = true
     error.value = ''
     try {
@@ -361,13 +406,18 @@ async function save() {
   try {
     emit('saved', await api.save(state, props.product?.id))
   } catch (e) {
-    error.value = t('products.saveFailed')
-    const field = (e as { data?: { data?: { field?: string } } }).data?.data?.field
+    const { message, field } = saveError(e)
+    error.value = message
     if (field) {
       form.value?.setErrors([
         {
           name: field,
-          message: field.startsWith('fileNames.') ? t('products.fileNameRequired') : t('products.conflict')
+          message:
+            field === 'subscription.fallback'
+              ? message
+              : field.startsWith('fileNames.')
+                ? t('products.fileNameRequired')
+                : t('products.conflict')
         }
       ])
     }
@@ -418,7 +468,7 @@ function removeFile(id: string, index: number) {
           ? createSchema
           : section === 'planning'
             ? planningSchema
-            : section === 'pricing'
+            : section === 'pricing' && !state.subscription
               ? pricingSchema
               : section === 'basic'
                 ? contentSchema
@@ -559,7 +609,7 @@ function removeFile(id: string, index: number) {
                 @click="categoriesOpen = true"
               /></div></UFormField
           ><UFormField name="type" :label="t('products.type')" :required="section === 'create'"
-            ><USelect v-model="state.type" :items="types" class="w-full"
+            ><USelect v-model="state.type" :disabled="product?.type === 'subscription'" :items="types" class="w-full"
           /></UFormField>
           <UFormField
             name="requiresFulfillment"
@@ -607,11 +657,21 @@ function removeFile(id: string, index: number) {
                 :name="`content.${item.value}.description`"
                 :label="t('products.description')"
                 :help="t('products.markdownHelp')"
-                ><PortalMarkdownEditor
-                  v-model="state.content[item.value].description"
-                  :rows="15"
-                  class="w-full" /></UFormField
-              ><UFormField :name="`nextSteps.${item.value}`" :label="t('products.nextSteps')"
+                ><PortalMarkdownEditor v-model="state.content[item.value].description" :rows="15" class="w-full"
+              /></UFormField>
+              <fieldset v-if="state.subscription && state.content[item.value].rightLabels?.length" class="space-y-3">
+                <legend class="font-semibold">{{ t('products.includedRights') }}</legend>
+                <p class="text-sm text-muted">{{ t('products.rightLabelsHelp') }}</p>
+                <UFormField
+                  v-for="(entry, index) in state.content[item.value].rightLabels"
+                  :key="entry.right"
+                  :name="`content.${item.value}.rightLabels.${index}.label`"
+                  :label="entry.right"
+                >
+                  <UInput v-model="entry.label" :maxlength="200" class="w-full" />
+                </UFormField>
+              </fieldset>
+              <UFormField :name="`nextSteps.${item.value}`" :label="t('products.nextSteps')"
                 ><UTextarea v-model="state.nextSteps[item.value]" class="w-full"
               /></UFormField>
             </div>
@@ -628,7 +688,14 @@ function removeFile(id: string, index: number) {
           ><UInput v-model="state.taxCode" class="w-full sm:max-w-xs"
         /></UFormField>
       </template>
-      <template v-if="section === 'all' || section === 'pricing'">
+      <ProductsPlanFields
+        v-if="state.subscription && ['create', 'all', 'details', 'pricing'].includes(section)"
+        v-model="state.subscription"
+        :product-id="product?.id"
+        :free="state.isFree"
+        :prices="state.prices"
+      />
+      <template v-if="!state.subscription && (section === 'all' || section === 'pricing')">
         <UFormField
           v-if="!state.isFree"
           name="prices"

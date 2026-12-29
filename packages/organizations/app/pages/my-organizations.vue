@@ -69,16 +69,22 @@ const handleSetActive = async (organizationId: string) => {
         <div v-if="myOrganizations === null || myOrganizations === undefined">Loading...</div>
         <div v-else-if="myOrganizations.length === 0">No organizations found.</div>
         <div v-else class="space-y-6">
-          <NuxtLink
+          <article
             v-for="organization in myOrganizations"
             :key="organization.id"
-            :to="`/admin/organizations/${organization.slug}?from=my-organizations`"
-            class="flex items-start justify-between p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+            class="relative flex items-start justify-between p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
           >
-            <div class="flex-1">
-              <div class="flex items-center justify-between mb-1">
-                <div class="flex items-center gap-2">
-                  <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ organization.name }}</h3>
+            <div class="min-w-0 flex-1 wrap-anywhere">
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
+                    <NuxtLink
+                      :to="`/admin/organizations/${organization.slug}?from=my-organizations`"
+                      class="after:absolute after:inset-0"
+                    >
+                      {{ organization.name }}
+                    </NuxtLink>
+                  </h3>
                   <UBadge
                     v-if="(organization as OrganizationWithRole).role"
                     :color="
@@ -97,12 +103,13 @@ const handleSetActive = async (organizationId: string) => {
                     }}
                   </UBadge>
                 </div>
-                <div class="flex items-center gap-2" @click.stop>
+                <div class="shrink-0">
                   <UBadge v-if="isActiveOrganization(organization.id)" color="success" variant="subtle">
                     {{ $t('profile.badges.active') }}
                   </UBadge>
                   <UButton
                     v-else
+                    class="relative"
                     size="sm"
                     variant="outline"
                     :loading="userStore.isLoading"
@@ -117,7 +124,7 @@ const handleSetActive = async (organizationId: string) => {
                 {{ $t('common.createdAt') }}: {{ new Date(organization.createdAt).toLocaleDateString() }}
               </p>
             </div>
-          </NuxtLink>
+          </article>
         </div>
       </UCard>
     </div>

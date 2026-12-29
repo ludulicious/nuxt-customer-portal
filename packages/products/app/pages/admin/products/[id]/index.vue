@@ -169,6 +169,7 @@ onMounted(() => {
           </ProductsDetailsCard>
           <ProductsPriceCard
             v-model:currency="currency"
+            :plan="product.subscription"
             :is-free="!!product.isFree"
             :currencies="currencyOptions"
             :price="selectedPrice"
@@ -187,8 +188,14 @@ onMounted(() => {
               />
             </template>
           </ProductsPriceCard>
-          <ProductsCheckoutFormAssignment :product="product" :disabled="editing !== null" @saved="saved" />
+          <ProductsCheckoutFormAssignment
+            v-if="!product.subscription"
+            :product="product"
+            :disabled="editing !== null"
+            @saved="saved"
+          />
           <ProductsOffersCard
+            v-if="!product.subscription"
             :product="product"
             :currencies="currencyOptions"
             :disabled="editing !== null"
@@ -214,6 +221,7 @@ onMounted(() => {
         </div>
       </div>
       <ProductsFilesSection
+        v-if="!product.subscription"
         class="mt-6"
         :product="product"
         :editing="editing === 'files'"

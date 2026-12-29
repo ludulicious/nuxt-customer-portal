@@ -14,6 +14,7 @@ export default defineEventHandler(async (event): Promise<Page<Order> | AdminOrde
       orderId: z.string().trim().min(1).max(200).optional(),
       page: z.coerce.number().int().min(1).default(1),
       search: z.string().max(200).default(''),
+      mode: z.enum(['sandbox', 'live', 'all']).default('all'),
       status: z.enum(['pending', 'accepted', 'paid', 'failed', 'expired', 'all']).default('all'),
       sortBy: z.enum(['createdAt', 'total', 'email', 'bookingReference']).default('createdAt'),
       sortDir: z.enum(['asc', 'desc']).default('desc')
@@ -25,9 +26,9 @@ export default defineEventHandler(async (event): Promise<Page<Order> | AdminOrde
     setHeader(event, 'Referrer-Policy', 'no-referrer')
     return adminOrderDetails(organizationId, q.orderId)
   }
-  const args = [organizationId, `%${q.search}%`, q.status]
+  const args = [organizationId, `%${q.search}%`, q.status, q.mode]
   const where =
-    "store_id=$1 AND (email ILIKE $2 OR booking_reference ILIKE $2 OR EXISTS(SELECT 1 FROM products.order_line l WHERE l.order_id=products.orders.id AND l.snapshot->>'title' ILIKE $2)) AND ($3='all' OR status=$3)"
+    "store_id=$1 AND (email ILIKE $2 OR booking_reference ILIKE $2 OR EXISTS(SELECT 1 FROM products.order_line l WHERE l.order_id=products.orders.id AND l.snapshot->>'title' ILIKE $2)) AND ($3='all' OR status=$3) AND ($4='all' OR snapshot->>'storeMode'=$4)"
   const [count] = await rows<{ count: string }>(`SELECT count(*) FROM products.orders WHERE ${where}`, args)
   const sortColumns = {
     createdAt: 'created_at',
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event): Promise<Page<Order> | AdminOrde
   const orderBy = sortColumns[q.sortBy]
   const direction = q.sortDir === 'asc' ? 'ASC' : 'DESC'
   const items = await rows<Order>(
-    `SELECT * FROM products.orders WHERE ${where} ORDER BY ${orderBy} ${direction} NULLS LAST,id ${direction} LIMIT 20 OFFSET $4`,
+    `SELECT * FROM products.orders WHERE ${where} ORDER BY ${orderBy} ${direction} NULLS LAST,id ${direction} LIMIT 20 OFFSET $5`,
     [...args, (q.page - 1) * 20]
   )
   for (const order of items) {

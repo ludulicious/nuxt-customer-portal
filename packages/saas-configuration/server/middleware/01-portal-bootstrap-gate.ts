@@ -3,6 +3,7 @@ const moduleApiPrefixes: Record<string, string[]> = {
   planning: ['/api/planning', '/api/store/planning'],
   products: [
     '/api/products/admin',
+    '/api/products/subscriptions',
     '/api/products/media',
     '/api/store/v1',
     '/api/store/product',

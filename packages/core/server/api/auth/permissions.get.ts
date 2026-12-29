@@ -1,4 +1,7 @@
-import { defineEventHandler, createError } from 'h3'
+import { eq } from 'drizzle-orm'
+import { member } from '../../db/schema/auth-schema'
+import { db } from '../../utils/db'
+import { defineEventHandler, createError, setResponseHeader } from 'h3'
 import { statement } from '@nuxt-customer-portal/core/shared/permissions'
 import { auth } from '@nuxt-customer-portal/core/server/utils/auth'
 import { getUserPermissions } from '@nuxt-customer-portal/core/server/utils/permissions'
@@ -39,6 +42,13 @@ export default defineEventHandler(async (event) => {
     organization: activeOrganization
   } = await getUserPermissions(session.user.id, currentRole, activeOrganizationId || undefined)
 
+  // Include only this user's memberships. The switcher needs role badges, not member directories.
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  const memberships = await db
+    .select({ id: member.organizationId, role: member.role })
+    .from(member)
+    .where(eq(member.userId, session.user.id))
+
   // Get all permissions for the user
   const permissions: Record<string, boolean> = {}
 
@@ -60,6 +70,7 @@ export default defineEventHandler(async (event) => {
     permissions,
     role: currentRole,
     organizationRole: orgRole || null,
+    organizationRoles: Object.fromEntries(memberships.map(({ id, role }) => [id, role])),
     activeOrganization: activeOrganization ? organizationImageUrls(activeOrganization) : null,
     organizationType: activeOrganization?.organizationType ?? null,
     isPersonalClient:

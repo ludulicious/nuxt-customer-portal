@@ -54,21 +54,7 @@ export async function provisionPurchaseClient(
     }
   }
   if (!clientId) {
-    // Use the public client creation contract and its registered hooks in this transaction.
-    const database = drizzle(tx)
-    clientId = await createClientInTransaction(database, actorId, {
-      clientType: input.type,
-      name: input.type === 'person' ? input.name : input.company,
-      ...(input.type === 'person' ? { firstName: input.firstName, lastName: input.lastName } : {}),
-      slug: `buyer-${randomUUID()}`,
-      officialName: input.type === 'person' ? input.name : input.company,
-      address: input.address,
-      registrationNumber: input.type === 'organization' ? input.registrationNumber || null : null,
-      vatNumber: input.type === 'organization' ? input.vatNumber || null : null,
-      invoiceEmail: input.email,
-      preferredLocale: locale,
-      moduleIds: ['invoices']
-    })
+    clientId = await createPurchaseClient(tx, input, actorId, locale)
   }
   const existing = await tx.query(
     `SELECT 1 FROM public.member m JOIN public."user" u ON u.id=m.user_id WHERE m.organization_id=$1 AND lower(u.email)=$2`,
@@ -87,4 +73,58 @@ export async function provisionPurchaseClient(
     )
   }
   return { clientId, invitationId }
+}
+
+async function createPurchaseClient(tx: PoolClient, input: PurchaseClientInput, actorId: string, locale: 'en' | 'nl') {
+  // Use the public client creation contract and its registered hooks in this transaction.
+  const database = drizzle(tx)
+  return createClientInTransaction(database, actorId, {
+    clientType: input.type,
+    name: input.type === 'person' ? input.name : input.company,
+    ...(input.type === 'person' ? { firstName: input.firstName, lastName: input.lastName } : {}),
+    slug: `buyer-${randomUUID()}`,
+    officialName: input.type === 'person' ? input.name : input.company,
+    address: input.address,
+    registrationNumber: input.type === 'organization' ? input.registrationNumber || null : null,
+    vatNumber: input.type === 'organization' ? input.vatNumber || null : null,
+    invoiceEmail: input.email,
+    preferredLocale: locale,
+    moduleIds: ['invoices']
+  })
+}
+
+/** Only a new client can be owned directly. Never infer ownership from a billing address or pending invitation. */
+export async function provisionFirstPurchaseClient(
+  tx: PoolClient,
+  input: PurchaseClientInput,
+  userId: string,
+  locale: 'en' | 'nl'
+) {
+  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`purchase-client:${input.email}`])
+  await tx.query("SELECT pg_advisory_xact_lock(hashtext('portal-client-configuration'))")
+  await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [userId])
+  const verified = await tx.query(
+    'SELECT 1 FROM public."user" WHERE id=$1 AND lower(email)=$2 AND email_verified FOR UPDATE',
+    [userId, input.email]
+  )
+  if (!verified.rowCount || input.clientId) {
+    throw createError({ statusCode: 403, message: 'Verified checkout account required' })
+  }
+  const membership = await tx.query('SELECT 1 FROM public.member WHERE user_id=$1 LIMIT 1', [userId])
+  if (membership.rowCount) {
+    throw createError({ statusCode: 409, data: { code: 'existingAccount' } })
+  }
+  const invitation = await tx.query(
+    "SELECT 1 FROM public.invitation WHERE lower(email)=$1 AND status='pending' AND expires_at>now() LIMIT 1",
+    [input.email]
+  )
+  if (invitation.rowCount) {
+    throw createError({ statusCode: 409, data: { code: 'pendingInvitation' } })
+  }
+  const id = await createPurchaseClient(tx, input, userId, locale)
+  await tx.query(
+    "INSERT INTO public.member(id,organization_id,user_id,role,created_at) VALUES($1,$2,$3,'owner',now())",
+    [randomUUID(), id, userId]
+  )
+  return id
 }
