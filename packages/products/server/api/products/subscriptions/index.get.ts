@@ -77,6 +77,10 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
           data: safe,
           invoices: record.invoices,
           failed,
+          nextAttempt:
+            data.status === 'past_due' && !billing?.portal?.intent && !billing?.setup
+              ? billing?.portal?.recovery?.nextAttempt
+              : undefined,
           rights,
           benefits: subscriptionBenefits({ rights, rightLabels }, locale),
           usage: await subscriptionUsage(record),

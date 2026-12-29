@@ -14,6 +14,7 @@ export interface AccountPlan {
   data: Omit<Agreement, 'billing' | 'previousFree'>
   invoices: import('./subscription-billing').BillingInvoice[]
   awaitingPayment: boolean
+  nextAttempt?: string
   canPay: boolean
   failed: boolean
 }

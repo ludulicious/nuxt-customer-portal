@@ -1160,6 +1160,19 @@ test('subscription publication, client access, cancellation and tenant boundarie
       const { rows } = await pool.query('SELECT data FROM products.subscription WHERE organization_id=$1', [customer])
       expect(rows[0].data.terms.productId).toBe('starter')
       expect(rows[0].data.scheduled).toMatchObject({ at: end, terms: { productId: id, interval: 'free' } })
+      const missed = {
+        ...active,
+        terms: { ...active.terms, fallback: family },
+        status: 'past_due',
+        end: new Date(now - 3600000).toISOString(),
+        graceEnd: new Date(now + 6 * 86400000).toISOString(),
+        billing: { portal: { rate: 2100, recovery: { nextAttempt: new Date(now + 86400000).toISOString() } } }
+      }
+      await pool.query('UPDATE products.subscription SET data=$1 WHERE organization_id=$2', [missed, customer])
+      await page.goto('/subscriptions')
+      await expect(page.getByText(/Payment failed. Please pay by/)).toBeVisible()
+      await expect(page.getByText(/try your saved card again/)).toBeVisible()
+      await expect(page.getByText(/switch to the free plan/)).toBeVisible()
     })
     expect(roleLookups).toEqual([])
     await pool.query("UPDATE member SET role='member' WHERE organization_id=$1", [customer])

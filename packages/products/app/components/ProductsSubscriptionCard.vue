@@ -61,7 +61,7 @@ function shortDate(value: string) {
               v-if="data.end || data.scheduled || data.upgrade || data.graceEnd"
               class="space-y-1 text-sm text-muted"
             >
-              <p v-if="data.end && data.end !== chargeDate">
+              <p v-if="data.end && data.end !== chargeDate && data.status !== 'past_due'">
                 {{ t('products.sub_end') }}
                 <time :datetime="data.end" :title="date(data.end)" class="font-medium text-default">{{
                   shortDate(data.end)
@@ -87,7 +87,9 @@ function shortDate(value: string) {
                 {{ data.scheduled.terms?.title || t('products.sub_cancel') }}
               </p>
               <p v-else-if="data.upgrade">{{ t('products.sub_pending') }} · {{ data.upgrade.title }}</p>
-              <p v-if="data.graceEnd">{{ t('products.sub_graceEnds') }} · {{ date(data.graceEnd) }}</p>
+              <p v-if="data.graceEnd && data.status !== 'past_due'">
+                {{ t('products.sub_graceEnds') }} · {{ date(data.graceEnd) }}
+              </p>
             </div>
           </div>
         </div>
@@ -101,6 +103,20 @@ function shortDate(value: string) {
           <p class="text-xs">{{ t(`products.${terms.taxBehavior}`) }}</p>
         </div>
       </header>
+      <UAlert
+        v-if="data.status === 'past_due' && data.graceEnd"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-credit-card"
+        :title="t('products.paymentDueBy', { date: date(data.graceEnd) })"
+      >
+        <template #description>
+          <p v-if="subscription.nextAttempt">
+            {{ t('products.paymentRetryOn', { date: date(subscription.nextAttempt) }) }}
+          </p>
+          <p>{{ t(terms.fallback ? 'products.paymentFallback' : 'products.paymentSuspension') }}</p>
+        </template>
+      </UAlert>
       <UAlert v-if="subscription.failed" color="warning" :title="t('products.sub_failed')" />
       <div v-if="subscription.benefits.length" class="border-t border-default pt-4">
         <p class="mb-3 text-sm font-semibold text-highlighted">{{ t('products.includedRights') }}</p>
