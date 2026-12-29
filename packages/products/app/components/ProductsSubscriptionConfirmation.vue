@@ -7,8 +7,16 @@ const props = defineProps<{ flow: ReturnType<typeof useSubscriptionReview>; chec
 const { t, locale } = useI18n()
 const { account, busy, cancelling, date, execute, preview, price, reset, schema, selected, state, trial } = props.flow
 const quote = computed(() => (selected.value ? account.value?.prices?.[selected.value.version] : undefined))
+const current = computed(() => account.value?.subscriptions.find((s) => s.family === selected.value?.family))
+const changeDate = computed(() => {
+  const value = preview.value?.immediate ? current.value?.data.end : preview.value?.at
+  return value && new Date(value).toLocaleDateString(locale.value, { dateStyle: 'long' })
+})
 const submitLabel = computed(() => {
   const plan = selected.value
+  if (preview.value?.immediate) {
+    return t('products.continueWithPayment')
+  }
   if (!props.checkout || preview.value || !plan) {
     return t('products.sub_confirm')
   }
@@ -31,8 +39,32 @@ const submitLabel = computed(() => {
     :class="checkout ? 'billing-form' : 'space-y-3'"
     @submit="execute()"
   >
-    <h2 v-if="!checkout" class="font-semibold">{{ cancelling ? t('products.sub_cancel') : selected.title }}</h2>
-    <template v-if="preview">
+    <h2 v-if="!checkout" class="text-xl font-semibold text-highlighted">
+      {{ cancelling ? t('products.sub_cancel') : selected.title }}
+    </h2>
+    <template v-if="preview && !cancelling && current">
+      <p class="text-sm text-muted">
+        {{ t('products.sub_current') }} · {{ current.data.terms.title }} · {{ price(current.data.terms) }}
+      </p>
+      <div class="space-y-2 rounded-lg bg-primary/5 p-4">
+        <p class="flex flex-wrap items-baseline justify-between gap-2 font-semibold text-highlighted">
+          {{ t('products.sub_due') }}
+          <strong class="text-2xl tabular-nums">{{ formatMoney(preview.amount, preview.currency, locale) }}</strong>
+        </p>
+        <p class="text-sm">
+          {{
+            preview.immediate
+              ? t('products.sub_difference', { date: changeDate })
+              : current.data.status === 'free'
+                ? t('products.sub_freeNow')
+                : t('products.sub_startsOn', { plan: selected.title, date: changeDate })
+          }}
+        </p>
+      </div>
+      <p v-if="selected.interval === 'free'" class="text-sm">{{ t('products.sub_noMoreCharges') }}</p>
+      <p v-else-if="changeDate" class="font-semibold">{{ t('products.sub_rateFrom', { date: changeDate }) }}</p>
+    </template>
+    <template v-else-if="preview">
       <p>{{ t('products.sub_due') }} · {{ formatMoney(preview.amount, preview.currency, locale) }}</p>
       <p>
         {{ t('products.sub_effective') }} · {{ date(preview.at) }} ·
@@ -93,7 +125,7 @@ const submitLabel = computed(() => {
           )
         "
     /></UFormField>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
       <UButton v-if="!checkout" variant="outline" color="neutral" @click="reset">{{ t('products.cancel') }}</UButton
       ><UButton
         type="submit"

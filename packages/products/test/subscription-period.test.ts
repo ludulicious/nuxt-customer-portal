@@ -18,10 +18,12 @@ test('only apply the invoice default domestically and require explicit rates abr
   assert.equal(subscriptionRate('DE', sender, '{"DE":-3}'), undefined)
 })
 
-test('a same-term upgrade charges only the remaining difference and a new interval credits unused time', () => {
+test('a same-term upgrade charges the remaining price difference rounded once', () => {
   const start = '2027-04-01T00:00:00Z',
     end = '2027-05-01T00:00:00Z',
     at = Date.parse('2027-04-16T00:00:00Z')
-  assert.equal(upgradeTotal(1500, 3900, start, end, at, true), 1200)
-  assert.equal(upgradeTotal(1500, 15000, start, end, at, false), 14250)
+  assert.equal(upgradeTotal(1500, 3900, start, end, at), 1200)
+  assert.equal(upgradeTotal(1501, 3900, start, end, at), 1200)
+  assert.equal(upgradeTotal(1500, 3900, start, end, Date.parse(start)), 2400)
+  assert.equal(upgradeTotal(1500, 3900, start, end, Date.parse(end)), 0)
 })

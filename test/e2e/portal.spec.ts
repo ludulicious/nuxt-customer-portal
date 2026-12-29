@@ -969,6 +969,10 @@ test('subscription publication, client access, cancellation and tenant boundarie
             route.fulfill({
               json: {
                 ...summary,
+                plans: [
+                  ...summary.plans,
+                  { ...selectedPlan, currency: 'USD', productId: 'other', version: 'other', title: 'Dollar plan' }
+                ],
                 subscriptions: [
                   {
                     ...summary.subscriptions.find((s: { family: string }) => s.family === family),
@@ -1005,13 +1009,17 @@ test('subscription publication, client access, cancellation and tenant boundarie
           await expect(guest).toHaveURL(returned)
           await expect(guest.getByText('Active', { exact: true })).toBeVisible()
           expect(verified).toBe(true)
-          const compare = guest.getByRole('button', { name: 'Compare plans' })
-          await expect(compare).toHaveAttribute('aria-expanded', 'false')
-          await expect(guest.locator('h3').filter({ hasText: paid })).toHaveCount(0)
-          await compare.click()
-          await expect(guest.locator('h3').filter({ hasText: paid }).first()).toBeVisible()
-          await compare.click()
-          await expect(guest.locator('h3').filter({ hasText: paid })).toHaveCount(0)
+          await expect(guest.getByRole('button', { name: 'Compare plans' })).toHaveCount(0)
+          await guest.getByRole('link', { name: 'Change plan' }).click()
+          await expect(guest).toHaveURL('/subscriptions/plans?family=' + family)
+          await expect(guest.locator('article[aria-current="true"]')).toContainText(paid)
+          await expect(guest.getByText('Dollar plan')).toHaveCount(0)
+          await expect(guest.getByRole('main').getByRole('combobox')).toHaveCount(0)
+          await expect(guest.getByRole('button', { name: 'Yearly' })).toHaveAttribute('aria-pressed', 'true')
+          await guest.getByRole('button', { name: 'Monthly' }).click()
+          await expect(guest.getByRole('button', { name: 'Select ' + paid, exact: true })).toBeVisible()
+          await guest.getByRole('link', { name: 'Back to subscriptions' }).click()
+          await expect(guest).toHaveURL('/subscriptions')
         } finally {
           await guest.close()
         }
@@ -1069,6 +1077,56 @@ test('subscription publication, client access, cancellation and tenant boundarie
         }
       })
       expect(staleCheckout.status()).toBe(409)
+    })
+    await test.step('preview an upgrade and schedule a downgrade without charging the current period', async () => {
+      const now = Date.now()
+      const start = new Date(now - 15 * 86400000).toISOString()
+      const end = new Date(now + 15 * 86400000).toISOString()
+      const active = {
+        status: 'active',
+        start,
+        end,
+        trialUsed: true,
+        terms: {
+          ...plan,
+          productId: 'starter',
+          title: 'Starter',
+          version: 'a'.repeat(64),
+          interval: 'month',
+          amount: 600,
+          currency: 'EUR',
+          changes: true,
+          renew: true
+        },
+        billing: { checkout: 'cs_' + suffix, portal: { rate: 2100 } }
+      }
+      await pool.query('UPDATE products.subscription SET data=$1 WHERE organization_id=$2', [active, customer])
+      await page.goto('/subscriptions')
+      await page.getByRole('link', { name: 'Change plan' }).click()
+      await expect(page.locator('article[aria-current="true"]')).toContainText('Starter')
+      const review = page.getByRole('main').locator('form')
+      await page.getByRole('button', { name: 'Yearly' }).click()
+      await page.getByRole('button', { name: 'Select ' + paid, exact: true }).click()
+      await expect(review).toContainText('€0.00')
+      await expect(review).toContainText('€150.00')
+      await review.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Yearly' })).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('button', { name: 'Monthly' }).click()
+      await page.getByRole('button', { name: 'Select ' + paid, exact: true }).click()
+      await expect(review).toContainText('€3.00')
+      await expect(review).toContainText('€12.00')
+      await expect(review.getByRole('button', { name: 'Continue with payment' })).toBeDisabled()
+      await review.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await page.getByRole('button', { name: 'Select ' + family, exact: true }).click()
+      await expect(review).toContainText('€0.00')
+      await expect(review).toContainText('Until then, you keep your current plan')
+      await review.getByRole('checkbox').click()
+      await review.getByRole('button', { name: 'Confirm', exact: true }).click()
+      await expect(page.getByRole('main').getByText('Saved', { exact: true })).toBeVisible()
+      await expect(page.getByText(family + ' starts on', { exact: false })).toBeVisible()
+      const { rows } = await pool.query('SELECT data FROM products.subscription WHERE organization_id=$1', [customer])
+      expect(rows[0].data.terms.productId).toBe('starter')
+      expect(rows[0].data.scheduled).toMatchObject({ at: end, terms: { productId: id, interval: 'free' } })
     })
     expect(roleLookups).toEqual([])
     await pool.query("UPDATE member SET role='member' WHERE organization_id=$1", [customer])

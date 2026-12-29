@@ -226,7 +226,7 @@ try {
   const { registerOrderIntegration } = await import('../../packages/products/server/utils/contracts')
   const { subscriptionInvoice, subscriptionTotals } =
     await import('../../packages/invoice-products/server/utils/subscription-invoice')
-  const { creditPayment } = await import('../../packages/products/server/utils/subscription-payments')
+  const { creditPayment, previewUpgrade } = await import('../../packages/products/server/utils/subscription-payments')
   await pool.query(`INSERT INTO invoices.settings(organization_id,enabled,address,country,registration_number,vat_number,invoice_email)
    VALUES('provider',true,'Teststraat 1','NL','00000000','NL000000000B00','owner@example.test') ON CONFLICT(organization_id) DO NOTHING`)
   const unexpected = async (): Promise<never> => {
@@ -338,11 +338,14 @@ try {
   assert.equal((await invoices()).length, 2)
   assert.equal((await invoices())[1].amount_minor, -750)
   assert.equal((await invoices())[1].exact_tax_minor, -130)
-  const due = async () =>
-    ledger.changeSubscription(portalScope, ledger.system, 'Advance test time', async (record) => ({
+  const due = async () => {
+    const end = new Date(Date.now() - 1000).toISOString()
+    return ledger.changeSubscription(portalScope, ledger.system, 'Advance test time', async (record) => ({
       ...record!.data,
-      end: new Date(Date.now() - 1000).toISOString()
+      end,
+      scheduled: record!.data.scheduled && { ...record!.data.scheduled, at: end }
     }))
+  }
   await due()
   await Promise.all([check(), check()])
   assert.equal(confirms, 1)
@@ -380,10 +383,17 @@ try {
   assert.equal(recovered.graceEnd, undefined)
   assert.equal((await invoices()).length, 4)
   const upgraded = { ...localTerms, version: 'professional', title: 'Marpos Studio Professional', amount: 3900 }
+  const halfway = Math.floor((Date.parse(recovered.start) + Date.parse(recovered.end!)) / 2000)
+  const difference = previewUpgrade(recovered, upgraded, halfway)
+  assert.equal(difference, 1200)
   await ledger.changeSubscription(portalScope, ledger.system, 'Upgrade', async (record) => {
     const data = record!.data
     data.billing!.setup = 'cs_upgrade'
-    data.billing!.portal!.action = { kind: 'upgrade', start: new Date().toISOString(), amount: 2400 }
+    data.billing!.portal!.action = {
+      kind: 'upgrade',
+      start: new Date(halfway * 1000).toISOString(),
+      amount: difference
+    }
     data.upgrade = upgraded
     return data
   })
@@ -392,13 +402,26 @@ try {
     ...payment,
     id: 'pi_upgrade',
     metadata: { ...metadata, version: upgraded.version },
-    amount: 2400,
-    amount_received: 2400
+    amount: difference,
+    amount_received: difference
   }
   await check()
   assert.equal((await currentLocal()).terms.version, upgraded.version)
   assert.equal((await currentLocal()).end, recovered.end)
-  assert.equal((await invoices())[4].amount_minor, 2400)
+  assert.equal((await invoices())[4].amount_minor, 1200)
+  await ledger.changeSubscription(portalScope, ledger.system, 'Schedule downgrade', async (record) => ({
+    ...record!.data,
+    scheduled: { at: record!.data.end!, terms: localTerms, choices: {} }
+  }))
+  await check()
+  assert.equal((await currentLocal()).terms.version, upgraded.version)
+  assert.equal((await invoices()).length, 5)
+  decline = false
+  await due()
+  await check()
+  assert.equal((await currentLocal()).terms.version, localTerms.version)
+  assert.equal((await currentLocal()).scheduled, undefined)
+  assert.equal((await invoices())[5].amount_minor, 1500)
   await due()
   await ledger.changeSubscription(portalScope, ledger.system, 'Trial deadline', async (record) => ({
     ...record!.data,
@@ -409,7 +432,7 @@ try {
   await check()
   assert.equal((await currentLocal()).status, 'free')
   assert.equal((await currentLocal()).trialUsed, true)
-  assert.equal(creates, 2)
+  assert.equal(creates, 3)
   console.log('Portal invoices, duplicate settlement, credit, renewal, failed collection and trial cancellation passed')
   console.log(
     'Passed upgrade, retained settings, orders and invoices, concurrent enrolment, isolation, extension retry, rollback and threshold deduplication'

@@ -46,12 +46,34 @@ export function nextCharge(data: AccountPlan['data']) {
   return data.status === 'trialing' || data.terms.renew ? data.terms : null
 }
 
+// Keep the signed price even if the current product was repriced or unlisted.
+export function changePlans(subscription: AccountPlan, plans: Terms[]) {
+  const { data, awaitingPayment } = subscription
+  const { terms } = data
+  if (
+    !terms.changes ||
+    awaitingPayment ||
+    data.scheduled ||
+    data.upgrade ||
+    !['free', 'active', 'trialing'].includes(data.status)
+  ) {
+    return []
+  }
+  const alternatives = plans.filter(
+    (plan) =>
+      plan.family === terms.family &&
+      (plan.interval === 'free' || plan.currency === terms.currency) &&
+      (plan.productId !== terms.productId || plan.interval !== terms.interval)
+  )
+  return alternatives.length ? [terms, ...alternatives] : []
+}
+
 export function upgradeNow(data: AccountPlan['data'], target: Terms) {
-  const yearly = (t: Terms) => t.amount * (t.interval === 'month' ? 12 : 1)
   return (
     data.status === 'active' &&
     target.interval !== 'free' &&
+    target.interval === data.terms.interval &&
     target.currency === data.terms.currency &&
-    yearly(target) > yearly(data.terms)
+    target.amount > data.terms.amount
   )
 }

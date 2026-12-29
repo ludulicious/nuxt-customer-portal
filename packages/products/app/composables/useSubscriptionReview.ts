@@ -4,11 +4,12 @@ import type { SubscriptionAccount, AccountPlan, ChangePreview } from '../../shar
 import { trialLength } from '../../shared/subscription-trial'
 import { formatMoney } from '../../shared/money'
 
-export function useSubscriptionReview(enabled = true) {
+export function useSubscriptionReview({ enabled = true, readOffer = true } = {}) {
   const { activeOrganizationId, activeOrganizationRole, activeOrganizationType } = usePortalSession()
   const { t, locale } = useI18n()
   const api = useSubscriptions()
-  const { plan, version } = useRoute().query
+  const route = useRoute()
+  const { plan, version } = readOffer ? route.query : {}
 
   const account = shallowRef<SubscriptionAccount>()
   const error = ref(''),
@@ -33,6 +34,12 @@ export function useSubscriptionReview(enabled = true) {
     })
   )
   const current = (plan: Terms) => account.value?.subscriptions.find((s) => s.family === plan.family)
+  const newPlans = computed(() =>
+    (account.value?.plans ?? []).filter((p) => {
+      const s = current(p)
+      return !s || ['cancelled', 'expired'].includes(s.data.status)
+    })
+  )
   const trial = (plan: Terms) => trialLength(plan, current(plan)?.data)
   const date = (v: string) => new Date(v).toLocaleString(locale.value)
   const price = (p: Terms) =>
@@ -195,6 +202,7 @@ export function useSubscriptionReview(enabled = true) {
   }
   return {
     account,
+    newPlans,
     allowed,
     busy,
     cancelling,

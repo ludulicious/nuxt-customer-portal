@@ -21,14 +21,8 @@ export function subscriptionRate(
   return /^[A-Z]{2}$/.test(country) && Number.isInteger(rate) && rate >= 0 && rate <= 10000 ? Number(rate) : undefined
 }
 
-export function upgradeTotal(
-  current: number,
-  target: number,
-  start: string,
-  end: string,
-  at: number,
-  sameInterval: boolean
-) {
+export function upgradeTotal(current: number, target: number, start: string, end: string, at: number) {
   const remaining = Math.max(0, Math.min(1, (Date.parse(end) - at) / (Date.parse(end) - Date.parse(start))))
-  return Math.round((sameInterval ? remaining : 1) * target) - Math.round(current * remaining)
+  // The invoice has one line for the remaining price difference. Round it once.
+  return Math.round((target - current) * remaining)
 }

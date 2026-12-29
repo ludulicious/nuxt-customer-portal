@@ -173,21 +173,20 @@ async function hostedPayment(
 
 export function previewUpgrade(data: Agreement, target: Terms, date: number) {
   const profile = data.billing?.portal
-  if (!profile || profile.intent || profile.action || !data.end || Date.parse(data.end) < Date.now() + 1900000) {
+  if (!profile || profile.intent || profile.action || !data.end || target.interval !== data.terms.interval) {
     conflict()
   }
-  const amount = upgradeTotal(
+  // With too little time left for a hosted payment, switch at renewal.
+  if (Date.parse(data.end) < Date.now() + 1900000) {
+    return 0
+  }
+  return upgradeTotal(
     totals(data.terms, profile).total,
     totals(target, profile).total,
     data.start,
     data.end,
-    date * 1000,
-    target.interval === data.terms.interval
+    date * 1000
   )
-  if (amount <= 0) {
-    conflict()
-  }
-  return amount
 }
 
 export async function followUp(

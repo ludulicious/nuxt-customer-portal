@@ -45,7 +45,7 @@ const offer =
     ? product.plans?.find((p) => p.available && p.version === route.query.version)
     : undefined
 const theme = checkoutThemeStyle(product?.checkoutAppearance ?? defaultCheckoutAppearance())
-const flow = useSubscriptionReview(!!offer)
+const flow = useSubscriptionReview({ enabled: !!offer })
 const { account, allowed, busy, error, preview, refresh, saved, selected, trial } = flow
 await refresh()
 

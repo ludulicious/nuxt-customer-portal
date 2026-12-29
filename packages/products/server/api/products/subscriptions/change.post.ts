@@ -12,6 +12,7 @@ import { upgradeNow, type ChangePreview } from '../../../../shared/subscription-
 const command = selection.extend({
   cancel: z.boolean(),
   confirm: z.boolean(),
+  agreed: z.boolean().optional(),
   date: z.number().int().optional(),
   amount: z.number().int().optional(),
   targetVersion: z.string().optional()
@@ -53,8 +54,8 @@ export default defineEventHandler(async (event) => {
       ) {
         conflict()
       }
-      const immediate = !!target && upgradeNow(data, target)
-      const amount = immediate ? previewUpgrade(data, target!, date) : 0
+      const amount = target && upgradeNow(data, target) ? previewUpgrade(data, target, date) : 0
+      const immediate = amount > 0
       const next = input.cancel
         ? await cancellation(data, store, tx, input.choices, now)
         : data.status === 'free' && target?.interval === 'free'
@@ -78,7 +79,7 @@ export default defineEventHandler(async (event) => {
       if (!input.confirm) {
         return null
       }
-      if (input.amount !== amount || input.targetVersion !== (destination?.version ?? '')) {
+      if (!input.agreed || input.amount !== amount || input.targetVersion !== (destination?.version ?? '')) {
         conflict()
       }
       return next

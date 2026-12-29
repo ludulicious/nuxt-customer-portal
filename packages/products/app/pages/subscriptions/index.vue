@@ -1,27 +1,9 @@
 <script setup lang="ts">
-import { subscriptionBenefits } from '../../shared/subscription-benefits'
-
 definePageMeta({ key: (route) => route.fullPath, preserveOnOrganizationSwitch: true })
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const route = useRoute()
 const flow = useSubscriptionReview()
-const {
-  account,
-  allowed,
-  busy,
-  confirmation,
-  error,
-  isChange,
-  price,
-  refresh,
-  reset,
-  review,
-  saved,
-  selectable,
-  selected,
-  trial
-} = flow
-const comparing = ref(false)
+const { account, allowed, busy, confirmation, error, refresh, reset, saved, selected, newPlans } = flow
 const checking = ref(false)
 const checkFailed = ref(false)
 const returning = route.query.payment === 'return' || route.query.payment === 'pending'
@@ -43,12 +25,9 @@ function reload() {
   }
 }
 
-watch([account, manualCheck], ([snapshot, request], [previous, lastRequest], onCleanup) => {
+watch([account, manualCheck], ([snapshot, request], [, lastRequest], onCleanup) => {
   checking.value = false
   checkFailed.value = false
-  if (snapshot?.organizationId !== previous?.organizationId) {
-    comparing.value = false
-  }
   const subscription = pending.value
   if (!snapshot || !subscription || (!returning && request === lastRequest)) {
     return
@@ -133,28 +112,13 @@ await refresh()
         </div>
         <p v-if="!account.subscriptions.length">{{ t('products.sub_empty') }}</p>
         <UButton
-          v-if="account.plans.length"
-          variant="ghost"
-          color="neutral"
-          :aria-expanded="comparing"
-          :trailing-icon="comparing ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-          @click="comparing = !comparing"
-          >{{ t('products.sub_compare') }}</UButton
+          v-if="newPlans.length"
+          to="/subscriptions/plans"
+          icon="i-lucide-plus"
+          :variant="account.subscriptions.length ? 'outline' : 'solid'"
         >
-        <div v-if="comparing" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <UCard v-for="p in account.plans" :key="p.version">
-            <h3 class="font-semibold">{{ p.title }}</h3>
-            <p class="my-3 text-xl">{{ price(p) }}</p>
-            <p v-if="p.interval !== 'free'" class="text-sm text-muted">{{ t(`products.${p.taxBehavior}`) }}</p>
-            <ul class="my-3 list-disc pl-5">
-              <li v-for="(benefit, index) in subscriptionBenefits(p, locale)" :key="index">{{ benefit }}</li>
-            </ul>
-            <p v-if="trial(p) && !isChange(p)">{{ t('products.sub_trial', { days: trial(p) }) }}</p>
-            <UButton v-if="selectable(p)" class="mt-3" :disabled="busy" @click="review(p)">{{
-              t('products.sub_review')
-            }}</UButton>
-          </UCard>
-        </div>
+          {{ t('products.sub_choose') }}
+        </UButton>
       </template>
     </div>
   </ProductsShell>

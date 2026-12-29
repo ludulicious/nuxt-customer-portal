@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Status } from '../../shared/agreement'
 import { formatMoney } from '../../shared/money'
-import { nextCharge, type AccountPlan } from '../../shared/subscription-account'
+import { changePlans, nextCharge, type AccountPlan } from '../../shared/subscription-account'
 import type { useSubscriptionReview } from '../composables/useSubscriptionReview'
 
 const props = defineProps<{ subscription: AccountPlan; flow: ReturnType<typeof useSubscriptionReview> }>()
@@ -24,6 +24,8 @@ const statusColors = {
 const paymentDue = computed(
   () => props.subscription.awaitingPayment || ['past_due', 'suspended'].includes(data.value.status)
 )
+const canChange = computed(() => changePlans(props.subscription, props.flow.account.value?.plans ?? []).length > 0)
+const assigned = computed(() => data.value.status === 'pending' && !props.subscription.awaitingPayment)
 const canCancel = computed(() => {
   const { status, upgrade, scheduled } = data.value
   return (
@@ -113,9 +115,21 @@ function shortDate(value: string) {
     </div>
     <ProductsSubscriptionInvoices :items="subscription.invoices" embedded />
     <footer
-      v-if="subscription.canPay || canCancel"
+      v-if="canChange || assigned || subscription.canPay || canCancel"
       class="flex flex-col gap-2 border-t border-default p-4 @lg:flex-row @lg:flex-wrap @lg:items-center @xl:px-6"
     >
+      <UButton
+        v-if="canChange"
+        :to="{ path: '/subscriptions/plans', query: { family: subscription.family } }"
+        icon="i-lucide-arrow-left-right"
+        class="justify-center"
+        :disabled="busy"
+      >
+        {{ t('products.sub_change') }}
+      </UButton>
+      <UButton v-if="assigned" class="justify-center" :disabled="busy" @click="review(terms)">
+        {{ t('products.sub_review') }}
+      </UButton>
       <UButton
         v-if="subscription.canPay"
         icon="i-lucide-credit-card"

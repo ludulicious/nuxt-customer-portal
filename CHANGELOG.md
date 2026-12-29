@@ -4,13 +4,14 @@
 
 ### Store subscriptions
 
+- **Change plan** shows the current subscription and alternatives in the order currency. Customers can review the prorated upgrade cost or switch to a cheaper plan or another billing interval at renewal (#294).
 - The subscription overview shows each plan’s price, next payment and included benefits. Customer invoice lists now show only invoices issued by the portal (#294).
 
 - The portal now manages new subscriptions and renewals. Stripe processes card payments. The existing invoice module issues paid invoices, PDFs and credit notes. Migration 0034 removes old sandbox Stripe Billing history and the separate subscription invoice table. It stops if live Stripe Billing data remains (#292).
 - Trial periods run in the portal. Customers can save a card without an initial charge, pay an outstanding balance or review an upgrade before paying (#293, #294).
 - Checkout shows the total including VAT and requests permission for automatic payments. Customers can open each paid invoice from its subscription (#295).
 
-- Subscription checkout reuses billing details in Stripe. The overview checks payment status on return and shows plan comparisons on request (#295).
+- Subscription checkout reuses billing details in Stripe. The overview checks payment status on return (#295).
 
 - New subscribers can enter billing details, create an account and verify their email on the checkout page when registration is open. Returning customers can sign in and review the billing details for their selected account (#295).
 
