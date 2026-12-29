@@ -508,7 +508,15 @@ try {
       })
     }
   }
+  const renewalNotices = async () =>
+    (
+      await pool.query(
+        'SELECT renewal_kind FROM products.subscription_notice WHERE subscription_id=$1 AND renewal_at=$2 ORDER BY created_at',
+        [local!.id, at(0)]
+      )
+    ).rows.map((row) => row.renewal_kind)
   await tick(0)
+  assert.deepEqual(await renewalNotices(), ['failure'])
   assert.equal(creates, 4)
   await pool.query(
     `UPDATE products.product SET data=jsonb_set(data,'{subscription,retryDays}','[2,4]') WHERE id='paid'`
@@ -527,6 +535,7 @@ try {
   assert.equal((await currentLocal()).billing, undefined)
   assert.equal((await invoices()).length, 6)
   assert.equal(creates, 6)
+  assert.deepEqual(await renewalNotices(), ['failure', 'reminder', 'final', 'free'])
   assert.deepEqual(
     messages.map((m) => m.split(' ')[0]),
     ['Betaling', 'Betalingsherinnering.', 'Laatste', 'We']

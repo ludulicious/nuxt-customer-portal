@@ -23,6 +23,8 @@ const schema = pgSchema('products')
 export const subscriptionNoticeLog = schema.table('subscription_notice', {
   id: text('id').primaryKey(),
   subscriptionId: text('subscription_id').notNull(),
+  renewalAt: timestamp('renewal_at', { withTimezone: true }),
+  renewalKind: text('renewal_kind'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 })
 export const subscription = schema.table(

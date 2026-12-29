@@ -75,8 +75,15 @@ export async function subscriptionNotices(
       try {
         await transaction(async (tx) => {
           const result = await tx.query(
-            'INSERT INTO products.subscription_notice(id,subscription_id) SELECT $1,id FROM products.subscription WHERE id=$2 AND revision=$3 ON CONFLICT DO NOTHING',
-            [key, id, revision]
+            `INSERT INTO products.subscription_notice(id,subscription_id,renewal_kind,renewal_at)
+             SELECT $1,s.id,$4,CASE WHEN $4='free' THEN (
+               SELECT (e.previous->>'end')::timestamptz FROM products.subscription_event e
+               WHERE e.subscription_id=s.id AND e.current_state->>'paymentFallbackAt'=s.data->>'paymentFallbackAt'
+                 AND e.previous->>'end' IS NOT NULL
+               ORDER BY e.revision DESC LIMIT 1
+             ) WHEN $4 IS NOT NULL THEN (s.data->>'end')::timestamptz END
+             FROM products.subscription s WHERE s.id=$2 AND s.revision=$3 ON CONFLICT DO NOTHING`,
+            [key, id, revision, notice.kind === 'trial' ? null : notice.kind]
           )
           if (!result.rowCount) {
             return
