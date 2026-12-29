@@ -206,6 +206,7 @@
         "paymentAmount": "Betaald bedrag",
         "paid": "Betaald",
         "backToInvoices": "Terug naar facturen",
+        "backToSubscriptions": "Terug naar abonnementen",
         "backToOrders": "Terug naar aankopen",
         "backToOrderList": "Terug naar bestellingen",
         "invoiceTitle": "Factuur {number}",

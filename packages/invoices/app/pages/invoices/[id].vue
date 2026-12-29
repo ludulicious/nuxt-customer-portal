@@ -3,7 +3,16 @@ const route = useRoute()
 const { t } = useI18n()
 const api = useInvoices()
 const invoiceId = computed(() => String(route.params.id))
-const fromOrder = computed(() => route.query.from === 'orders')
+const backLink = computed(() => {
+  switch (route.query.from) {
+    case 'subscriptions':
+      return { to: '/subscriptions', label: t('features.invoices.admin.backToSubscriptions') }
+    case 'orders':
+      return { to: '/purchases', label: t('features.invoices.admin.backToOrders') }
+    default:
+      return undefined
+  }
+})
 const {
   data: invoice,
   pending,
@@ -38,8 +47,8 @@ useSeoMeta({
       :invoice="invoice"
       :refresh="refresh"
       mode="client"
-      :back-to="fromOrder ? '/purchases' : undefined"
-      :back-label="fromOrder ? t('features.invoices.admin.backToOrders') : undefined"
+      :back-to="backLink?.to"
+      :back-label="backLink?.label"
     />
   </InvoicesPageShell>
 </template>

@@ -741,8 +741,13 @@ test('subscription publication, client access, cancellation and tenant boundarie
       await page.reload()
       await expect(subscriptionCard.getByRole('link', { name: 'View invoice' })).toHaveCount(0)
       const history = subscriptionCard.locator('details').filter({ hasText: 'Subscription invoices' })
-      await expect(history.getByRole('link', { name: 'PORTAL-001' })).toHaveAttribute('href', '/invoices/' + suffix)
-      await expect(history.getByRole('link', { name: 'PORTAL-002' })).toHaveAttribute('href', '/invoices/two-' + suffix)
+      const firstInvoice = history.getByRole('link', { name: 'PORTAL-001' })
+      await expect(firstInvoice).toHaveAttribute('href', `/invoices/${suffix}?from=subscriptions`)
+      await expect(firstInvoice).not.toHaveAttribute('target', '_blank')
+      await expect(history.getByRole('link', { name: 'PORTAL-002' })).toHaveAttribute(
+        'href',
+        `/invoices/two-${suffix}?from=subscriptions`
+      )
       await expect(history.getByRole('listitem')).toHaveCount(2)
       await expect(history.getByRole('link')).toHaveText(['PORTAL-002', 'PORTAL-001'])
       await expect(history).toContainText('Tax €2.60')

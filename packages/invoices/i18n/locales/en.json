@@ -206,6 +206,7 @@
         "paymentAmount": "Payment amount",
         "paid": "Paid",
         "backToInvoices": "Back to invoices",
+        "backToSubscriptions": "Back to subscriptions",
         "backToOrders": "Back to purchases",
         "backToOrderList": "Back to orders",
         "invoiceTitle": "Invoice {number}",

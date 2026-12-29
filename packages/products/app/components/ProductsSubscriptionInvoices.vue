@@ -30,16 +30,13 @@ const { t, locale } = useI18n()
         <div>
           <ULink
             v-if="i.url"
-            :to="i.url"
+            :to="i.url.startsWith('/invoices/') ? { path: i.url, query: { from: 'subscriptions' } } : i.url"
             :target="i.url.startsWith('/') ? undefined : '_blank'"
             rel="noopener noreferrer"
             class="inline-flex items-center gap-1 font-medium text-primary hover:underline"
           >
             {{ i.number }}
-            <UIcon
-              :name="i.url.startsWith('/') ? 'i-lucide-arrow-up-right' : 'i-lucide-external-link'"
-              class="size-3.5 shrink-0"
-            />
+            <UIcon v-if="!i.url.startsWith('/')" name="i-lucide-external-link" class="size-3.5 shrink-0" />
           </ULink>
           <span v-else class="font-medium">{{ i.number }}</span>
           <time :datetime="i.date" class="block text-xs text-muted">{{
