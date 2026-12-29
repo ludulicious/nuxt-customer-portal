@@ -108,20 +108,23 @@ export async function billingEvent(event: Stripe.Event) {
   }
   return false
 }
-export async function retryBilling() {
+export async function retryBilling(provider?: Stripe) {
   const due = await rows<Subscription>(
     `SELECT ${projection} FROM products.subscription WHERE data->'billing'->'portal' IS NOT NULL
       AND (checked_at IS NULL OR checked_at<now()-interval '30 seconds') AND (
         data->>'status'='pending' OR data->'billing'->>'setup' IS NOT NULL
         OR (data->>'status' IN ('active','trialing') AND data->>'end'<=$1)
-        OR (data->>'status'='past_due' AND data->>'graceEnd'<=$1)
-        OR data->'scheduled'->>'at'<=$1
+        OR (data->>'status'='past_due' AND (
+          data->>'graceEnd'<=$1 OR data#>>'{billing,portal,recovery,nextAttempt}'<=$1
+          OR data#>>'{billing,portal,intent}' IS NOT NULL
+        ))
+        OR (data->>'status'<>'past_due' AND data->'scheduled'->>'at'<=$1)
     ) ORDER BY checked_at NULLS FIRST LIMIT 20`,
     [new Date().toISOString()]
   )
   for (const item of due) {
     try {
-      await reconcileBilling(item)
+      await reconcileBilling(item, provider)
     } catch {
       console.error('Billing reconciliation failed', item.id)
     }

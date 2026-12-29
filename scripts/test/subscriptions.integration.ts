@@ -175,7 +175,7 @@ try {
     })
   )
   assert.equal((await ledger.readSubscription(scope))?.revision, 1)
-  const { reconcileBilling } = await import('../../packages/products/server/utils/subscription-billing')
+  const { reconcileBilling, retryBilling } = await import('../../packages/products/server/utils/subscription-billing')
   const { subscriptionCustomer } = await import('../../packages/products/server/utils/subscription-customer')
   await pool.query('INSERT INTO clients.client_profile(organization_id,official_name,address) VALUES($1,$2,$3)', [
     'customer',
@@ -226,7 +226,8 @@ try {
   const { registerOrderIntegration } = await import('../../packages/products/server/utils/contracts')
   const { subscriptionInvoice, subscriptionTotals } =
     await import('../../packages/invoice-products/server/utils/subscription-invoice')
-  const { creditPayment, previewUpgrade } = await import('../../packages/products/server/utils/subscription-payments')
+  const { creditPayment, previewUpgrade, collectPayment } =
+    await import('../../packages/products/server/utils/subscription-payments')
   await pool.query(`INSERT INTO invoices.settings(organization_id,enabled,address,country,registration_number,vat_number,invoice_email)
    VALUES('provider',true,'Teststraat 1','NL','00000000','NL000000000B00','owner@example.test') ON CONFLICT(organization_id) DO NOTHING`)
   const unexpected = async (): Promise<never> => {
@@ -293,7 +294,12 @@ try {
   let creates = 0,
     confirms = 0,
     decline = false
-  const charge = { ...payment, id: 'pi_renew', status: 'requires_confirmation' }
+  const charge = {
+    ...payment,
+    id: 'pi_renew',
+    status: 'requires_confirmation',
+    last_payment_error: null as null | { decline_code: string }
+  }
   const provider = {
     checkout: { sessions: { retrieve: async () => session } },
     paymentIntents: {
@@ -309,7 +315,11 @@ try {
         assert.equal(id, charge.id)
         assert.equal(options.off_session, true)
         confirms++
-        charge.status = decline ? 'requires_action' : 'succeeded'
+        charge.status = decline
+          ? charge.last_payment_error
+            ? 'requires_payment_method'
+            : 'requires_action'
+          : 'succeeded'
         return charge
       },
       cancel: async () => {
@@ -375,6 +385,7 @@ try {
   await check()
   await check()
   assert.equal((await currentLocal()).status, 'past_due')
+  assert.equal((await currentLocal()).billing?.portal?.recovery?.nextAttempt, undefined)
   assert.equal(confirms, 2)
   assert.equal((await invoices()).length, 3)
   // The card issuer requested action. Reconfirm in a new hosted payment,
@@ -451,6 +462,121 @@ try {
   assert.equal((await currentLocal()).status, 'free')
   assert.equal((await currentLocal()).trialUsed, true)
   assert.equal(creates, 3)
+
+  // Use the real scheduler and a new fixture with custom retry days. A rejected
+  // card must not generate an invoice or charge again before the next attempt.
+  const { subscriptionNotices } = await import('../../packages/products/server/utils/subscription-notices')
+  process.env.IS_DEVELOPMENT = 'true'
+  process.env.BETTER_AUTH_URL = 'https://saas.izzi.nl'
+  await pool.query(`UPDATE products.store SET mode='sandbox',default_locale='nl';
+    INSERT INTO member(id,organization_id,user_id,role,created_at) VALUES('qa','customer','owner','owner',now());
+    INSERT INTO products.product(id,store_id,slug,data) VALUES('paid','provider','monthly',
+    '{"type":"subscription","subscription":{"family":"portal","retryDays":[1,3],"paymentReminderDays":[3,6]}}')`)
+  const day = 86400000
+  const renewalTime = Date.now() - 1000
+  const at = (days: number) => new Date(renewalTime + days * day).toISOString()
+  const base = {
+    ...recovered,
+    start: at(-30),
+    end: at(0),
+    terms: { ...localTerms, productId: 'paid', fallbackTerms: { ...terms, family: 'portal' } }
+  }
+  await ledger.changeSubscription(portalScope, ledger.system, 'Missed payment fixture', async () =>
+    structuredClone(base)
+  )
+  decline = true
+  charge.last_payment_error = { decline_code: 'insufficient_funds' }
+  await pool.query('UPDATE products.subscription SET checked_at=NULL WHERE id=$1', [local!.id])
+  await Promise.all([retryBilling(provider), retryBilling(provider)])
+  assert.equal(creates, 4)
+  assert.equal((await currentLocal()).billing?.portal?.recovery?.nextAttempt, at(1))
+  const messages: string[] = []
+  const tick = async (offset: number) => {
+    const now = renewalTime + offset * day
+    for (let pass = 0; pass < 3; pass++) {
+      await ledger.changeSubscription(
+        portalScope,
+        ledger.system,
+        'Simulate worker',
+        async (record, tx) => collectPayment(provider, tx, record!, now),
+        {},
+        false
+      )
+      await subscriptionNotices(now, async (input) => {
+        assert.equal(input.subjectPrefix, '[TEST] ')
+        messages.push(input.values.action!)
+      })
+    }
+  }
+  await tick(0)
+  assert.equal(creates, 4)
+  await pool.query(
+    `UPDATE products.product SET data=jsonb_set(data,'{subscription,retryDays}','[2,4]') WHERE id='paid'`
+  )
+  await tick(1)
+  assert.equal((await currentLocal()).billing?.portal?.recovery?.nextAttempt, at(3))
+  assert.equal(creates, 5)
+  await tick(3)
+  await tick(6)
+  assert.equal(creates, 6)
+  assert.equal((await currentLocal()).status, 'past_due')
+  assert.equal((await currentLocal()).graceEnd, at(7))
+  await tick(7)
+  await tick(8)
+  assert.equal((await currentLocal()).status, 'free')
+  assert.equal((await currentLocal()).billing, undefined)
+  assert.equal((await invoices()).length, 6)
+  assert.equal(creates, 6)
+  assert.deepEqual(
+    messages.map((m) => m.split(' ')[0]),
+    ['Betaling', 'Betalingsherinnering.', 'Laatste', 'We']
+  )
+  await ledger.changeSubscription(portalScope, ledger.system, 'Successful retry fixture', async () =>
+    structuredClone(base)
+  )
+  await check()
+  assert.equal((await currentLocal()).billing?.portal?.recovery?.nextAttempt, at(2))
+  decline = false
+  charge.last_payment_error = null
+  await tick(2)
+  await tick(7)
+  assert.equal((await currentLocal()).status, 'active')
+  assert.equal((await currentLocal()).billing?.portal?.recovery, undefined)
+  assert.equal(creates, 8)
+  assert.equal((await invoices()).length, 7)
+  assert.equal(messages.length, 4)
+  const abandoned = {
+    ...structuredClone(base),
+    status: 'past_due' as const,
+    graceEnd: at(7)
+  }
+  abandoned.billing!.setup = 'cs_abandoned'
+  abandoned.billing!.portal!.action = { kind: 'recover', start: at(0), amount: 1500 }
+  await ledger.changeSubscription(portalScope, ledger.system, 'Abandoned checkout', async () => abandoned)
+  let expired = 0
+  const pending = {
+    checkout: {
+      sessions: {
+        retrieve: async () => ({ ...session, id: 'cs_abandoned', status: 'open' }),
+        expire: async () => {
+          expired++
+        }
+      }
+    }
+  } as unknown as typeof provider
+  for (const offset of [6, 7, 8]) {
+    await ledger.changeSubscription(
+      portalScope,
+      ledger.system,
+      'Close unpaid checkout at deadline',
+      async (record, tx) => collectPayment(pending, tx, record!, renewalTime + offset * day),
+      {},
+      false
+    )
+    assert.equal((await currentLocal()).status, offset < 7 ? 'past_due' : 'free')
+  }
+  assert.equal(expired, 1)
+  console.log('Custom retry schedule, deduplicated notices, fallback and successful retry passed')
   console.log('Portal invoices, duplicate settlement, credit, renewal, failed collection and trial cancellation passed')
   console.log(
     'Passed upgrade, retained settings, orders and invoices, concurrent enrolment, isolation, extension retry, rollback and threshold deduplication'

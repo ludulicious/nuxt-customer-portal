@@ -37,6 +37,7 @@ export interface PortalBilling {
   invoiceId?: string
   anchor?: number
   intent?: string
+  recovery?: { retryDays: number[]; paymentReminderDays: number[]; nextAttempt?: string }
   action?: { kind: 'upgrade' | 'recover' | 'method'; amount: number; start: string }
 }
 export interface Agreement {

@@ -13,6 +13,8 @@ import { storeOrigin } from './store-origin'
 import { subscriptionCustomer, type CheckoutBuyer } from './subscription-customer'
 import { conflict, type SubscriptionChange } from './subscription-ledger'
 import { publishedFallback } from './subscription-catalog'
+import { recoverySchedule, type Plan } from '../../shared/subscriptions'
+import { nextPaymentAttempt, retryableDecline } from '../../shared/subscription-recovery'
 
 const providerId = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
 const live = (mode: Store['mode']) => mode === 'live'
@@ -351,6 +353,7 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
     url: document ? '/invoices/' + document.id : null
   }
   delete profile.intent
+  delete profile.recovery
   delete profile.action
   delete billing.setup
   if (samePeriod) {
@@ -425,8 +428,11 @@ export async function collectPayment(
   now = Date.now()
 ): Promise<SubscriptionChange | null> {
   const data = record.data
-  const billing = data.billing!
-  const profile = billing.portal!
+  const billing = data.billing
+  if (!billing?.portal) {
+    return null
+  }
+  const profile = billing.portal
   if (profile.action && billing.setup) {
     const result = await completeAction(stripe, tx, record, now)
     if (result?.status === 'past_due' && !result.billing?.setup) {
@@ -447,10 +453,13 @@ export async function collectPayment(
   if (data.suspendedFrom) {
     return null
   }
-  if (data.status === 'past_due') {
-    return unpaidBoundary(tx, record, data, now)
+  if (data.status === 'past_due' && !profile.intent) {
+    const retryAt = profile.recovery?.nextAttempt
+    if (!data.graceEnd || Date.parse(data.graceEnd) <= now || !retryAt || Date.parse(retryAt) > now) {
+      return unpaidBoundary(tx, record, data, now)
+    }
   }
-  if (!['active', 'trialing'].includes(data.status)) {
+  if (!['active', 'trialing', 'past_due'].includes(data.status)) {
     return null
   }
   if (data.status === 'active' && !data.scheduled && !data.terms.renew) {
@@ -459,8 +468,25 @@ export async function collectPayment(
       : { ...data, status: 'expired', billing: undefined }
   }
   const terms = data.scheduled?.terms ?? data.terms
-  const failed = async () => {
+  const failed = async (retry = false) => {
     const unpaid = settlement(data, 'past_due', false, data.start, data.end!, now)
+    if (!profile.recovery) {
+      // Take one snapshot per missed renewal. Catalogue edits cannot restart a running schedule.
+      const {
+        rows: [product]
+      } = await tx.query<{ plan: Plan }>(
+        `SELECT data->'subscription' AS plan FROM products.product
+         WHERE store_id=$1 AND id=$2 AND data#>>'{subscription,family}'=$3`,
+        [profile.storeId, terms.productId, record.family]
+      )
+      profile.recovery = recoverySchedule({
+        ...product?.plan,
+        graceDays: data.terms.graceDays
+      })
+    }
+    profile.recovery.nextAttempt = retry
+      ? nextPaymentAttempt(profile.recovery.retryDays, data.end!, unpaid.graceEnd!, now)
+      : undefined
     return (await unpaidBoundary(tx, record, unpaid, now)) ?? unpaid
   }
   if (!profile.method || !billing.customer) {
@@ -499,6 +525,9 @@ export async function collectPayment(
   ) {
     conflict()
   }
+  if (intent.status === 'requires_confirmation' && data.graceEnd && Date.parse(data.graceEnd) <= now) {
+    intent = await stripe.paymentIntents.cancel(profile.intent)
+  }
   if (intent.status === 'requires_confirmation') {
     try {
       intent = await stripe.paymentIntents.confirm(
@@ -516,6 +545,7 @@ export async function collectPayment(
   if (intent.status === 'succeeded') {
     return paid(tx, record, intent, terms, data.end)
   }
+  const retry = intent.status === 'requires_payment_method' && retryableDecline(intent.last_payment_error)
   if (['requires_payment_method', 'requires_action'].includes(intent.status)) {
     intent = await stripe.paymentIntents.cancel(profile.intent)
   }
@@ -523,7 +553,7 @@ export async function collectPayment(
     return null
   }
   delete profile.intent
-  return failed()
+  return failed(retry)
 }
 
 export async function creditPayment(stripe: Stripe, payment: string, mode: Store['mode']) {

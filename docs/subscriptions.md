@@ -24,7 +24,23 @@ The client’s billing address must end with an ISO country code on its own line
 
 The customer confirms the total and authorizes future payments. Hosted Checkout handles a single card payment or saves a card for a trial. The portal verifies payment status, customer, agreement, amount, currency and mode before activating paid access. The return page, webhook handler and minute task share the same verification path. The portal stores the renewal payment ID before confirming it. If the connection fails, reconciliation retrieves that payment again. A decline or required customer authentication leads to payment recovery in **Subscriptions**. Access lasts through the agreed grace period.
 
+### Failed payments
+
+Open **Store → Products**, select the paid subscription, then choose **Edit prices**. Set the grace period, retry days, reminder days and free fallback. Count days from the original due time in 24-hour steps. A blank list disables extra attempts or reminders. New plans use seven days of grace. Existing agreements keep their agreed grace period and fallback. The first failed payment reads the product's current retry and reminder days and keeps them for that unpaid period. Days on or after the deadline are excluded.
+
+| Default day | Action                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 0           | Attempt the renewal. If it fails, notify the customer organization’s owners and administrators. Paid access continues during grace. |
+| 2           | Retry an eligible card payment.                                                                                                     |
+| 4           | Retry again. Send a reminder if the payment is still outstanding.                                                                   |
+| 6           | Send a final reminder with the deadline and link to Subscriptions.                                                                  |
+| 7           | Change access and notify the customer.                                                                                              |
+
+The minute task checks the stored payment before starting a new attempt. A temporary decline can be retried. Missing payment details, a request for authentication, a permanent decline or an instruction from the issuer to stop require customer action. The original payer can use **Pay outstanding amount** during grace. A successful payment stops retries and reminders, creates one paid invoice when invoicing is enabled and retains the original renewal date. Failed attempts produce no invoice. The task skips missed retry slots after an outage and does not start a second payment while a checkout is open.
+
 At the end of an unpaid grace period, the portal switches the subscription to its agreed free fallback. It removes the paid billing instructions, preserves trial history and publishes the change to registered extensions. Existing renewable subscriptions that only recorded a fallback slug use the published free product in the same store and family. Without a valid fallback the subscription is suspended. A manual suspension remains under provider control.
+
+### Invoices
 
 Each successful charge creates a paid invoice and payment entry through Invoice Products. **Subscriptions** lists all issued portal invoices under the corresponding plan with dates, tax and payment status. **Invoices** provides the full portal history and PDFs. The subscription event queue delivers the invoice email. Partial refunds create incremental credit notes against the original invoice. Refunds alone leave the renewal schedule in place. Sandbox invoicing and email require the existing development effects setting (`IS_DEVELOPMENT=true` outside production).
 

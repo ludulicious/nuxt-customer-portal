@@ -5,27 +5,58 @@ import type { Subscription } from '../../shared/agreement'
 import { trialCharge, trialReminder, subscriptionNotice } from '../../shared/subscription-trial'
 import { formatMoney } from '../../shared/money'
 import { rows, transaction } from './database'
-import { baseUrl } from './access'
-import { projection } from './subscriptions'
+import { storeOrigin } from './store-origin'
+import { projection } from './subscription-ledger'
+import { recoveryNotice } from '../../shared/subscription-recovery'
 import { developmentSandboxEffectsEnabled } from './development'
 
-export async function subscriptionNotices() {
+const actions = {
+  trial: [
+    'Your trial will automatically convert to a paid subscription',
+    'Je proefperiode gaat automatisch over in een betaald abonnement'
+  ],
+  failure: ['Payment failed. Please check your payment method.', 'Betaling mislukt. Controleer je betaalmethode.'],
+  reminder: [
+    'Payment reminder. Pay before the deadline to keep your plan.',
+    'Betalingsherinnering. Betaal voor de uiterste datum om je abonnement te behouden.'
+  ],
+  final: [
+    'Final reminder. Pay before the deadline to keep your plan.',
+    'Laatste herinnering. Betaal voor de uiterste datum om je abonnement te behouden.'
+  ],
+  free: [
+    'Payment was not received. You are now on the free plan.',
+    'We hebben geen betaling ontvangen. Je gebruikt nu het gratis abonnement.'
+  ],
+  suspended: [
+    'Payment was not received. Your access has been suspended.',
+    'We hebben geen betaling ontvangen. Je toegang is opgeschort.'
+  ]
+} as const
+
+export async function subscriptionNotices(
+  now = Date.now(),
+  send: (input: Parameters<typeof sendPortalEmail>[0]) => Promise<unknown> = sendPortalEmail
+) {
   const [store] = await rows<{ default_locale: 'nl' | 'en'; mode: string }>(
     'SELECT default_locale,mode FROM products.store WHERE id=true'
   )
   if (!store || (store.mode === 'sandbox' && !developmentSandboxEffectsEnabled())) {
     return
   }
-  const locale = store.default_locale
   const targets = await rows<Subscription>(
-    `SELECT ${projection} FROM products.subscription WHERE mode=$1 AND data->>'status' IN ('trialing','past_due','suspended')`,
+    `SELECT ${projection} FROM products.subscription WHERE mode=$1 AND
+      (data->>'status' IN ('trialing','past_due','suspended') OR data->>'paymentFallbackAt' IS NOT NULL)`,
     [store.mode]
   )
-  for (const { id, data, organizationId } of targets) {
-    const reminder = trialReminder(data, Date.now())
-    if (!reminder && !(data.graceEnd && ['past_due', 'suspended'].includes(data.status))) {
+  for (const { id, data, organizationId, revision } of targets) {
+    const reminder = trialReminder(data, now)
+    const notice = reminder ? { kind: 'trial' as const, date: data.end! } : recoveryNotice(data, now)
+    if (!notice) {
       continue
     }
+    const locale = data.billing?.portal?.locale ?? store.default_locale
+    const action = actions[notice.kind][locale === 'nl' ? 1 : 0]
     const terms = reminder ? trialCharge(data)! : (data.scheduled?.terms ?? data.terms)
     const amount = data.billing?.portal ? totals(terms, data.billing.portal).total : terms.amount
     const people = await rows<{ id: string; email: string }>(
@@ -33,26 +64,24 @@ export async function subscriptionNotices() {
       [organizationId]
     )
     for (const person of people) {
+      // Reuse existing keys for trials and first declines across deployments.
+      const event =
+        reminder || notice.kind === 'failure'
+          ? [reminder, data.end, data.graceEnd]
+          : [notice.kind, notice.date, 'offset' in notice ? notice.offset : null]
       const key = createHash('sha256')
-        .update(JSON.stringify([id, person.id, reminder, data.end, data.graceEnd]))
+        .update(JSON.stringify([id, person.id, ...event]))
         .digest('hex')
       try {
         await transaction(async (tx) => {
           const result = await tx.query(
-            'INSERT INTO products.subscription_notice(id,subscription_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
-            [key, id]
+            'INSERT INTO products.subscription_notice(id,subscription_id) SELECT $1,id FROM products.subscription WHERE id=$2 AND revision=$3 ON CONFLICT DO NOTHING',
+            [key, id, revision]
           )
           if (!result.rowCount) {
             return
           }
-          const action = reminder
-            ? locale === 'nl'
-              ? 'Je proefperiode gaat automatisch over in een betaald abonnement'
-              : 'Your trial will automatically convert to a paid subscription'
-            : locale === 'nl'
-              ? 'Betaling mislukt. Controleer je betaalmethode.'
-              : 'Payment failed. Check your payment method.'
-          await sendPortalEmail({
+          await send({
             moduleId: 'products',
             definition: subscriptionNotice,
             locale,
@@ -63,8 +92,12 @@ export async function subscriptionNotices() {
               action,
               product: terms.title,
               amount: formatMoney(amount, terms.currency, locale),
-              date: new Date((reminder ? data.end : data.graceEnd)!).toISOString(),
-              url: baseUrl() + '/subscriptions'
+              date: new Date(notice.date).toLocaleString(locale, {
+                dateStyle: 'long',
+                timeStyle: 'long',
+                timeZone: 'UTC'
+              }),
+              url: storeOrigin() + '/subscriptions'
             }
           })
         })

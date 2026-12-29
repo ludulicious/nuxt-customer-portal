@@ -4,6 +4,7 @@
 
 ### Store subscriptions
 
+- After a temporary decline, the portal retries eligible payments on the configured days. Customers receive reminders and move to the agreed free plan at the grace deadline if payment is still outstanding. Without a fallback their access is suspended (#289, #292).
 - Providers can select payment retry days and reminder days separately for each subscription product. New products default to a seven-day grace period (#288).
 - Upgrade invoices name both plans and explain the price difference for the remaining billing period in the customer's invoice language (#294).
 - **Change plan** shows the current subscription and alternatives in the order currency. Customers can review the prorated upgrade cost or switch to a cheaper plan or another billing interval at renewal (#294).
