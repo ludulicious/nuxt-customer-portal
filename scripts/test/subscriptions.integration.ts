@@ -322,7 +322,7 @@ try {
   const currentLocal = async () => (await ledger.readSubscription(portalScope))!.data
   const invoices = async () =>
     (
-      await pool.query(`SELECT i.document_type,p.amount_minor,l.exact_tax_minor
+      await pool.query(`SELECT i.document_type,i.subject,l.description,p.amount_minor,l.exact_tax_minor
     FROM invoices.invoice i JOIN invoices.invoice_line l ON l.invoice_id=i.id JOIN invoices.invoice_payment p ON p.invoice_id=i.id
     WHERE i.external_reference LIKE 'subscription:%' ORDER BY i.created_at`)
     ).rows
@@ -331,8 +331,18 @@ try {
   assert.equal((await currentLocal()).status, 'pending')
   payment.amount_received = 1500
   await Promise.all([check(), check()])
-  assert.equal((await currentLocal()).status, 'active')
-  assert.deepEqual(await invoices(), [{ document_type: 'invoice', amount_minor: 1500, exact_tax_minor: 260 }])
+  const starter = await currentLocal()
+  assert.equal(starter.status, 'active')
+  const starterTitle = `Marpos Studio Starter · ${starter.start.slice(0, 10)} – ${starter.end!.slice(0, 10)}`
+  assert.deepEqual(await invoices(), [
+    {
+      document_type: 'invoice',
+      subject: starterTitle,
+      description: starterTitle,
+      amount_minor: 1500,
+      exact_tax_minor: 260
+    }
+  ])
   payment.latest_charge.amount_refunded = 750
   await Promise.all([creditPayment(provider, payment.id, 'sandbox'), creditPayment(provider, payment.id, 'sandbox')])
   assert.equal((await invoices()).length, 2)
@@ -408,7 +418,13 @@ try {
   await check()
   assert.equal((await currentLocal()).terms.version, upgraded.version)
   assert.equal((await currentLocal()).end, recovered.end)
-  assert.equal((await invoices())[4].amount_minor, 1200)
+  const upgradeInvoice = (await invoices())[4]
+  const upgradeTitle =
+    'Upgrade van Marpos Studio Starter naar Marpos Studio Professional – prijsverschil voor de resterende abonnementsperiode' +
+    ` · ${new Date(halfway * 1000).toISOString().slice(0, 10)} – ${recovered.end!.slice(0, 10)}`
+  assert.equal(upgradeInvoice.subject, upgradeTitle)
+  assert.equal(upgradeInvoice.description, upgradeTitle)
+  assert.equal(upgradeInvoice.amount_minor, 1200)
   await ledger.changeSubscription(portalScope, ledger.system, 'Schedule downgrade', async (record) => ({
     ...record!.data,
     scheduled: { at: record!.data.end!, terms: localTerms, choices: {} }
@@ -421,7 +437,9 @@ try {
   await check()
   assert.equal((await currentLocal()).terms.version, localTerms.version)
   assert.equal((await currentLocal()).scheduled, undefined)
-  assert.equal((await invoices())[5].amount_minor, 1500)
+  const renewal = (await invoices())[5]
+  assert.equal(renewal.amount_minor, 1500)
+  assert.match(renewal.description, /^Marpos Studio Starter · /)
   await due()
   await ledger.changeSubscription(portalScope, ledger.system, 'Trial deadline', async (record) => ({
     ...record!.data,

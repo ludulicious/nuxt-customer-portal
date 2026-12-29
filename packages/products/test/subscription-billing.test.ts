@@ -1,7 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { settlement } from '../shared/subscription-billing'
+import { settlement, upgradeDescription } from '../shared/subscription-billing'
 import { example } from './subscription-fixture'
+
+test('upgrade invoices explain the price difference in the billing language', () => {
+  assert.equal(
+    upgradeDescription('Starter', 'Professional', 'nl'),
+    'Upgrade van Starter naar Professional – prijsverschil voor de resterende abonnementsperiode'
+  )
+  assert.equal(
+    upgradeDescription('Starter', 'Professional', 'en'),
+    'Upgrade from Starter to Professional – price difference for the rest of the billing period'
+  )
+})
 
 test('a checkout redirect cannot settle or extend an agreement', () => {
   const pending = { ...example, status: 'pending' as const, end: null }

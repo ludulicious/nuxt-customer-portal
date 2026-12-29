@@ -1,4 +1,5 @@
 import type { Agreement } from './agreement'
+import type { Locale } from './types'
 
 export interface BillingInvoice {
   id: string
@@ -13,6 +14,13 @@ export interface BillingInvoice {
   status: string
   url: string | null
 }
+
+export function upgradeDescription(from: string, to: string, locale: Locale) {
+  return locale === 'nl'
+    ? `Upgrade van ${from} naar ${to} – prijsverschil voor de resterende abonnementsperiode`
+    : `Upgrade from ${from} to ${to} – price difference for the rest of the billing period`
+}
+
 export function settlement(
   data: Agreement,
   status: string,

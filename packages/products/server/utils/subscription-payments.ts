@@ -3,7 +3,7 @@ import type Stripe from 'stripe'
 import type { PoolClient } from 'pg'
 import type { Agreement, PortalBilling, Subscription, Terms } from '../../shared/agreement'
 import { applyBoundary, freeAgreement } from '../../shared/agreement'
-import { settlement, type BillingInvoice } from '../../shared/subscription-billing'
+import { settlement, upgradeDescription, type BillingInvoice } from '../../shared/subscription-billing'
 import { periodEnd, subscriptionRate, upgradeTotal } from '../../shared/subscription-period'
 import type { Store } from './access'
 import { orderIntegration } from './contracts'
@@ -317,7 +317,8 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
   if (!invoice) {
     conflict()
   }
-  const title = terms.title + ' · ' + start.slice(0, 10) + ' – ' + end.slice(0, 10)
+  const description = upgrade ? upgradeDescription(data.terms.title, terms.title, profile.locale) : terms.title
+  const title = description + ' · ' + start.slice(0, 10) + ' – ' + end.slice(0, 10)
   const document = profile.issueInvoices
     ? await invoice(tx, {
         clientId: record.organizationId,

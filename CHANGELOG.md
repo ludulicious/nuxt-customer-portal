@@ -4,6 +4,7 @@
 
 ### Store subscriptions
 
+- Upgrade invoices name both plans and explain the price difference for the remaining billing period in the customer's invoice language (#294).
 - **Change plan** shows the current subscription and alternatives in the order currency. Customers can review the prorated upgrade cost or switch to a cheaper plan or another billing interval at renewal (#294).
 - The subscription overview shows each plan’s price, next payment and included benefits. Customer invoice lists now show only invoices issued by the portal (#294).
 
