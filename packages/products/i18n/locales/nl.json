@@ -1163,8 +1163,22 @@
         "abandoned": "Betaalpagina verlopen"
       }
     },
+    "storeOverview": {
+      "menu": "Overzicht",
+      "title": "Winkeloverzicht",
+      "value": "Bestelwaarde",
+      "average": "Gemiddeld {amount} per bestelling",
+      "refunded": "Terugbetaald {amount}",
+      "basis": "Betaalde bestellingen en bestellingen op factuur, inclusief btw en na aftrek van terugbetalingen, over de hele periode.",
+      "noOrders": "Nog geen bevestigde bestellingen.",
+      "confirmed": "Bevestigde bestellingen",
+      "recent": "{n} in de afgelopen 30 dagen",
+      "invoice": "Op factuur",
+      "allOrders": "Alle bestellingen",
+      "manage": "Beheren",
+      "empty": "Publiceer een product om de cijfers van je winkel te bekijken."
+    },
     "subscriptionOverview": {
-      "title": "Overzicht",
       "revenue": "Terugkerende omzet",
       "mrr": "Maandelijks terugkerende omzet (MRR)",
       "arr": "Jaarlijks terugkerende omzet (ARR)",
@@ -1172,14 +1186,13 @@
       "allRenewals": "Alle verlengingen bekijken",
       "noRevenue": "Nog geen terugkerende omzet.",
       "noNext": "Geen betaalde verlengingen gepland.",
-      "now": "Huidige abonnementen",
       "last": "Afgelopen 30 dagen",
       "converted": "Van proefperiode naar betaald",
       "churn": "Verloren betaalde abonnementen",
       "ahead": "Komende 30 dagen",
       "renewing": "Te verlengen abonnementen"
     },
-    "sub_intro": "Beheer afspraken en bekijk terugkerende omzet.",
+    "sub_intro": "Beheer abonnementen en volg verlengingen.",
     "sub_free": "Gratis",
     "sub_active": "Actief",
     "sub_trialing": "Proefperiode",

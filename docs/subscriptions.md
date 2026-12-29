@@ -58,9 +58,13 @@ Set trial days to zero for immediate billing. Each organization can trial a fami
 
 Store → Subscriptions lists the current Store mode. Select an organization and plan, enter an audit reason and optionally override the paid amount in minor units before checkout. Free assignments activate immediately with the rights entered in the form. To change a plan within the same family, open the existing subscription. Restore suspended access before changing plans. For past-due accounts, restoration is available until the grace deadline and does not extend it. A paid assignment waits for the customer to confirm and pay. Manual suspension pauses collection on portal agreements. Use cancellation to end renewal.
 
-### Subscription overview
+### Store overview
 
-Open **Store → Subscriptions → Overview** to review the current Store mode, recurring revenue by currency, the next paid renewal, current subscriptions, and trial conversions and losses over the past 30 days. Each status links to the filtered subscription list. **View all renewals** opens the full schedule. The next renewal can fall outside the 30-day count. The date uses UTC, matching the Renewals tab.
+Open **Store → Overview** to see figures for the current Store mode. The dashboard follows the published catalogue. A store selling only subscriptions shows only subscription figures. A store selling only services or digital products shows only regular orders. A mixed catalogue shows both. Draft and archived products do not activate sections. Historical records remain available under **Orders** and **Subscriptions**.
+
+Order value includes all paid orders and accepted orders on invoice, including tax and less refunds. The average divides that amount by the number of confirmed orders in the same currency. An accepted order on invoice can still await payment. The 30-day count uses the creation date of confirmed orders.
+
+Subscription figures include recurring revenue by currency, current subscriptions, and trial conversions and losses over the past 30 days. Each status links to the filtered subscription list. Select the next renewal to open the full schedule. The date uses UTC and can fall outside the 30-day count.
 
 ARR annualizes renewable active plans without scheduled termination, using the agreed catalogue amount and tax behavior. A scheduled switch to another paid plan keeps the current amount until the switch takes effect. Trials stop counting at their deadline. Monthly amounts count twelve times and yearly amounts once. MRR divides ARR by twelve. Currency totals are independent. Upcoming renewals cover the next 30 days. Conversion counts trial-to-active events and churn counts paid-to-ended or free transitions over the previous 30 days. These are counts, not percentages.
 

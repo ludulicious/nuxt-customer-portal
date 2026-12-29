@@ -642,6 +642,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
     await switchTo(customer)
     expect((await page.request.get('/api/products/admin/subscriptions')).status()).toBe(403)
     expect((await page.request.get('/api/products/admin/subscriptions/overview')).status()).toBe(403)
+    expect((await page.request.get('/api/products/admin/overview')).status()).toBe(403)
     expect((await page.request.get(fallbacks)).status()).toBe(403)
     const account = await (await page.request.get('/api/products/subscriptions')).json()
     const plan = account.plans.find((p: { family: string }) => p.family === family)
@@ -1244,12 +1245,15 @@ test('subscription publication, client access, cancellation and tenant boundarie
         await renewal.last().click()
         await expect(activity).toHaveText([/Payment attempt failed/, /Payment failure email sent/, /Payment succeeded/])
         await expect(page.getByText('Next payment attempt', { exact: true })).not.toBeVisible()
-        await page.getByRole('tab', { name: 'Overview' }).click()
-        await expect(page).toHaveURL(/tab=overview/)
+        await page.goto('/admin/products/overview')
+        await expect(page.getByRole('heading', { name: 'Store overview' })).toBeVisible()
+        const orderValue = page.getByRole('region', { name: 'Order value' })
+        await expect(orderValue).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: 'Orders', exact: true })).toHaveCount(0)
         const kpis = page.getByRole('region', { name: 'Recurring revenue' })
         await expect(kpis.getByText('€6.00', { exact: true })).toBeVisible()
         await expect(kpis.getByText('€72.00', { exact: true })).toBeVisible()
-        await expect(kpis.getByRole('link', { name: /Next renewal/ })).toContainText('Starter')
+        await expect(page.getByRole('link', { name: /Next renewal/ })).toContainText('Starter')
         await expect(
           page.locator('main dl').filter({ hasText: 'Subscriptions due to renew' }).locator('dd')
         ).toHaveText('1')
@@ -1257,9 +1261,54 @@ test('subscription publication, client access, cancellation and tenant boundarie
         await expect(page).toHaveURL(/status=active/)
         await expect(page.getByRole('button', { name: new RegExp(customer + ' .*Starter') })).toBeVisible()
         await page.goto('/admin/products/subscriptions?tab=overview')
-        await kpis.getByRole('link', { name: /Next renewal/ }).click()
+        await expect(page).toHaveURL(/\/admin\/products\/overview$/)
+        await page.getByRole('link', { name: /Next renewal/ }).click()
         await expect(page).toHaveURL(/tab=renewals/)
         await expect(page.locator('main ul').getByText('Scheduled', { exact: true })).toHaveCount(3)
+
+        const service = 'service-' + suffix
+        try {
+          await pool.query('INSERT INTO products.product(id,store_id,slug,data) VALUES($1,$2,$1,$3)', [
+            service,
+            provider,
+            { type: 'service', status: 'published' }
+          ])
+          await pool.query(
+            "INSERT INTO products.price(id,product_id,currency,amount,tax_behavior) VALUES($1,$1,'EUR',600,'inclusive')",
+            [service]
+          )
+          for (const mode of ['sandbox', 'live']) {
+            const orderId = service + mode
+            await pool.query(
+              `INSERT INTO products.orders(id,store_id,request_id,request_hash,email,snapshot,status,total,refunded,processing,notified)
+               VALUES($1,$2,$1,'hash','order@example.test',$3,'paid',1200,200,'complete',true)`,
+              [orderId, provider, { storeMode: mode }]
+            )
+            await pool.query(
+              `INSERT INTO products.order_line(id,order_id,position,product_id,price_id,quantity,snapshot,unit_amount)
+               VALUES($1,$2,0,$3,$3,1,$4,600),($5,$2,1,$3,$3,1,$4,600)`,
+              [orderId + 'a', orderId, service, { price: { currency: 'EUR' } }, orderId + 'b']
+            )
+          }
+          await page.goto('/admin/products/overview')
+          await expect(orderValue.getByText('€10.00', { exact: true })).toBeVisible()
+          await expect(orderValue).toContainText('Refunded €2.00')
+          await expect(kpis.getByText('€6.00', { exact: true })).toBeVisible()
+          await pool.query(
+            `UPDATE products.product SET data=jsonb_set(data,'{status}','"archived"') WHERE id=ANY($1::text[])`,
+            [[id, paid]]
+          )
+          await page.reload()
+          await expect(orderValue).toBeVisible()
+          await expect(kpis).toHaveCount(0)
+          await expect(page.getByRole('heading', { name: 'Subscriptions', exact: true })).toHaveCount(0)
+        } finally {
+          await pool.query('DELETE FROM products.orders WHERE id=ANY($1::text[])', [
+            [service + 'sandbox', service + 'live']
+          ])
+          await pool.query('DELETE FROM products.price WHERE product_id=$1', [service])
+          await pool.query('DELETE FROM products.product WHERE id=$1', [service])
+        }
         await switchTo(customer)
       })
     })

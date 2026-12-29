@@ -36,10 +36,18 @@ export const productsFeature: PortalFeatureDefinition<'manage' | 'read'> = {
       id: 'products',
       labelKey: 'products.store',
       icon: 'i-lucide-shopping-bag',
-      to: '/admin/products',
+      to: '/admin/products/overview',
       routePrefixes: ['/admin/products'],
       audiences: ['providerAdmin'],
       menuItems: [
+        {
+          id: 'store-overview',
+          icon: 'i-lucide-layout-dashboard',
+          labelKey: 'products.storeOverview.menu',
+          to: '/admin/products/overview',
+          audiences: ['providerAdmin'],
+          exact: true
+        },
         {
           id: 'catalog',
           icon: 'i-lucide-shopping-bag',

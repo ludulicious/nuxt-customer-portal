@@ -8,13 +8,11 @@ const api = useSubscriptions(),
   router = useRouter()
 const { locale, t } = useI18n()
 const resource = api.list()
-const activeTab = computed(() =>
-  route.query.tab === 'overview' || route.query.tab === 'renewals' ? route.query.tab : 'subscriptions'
-)
+const isRenewals = computed(() => route.query.tab === 'renewals')
 const expanded = ref<string[]>([])
 function selectTab(tab: string | number) {
   clearTimeout(timer)
-  void router.push({ query: tab === 'subscriptions' ? {} : { tab: String(tab) } })
+  void router.push({ query: tab === 'renewals' ? { tab: 'renewals' } : {} })
 }
 function toggleRenewals(id: string) {
   expanded.value = expanded.value.includes(id) ? expanded.value.filter((v) => v !== id) : [...expanded.value, id]
@@ -46,16 +44,14 @@ async function load() {
   await resource.loadPage(query.value, { page: Math.max(1, Number(route.query.page) || 1) })
 }
 async function refresh() {
-  if (activeTab.value === 'renewals') {
+  if (isRenewals.value) {
     return
   }
   expanded.value = []
   failed.value = false
   try {
     overview.value = await api.overview(locale.value)
-    if (activeTab.value === 'subscriptions') {
-      await load()
-    }
+    await load()
   } catch {
     failed.value = true
   }
@@ -96,10 +92,10 @@ useAutoPagination({
 watch(
   () => route.fullPath,
   (path) => {
-    if (activeTab.value === 'renewals') {
+    if (isRenewals.value) {
       return
     }
-    if (failed.value || !overview.value || activeTab.value === 'overview') {
+    if (failed.value || !overview.value) {
       void refresh()
       return
     }
@@ -112,7 +108,11 @@ watch(
 const toggle = (id: string) => {
   editing.value = editing.value === id ? '' : id
 }
-await refresh()
+if (route.query.tab === 'overview') {
+  await navigateTo('/admin/products/overview', { replace: true })
+} else {
+  await refresh()
+}
 </script>
 
 <template>
@@ -122,35 +122,25 @@ await refresh()
     :title="t('products.subscriptions')"
     :subtitle="t('products.sub_intro')"
   >
-    <template v-if="activeTab === 'subscriptions'" #actions
+    <template v-if="!isRenewals" #actions
       ><UButton icon="i-lucide-plus" variant="outline" @click="toggle('new')">{{
         t('products.sub_assign')
       }}</UButton></template
     >
     <template #controls>
       <UTabs
-        :model-value="activeTab"
+        :model-value="isRenewals ? 'renewals' : 'subscriptions'"
         :items="[
-          { label: t('products.subscriptionOverview.title'), value: 'overview', icon: 'i-lucide-layout-dashboard' },
           { label: t('products.subscriptions'), value: 'subscriptions', icon: 'i-lucide-layers' },
           { label: t('products.renewals.title'), value: 'renewals', icon: 'i-lucide-calendar-sync' }
         ]"
         :content="false"
         variant="link"
-        :ui="{ list: 'justify-start', trigger: 'grow-0 max-sm:px-2 max-sm:text-xs', leadingIcon: 'max-sm:hidden' }"
+        :ui="{ list: 'justify-start', trigger: 'grow-0' }"
         @update:model-value="selectTab"
       />
     </template>
-    <ProductsRenewals v-if="activeTab === 'renewals'" />
-    <template v-else-if="activeTab === 'overview'">
-      <UAlert v-if="failed" color="error" :title="t('products.loadFailed')">
-        <template #actions
-          ><UButton @click="refresh">{{ t('products.tryAgain') }}</UButton></template
-        >
-      </UAlert>
-      <ProductsSubscriptionOverview v-else-if="overview" :metrics="overview.metrics" :mode="overview.mode" />
-      <p v-else role="status">{{ t('products.loading') }}</p>
-    </template>
+    <ProductsRenewals v-if="isRenewals" />
     <div v-else ref="scrollContainer" class="h-full overflow-y-auto space-y-3">
       <UAlert v-if="failed || resource.error.value" color="error" :title="t('products.loadFailed')" />
       <template v-if="overview">
@@ -260,7 +250,7 @@ await refresh()
         <div v-if="resource.hasNextPage.value" ref="bottom" class="h-px" />
       </template>
     </div>
-    <template v-if="activeTab === 'subscriptions'" #footer
+    <template v-if="!isRenewals" #footer
       >{{ resource.pagination.value.total }} {{ t('products.subscriptions') }}</template
     >
   </ProductsShell>
