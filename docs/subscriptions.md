@@ -24,6 +24,8 @@ The client’s billing address must end with an ISO country code on its own line
 
 The customer confirms the total and authorizes future payments. Hosted Checkout handles a single card payment or saves a card for a trial. The portal verifies payment status, customer, agreement, amount, currency and mode before activating paid access. The return page, webhook handler and minute task share the same verification path. The portal stores the renewal payment ID before confirming it. If the connection fails, reconciliation retrieves that payment again. A decline or required customer authentication leads to payment recovery in **Subscriptions**. Access lasts through the agreed grace period.
 
+At the end of an unpaid grace period, the portal switches the subscription to its agreed free fallback. It removes the paid billing instructions, preserves trial history and publishes the change to registered extensions. Existing renewable subscriptions that only recorded a fallback slug use the published free product in the same store and family. Without a valid fallback the subscription is suspended. A manual suspension remains under provider control.
+
 Each successful charge creates a paid invoice and payment entry through Invoice Products. **Subscriptions** lists all issued portal invoices under the corresponding plan with dates, tax and payment status. **Invoices** provides the full portal history and PDFs. The subscription event queue delivers the invoice email. Partial refunds create incremental credit notes against the original invoice. Refunds alone leave the renewal schedule in place. Sandbox invoicing and email require the existing development effects setting (`IS_DEVELOPMENT=true` outside production).
 
 ### Retiring Stripe Billing

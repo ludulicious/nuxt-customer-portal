@@ -3,6 +3,24 @@ import assert from 'node:assert/strict'
 import { applyBoundary, freeAgreement } from '../shared/agreement'
 import { example } from './subscription-fixture'
 
+test('nonpayment at the deadline restores only free access, without a new trial or a payment method', () => {
+  const graceEnd = new Date(Date.parse(example.end!) + 7 * 86400000).toISOString()
+  const deadline = Date.parse(graceEnd)
+  const fallbackTerms = { ...example.terms, interval: 'free' as const, amount: 0, rights: ['basic'] }
+  const unpaid = { ...example, status: 'past_due' as const, trialUsed: true, graceEnd, billing: { checkout: 'old' } }
+  const withFree = { ...unpaid, terms: { ...example.terms, fallbackTerms } }
+  assert.equal(applyBoundary(withFree, deadline - 1), null)
+  const free = applyBoundary(withFree, deadline)!
+  assert.equal(free.status, 'free')
+  assert.equal(free.start, graceEnd)
+  assert.equal(free.paymentFallbackAt, graceEnd)
+  assert.equal(free.billing, undefined)
+  assert.equal(free.trialUsed, true)
+  assert.deepEqual(free.terms.rights, ['basic'])
+  assert.equal(applyBoundary(free, deadline), null)
+  assert.equal(applyBoundary(unpaid, deadline)?.status, 'suspended')
+})
+
 test('trial cancellation replaces rights once, retaining trial history', () => {
   const terms = { ...example.terms, amount: 0, interval: 'free' as const, rights: ['basic'] }
   const end = Date.parse(example.end!)

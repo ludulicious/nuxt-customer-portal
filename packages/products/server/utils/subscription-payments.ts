@@ -12,6 +12,7 @@ import { developmentSandboxEffectsEnabled } from './development'
 import { storeOrigin } from './store-origin'
 import { subscriptionCustomer, type CheckoutBuyer } from './subscription-customer'
 import { conflict, type SubscriptionChange } from './subscription-ledger'
+import { publishedFallback } from './subscription-catalog'
 
 const providerId = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
 const live = (mode: Store['mode']) => mode === 'live'
@@ -201,6 +202,9 @@ export async function followUp(
   if (profile.intent || b.payer !== buyer.userId || data.status === 'pending' || data.suspendedFrom) {
     conflict()
   }
+  if (data.status === 'past_due' && data.graceEnd && Date.parse(data.graceEnd) <= Date.now()) {
+    conflict()
+  }
   if (b.setup) {
     const session = await stripe.checkout.sessions.retrieve(b.setup)
     if (
@@ -232,7 +236,7 @@ export async function followUp(
   return session.url
 }
 
-async function completeAction(stripe: Stripe, tx: PoolClient, record: Subscription) {
+async function completeAction(stripe: Stripe, tx: PoolClient, record: Subscription, now: number) {
   const data = record.data
   const b = data.billing!
   const profile = b.portal!
@@ -250,8 +254,10 @@ async function completeAction(stripe: Stripe, tx: PoolClient, record: Subscripti
     conflict()
   }
   if (session.status === 'open') {
-    // An abandoned card change must not postpone a scheduled renewal.
-    if (!setup || !data.end || Date.parse(data.end) > Date.now()) {
+    // Close an abandoned checkout before changing access. A racing payment is
+    // reconciled on the next pass if Stripe refuses to expire the session.
+    const deadline = setup ? data.end : action.kind === 'recover' && data.status === 'past_due' ? data.graceEnd : null
+    if (!deadline || Date.parse(deadline) > now) {
       return null
     }
     await stripe.checkout.sessions.expire(session.id)
@@ -402,6 +408,16 @@ async function initialPayment(stripe: Stripe, tx: PoolClient, record: Subscripti
   return paid(tx, record, intent, data.terms, new Date(intent.created * 1000).toISOString())
 }
 
+async function unpaidBoundary(tx: PoolClient, record: Subscription, data: Agreement, now: number) {
+  if (!data.graceEnd || Date.parse(data.graceEnd) > now || data.suspendedFrom) {
+    return null
+  }
+  if (data.terms.fallback && !data.terms.fallbackTerms) {
+    data.terms.fallbackTerms = await publishedFallback(data.terms, data.billing!.portal!.storeId, record.mode, tx)
+  }
+  return applyBoundary({ ...data, status: 'past_due' }, now)
+}
+
 export async function collectPayment(
   stripe: Stripe,
   tx: PoolClient,
@@ -412,7 +428,11 @@ export async function collectPayment(
   const billing = data.billing!
   const profile = billing.portal!
   if (profile.action && billing.setup) {
-    return completeAction(stripe, tx, record)
+    const result = await completeAction(stripe, tx, record, now)
+    if (result?.status === 'past_due' && !result.billing?.setup) {
+      return (await unpaidBoundary(tx, record, result, now)) ?? result
+    }
+    return result
   }
   if (data.status === 'pending') {
     return initialPayment(stripe, tx, record)
@@ -428,7 +448,7 @@ export async function collectPayment(
     return null
   }
   if (data.status === 'past_due') {
-    return applyBoundary(data, now)
+    return unpaidBoundary(tx, record, data, now)
   }
   if (!['active', 'trialing'].includes(data.status)) {
     return null
@@ -439,7 +459,10 @@ export async function collectPayment(
       : { ...data, status: 'expired', billing: undefined }
   }
   const terms = data.scheduled?.terms ?? data.terms
-  const failed = () => settlement(data, 'past_due', false, data.start, data.end!, now)
+  const failed = async () => {
+    const unpaid = settlement(data, 'past_due', false, data.start, data.end!, now)
+    return (await unpaidBoundary(tx, record, unpaid, now)) ?? unpaid
+  }
   if (!profile.method || !billing.customer) {
     return failed()
   }

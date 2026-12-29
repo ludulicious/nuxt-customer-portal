@@ -56,6 +56,7 @@ export interface Agreement {
   upgrade?: Terms
   scheduled?: { at: string; terms: Terms | null; choices: Record<string, string> }
   graceEnd?: string
+  paymentFallbackAt?: string
   suspendedFrom?: Status
 }
 export interface Scope {
@@ -148,6 +149,12 @@ export function applyBoundary(data: Agreement, now: number): Agreement | null {
     }
   }
   if (data.status === 'past_due' && data.graceEnd && Date.parse(data.graceEnd) <= now) {
+    if (data.terms.fallbackTerms) {
+      return {
+        ...freeAgreement(data, data.terms.fallbackTerms, Date.parse(data.graceEnd)),
+        paymentFallbackAt: data.graceEnd
+      }
+    }
     return { ...data, status: 'suspended' }
   }
   if (data.end && Date.parse(data.end) <= now && ['active', 'trialing'].includes(data.status)) {

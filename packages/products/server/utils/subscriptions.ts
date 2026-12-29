@@ -2,7 +2,7 @@ import { createError, type H3Event } from 'h3'
 import type { PoolClient } from 'pg'
 import { requireFeatureAccess, type PortalSession } from '@nuxt-customer-portal/core/server/portal'
 import { productsFeature } from '../../shared/feature'
-import { productTerms } from './subscription-catalog'
+import { productTerms, publishedFallback } from './subscription-catalog'
 import { getProduct } from './catalog'
 import type { Store } from './access'
 import { conflict, type Actor } from './subscription-ledger'
@@ -30,20 +30,11 @@ export async function resolveTerms(store: Store, productId: string, version: str
   const terms: Terms =
     productTerms(product, store, store.default_locale).find((t) => t.version === version) ??
     conflict('Offer no longer available')
-  if (!terms.renew && terms.interval !== 'free' && terms.fallback) {
+  if (terms.interval !== 'free' && terms.fallback) {
     terms.fallbackTerms = await fallbackOffer(terms, store, tx)
   }
   return terms
 }
 export async function fallbackOffer(terms: Terms, store: Store, tx: PoolClient) {
-  await tx.query('SELECT id FROM products.product WHERE store_id=$1 AND slug=$2 FOR SHARE', [
-    store.organization_id,
-    terms.fallback
-  ])
-  const product = await getProduct(store.organization_id, terms.fallback, true, tx)
-  const [target] = productTerms(product, { ...store, enabled: true }, store.default_locale)
-  if (!target || target.family !== terms.family || target.interval !== 'free') {
-    conflict('Invalid fallback')
-  }
-  return target
+  return (await publishedFallback(terms, store.organization_id, store.mode, tx)) ?? conflict('Invalid fallback')
 }
