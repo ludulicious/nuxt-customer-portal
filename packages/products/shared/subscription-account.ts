@@ -12,7 +12,7 @@ export interface AccountPlan {
   family: string
   revision: number
   data: Omit<Agreement, 'billing' | 'previousFree'>
-  invoiceId?: string
+  invoices: import('./subscription-billing').BillingInvoice[]
   awaitingPayment: boolean
   canPay: boolean
   failed: boolean

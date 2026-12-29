@@ -24,7 +24,7 @@ The client’s billing address must end with an ISO country code on its own line
 
 The customer confirms the total and authorizes future payments. Hosted Checkout handles a single card payment or saves a card for a trial. The portal verifies payment status, customer, agreement, amount, currency and mode before activating paid access. The return page, webhook handler and minute task share the same verification path. The portal stores the renewal payment ID before confirming it. If the connection fails, reconciliation retrieves that payment again. A decline or required customer authentication leads to payment recovery in **Subscriptions**. Access lasts through the agreed grace period.
 
-Each successful charge creates a paid invoice and payment entry through Invoice Products. Customers can open the latest invoice from **Subscriptions** and find the full history and PDFs in **Invoices**. The subscription event queue delivers the invoice email. Partial refunds create incremental credit notes against the original invoice. Refunds alone leave the renewal schedule in place. Sandbox invoicing and email require the existing development effects setting (`IS_DEVELOPMENT=true` outside production).
+Each successful charge creates a paid invoice and payment entry through Invoice Products. **Subscriptions** lists all issued portal invoices under the corresponding plan with dates, tax and payment status. **Invoices** provides the full portal history and PDFs. Older Stripe invoices remain available to administrators in the subscription history. The subscription event queue delivers the invoice email. Partial refunds create incremental credit notes against the original invoice. Refunds alone leave the renewal schedule in place. Sandbox invoicing and email require the existing development effects setting (`IS_DEVELOPMENT=true` outside production).
 
 ### Existing Stripe Billing agreements
 
@@ -87,7 +87,7 @@ Use the standard source or Docker release with Products, Invoices and Invoice Pr
 ## Marpos Studio sandbox walkthrough
 
 1. Use a new client account with a Dutch billing address. Select **Starter** at €15 per month. Check the €15 total including €2.60 VAT when the invoice rate is 21%. Confirm and complete Stripe Sandbox checkout.
-2. On return, check **Active**, the next renewal date and **View invoice**. Verify the paid invoice and PDF in **Invoices** with development effects enabled. Refresh and reconcile again. Expect one charge and one invoice.
+2. On return, check **Active**, the next renewal date and the linked invoice under **Subscription invoices**. Verify the paid invoice and PDF in **Invoices** with development effects enabled. Refresh and reconcile again. Expect one charge and one invoice.
 3. Preview **Professional** immediately after signup. The difference is approximately €24 for the unexpired first month. Dismiss the preview to keep Starter.
 4. Cancel Starter. Verify the paid rights until the deadline and **Free** afterwards. Use another eligible test account for the **Agency** trial. Saving the card starts 31 days of trial access with no payment or invoice.
 

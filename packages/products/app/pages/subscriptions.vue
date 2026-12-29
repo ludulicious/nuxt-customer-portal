@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { nextCharge } from '../../shared/subscription-account'
 import { subscriptionBenefits } from '../../shared/subscription-benefits'
 
 definePageMeta({ key: (route) => route.fullPath, preserveOnOrganizationSwitch: true })
@@ -11,9 +10,7 @@ const {
   allowed,
   busy,
   confirmation,
-  date,
   error,
-  execute,
   isChange,
   price,
   refresh,
@@ -24,7 +21,6 @@ const {
   selected,
   trial
 } = flow
-const charges = computed(() => (account.value?.subscriptions ?? []).map((s) => nextCharge(s.data)))
 const comparing = ref(false)
 const checking = ref(false)
 const checkFailed = ref(false)
@@ -97,11 +93,18 @@ await refresh()
 </script>
 
 <template>
-  <ProductsShell icon="i-lucide-repeat" :title="t('products.subscriptions')">
-    <template #actions
-      ><UButton
+  <ProductsShell
+    icon="i-lucide-repeat"
+    :stack-actions="account?.mode === 'sandbox'"
+    :title="t('products.subscriptions')"
+  >
+    <template #actions>
+      <UBadge v-if="account?.mode === 'sandbox'" class="mr-2 text-highlighted" color="warning" variant="subtle"
+        >Sandbox</UBadge
+      >
+      <UButton
         icon="i-lucide-refresh-cw"
-        variant="outline"
+        variant="ghost"
         :aria-label="t('common.refresh')"
         :disabled="busy || checking"
         @click="reload"
@@ -118,74 +121,7 @@ await refresh()
         :title="t(checking ? 'products.sub_checking' : 'products.sub_return')"
       />
       <template v-if="account">
-        <UBadge v-if="account.mode === 'sandbox'" color="warning">Sandbox</UBadge>
-        <UCard v-for="(s, index) in account.subscriptions" :key="s.family">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-lg font-semibold">{{ s.data.terms.title }}</h2>
-            <UBadge>{{ t(`products.sub_${s.data.status}`) }}</UBadge>
-          </div>
-          <p>
-            {{ price(s.data.terms) }}<span v-if="s.benefits.length"> · {{ s.benefits.join(' · ') }}</span>
-          </p>
-          <ProductsSubscriptionUsage :metrics="s.usage" />
-          <p v-if="s.data.end">
-            {{ t('products.sub_end') }} · {{ date(s.data.end) }}
-            <span v-if="s.data.status === 'trialing'"
-              >·
-              {{
-                t('products.sub_remaining', {
-                  days: Math.max(0, Math.ceil((Date.parse(s.data.end) - Date.now()) / 86400000))
-                })
-              }}</span
-            >
-          </p>
-          <p v-if="charges[index] && s.data.end">
-            {{ t('products.sub_nextCharge') }} · {{ price(charges[index]!) }} ·
-            {{ date(s.data.scheduled?.at || s.data.end) }} · {{ t(`products.${charges[index]!.taxBehavior}`) }}
-          </p>
-          <p v-if="s.data.scheduled">
-            {{ t('products.sub_schedule') }} · {{ date(s.data.scheduled.at) }} ·
-            {{ s.data.scheduled.terms?.title || t('products.sub_cancel') }}
-          </p>
-          <p v-else-if="s.data.upgrade">{{ t('products.sub_pending') }} · {{ s.data.upgrade.title }}</p>
-          <p v-if="s.data.graceEnd">{{ t('products.sub_graceEnds') }} · {{ date(s.data.graceEnd) }}</p>
-          <UAlert v-if="s.failed" color="warning" :title="t('products.sub_failed')" />
-          <div class="mt-4 flex flex-wrap gap-2">
-            <UButton v-if="s.invoiceId" variant="outline" :to="`/invoices/${s.invoiceId}`">{{
-              t('products.viewInvoice')
-            }}</UButton>
-            <UButton v-if="s.canPay" variant="outline" :disabled="busy" @click="execute(s)">{{
-              t(
-                s.awaitingPayment
-                  ? 'products.resumePayment'
-                  : ['past_due', 'suspended'].includes(s.data.status)
-                    ? 'products.retryPayment'
-                    : 'products.sub_method'
-              )
-            }}</UButton>
-            <UButton
-              v-if="s.canPay && s.awaitingPayment"
-              variant="outline"
-              :disabled="busy"
-              @click="execute(s, true)"
-              >{{ t('products.discardPayment') }}</UButton
-            >
-            <UButton
-              v-if="
-                !s.awaitingPayment &&
-                !['expired', 'pending', 'cancelled'].includes(s.data.status) &&
-                !s.data.upgrade &&
-                (!s.data.scheduled || (s.data.scheduled.terms && s.data.scheduled.terms.interval !== 'free'))
-              "
-              color="neutral"
-              variant="outline"
-              :disabled="busy"
-              @click="review(s.data.terms, true)"
-              >{{ t('products.sub_cancel') }}</UButton
-            >
-          </div></UCard
-        >
-        <ProductsSubscriptionInvoices :key="account.organizationId" />
+        <ProductsSubscriptionCard v-for="s in account.subscriptions" :key="s.family" :subscription="s" :flow="flow" />
         <div
           v-if="selected"
           ref="confirmation"
@@ -198,7 +134,7 @@ await refresh()
         <p v-if="!account.subscriptions.length">{{ t('products.sub_empty') }}</p>
         <UButton
           v-if="account.plans.length"
-          variant="outline"
+          variant="ghost"
           color="neutral"
           :aria-expanded="comparing"
           :trailing-icon="comparing ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
@@ -207,7 +143,6 @@ await refresh()
         >
         <div v-if="comparing" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <UCard v-for="p in account.plans" :key="p.version">
-            <p class="text-sm text-muted">{{ p.family }}</p>
             <h3 class="font-semibold">{{ p.title }}</h3>
             <p class="my-3 text-xl">{{ price(p) }}</p>
             <p v-if="p.interval !== 'free'" class="text-sm text-muted">{{ t(`products.${p.taxBehavior}`) }}</p>

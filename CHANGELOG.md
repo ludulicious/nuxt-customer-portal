@@ -4,9 +4,11 @@
 
 ### Store subscriptions
 
+- The subscription overview shows each plan’s price, next payment and included benefits. Customer invoice lists now show only invoices issued by the portal (#294).
+
 - The portal now manages new subscriptions and renewals. Stripe processes card payments. The existing invoice module issues paid invoices, PDFs and credit notes. Existing Stripe Billing agreements keep their original schedule (#292).
 - Trial periods run in the portal. Customers can save a card without an initial charge, pay an outstanding balance or review an upgrade before paying (#293, #294).
-- Checkout shows the total including VAT and requests permission for automatic payments. Customers can open their latest paid invoice from Subscriptions (#295).
+- Checkout shows the total including VAT and requests permission for automatic payments. Customers can open each paid invoice from its subscription (#295).
 
 - Subscription checkout reuses billing details in Stripe. The overview checks payment status on return and shows plan comparisons on request (#295).
 

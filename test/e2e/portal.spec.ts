@@ -712,7 +712,43 @@ test('subscription publication, client access, cancellation and tenant boundarie
     expect(assigned.ok(), await assigned.text()).toBeTruthy()
     await switchTo(customer)
     await page.reload()
-    await expect(page.getByText('Free · Get help from our team · Priority', { exact: true })).toBeVisible()
+    const subscriptionCard = page.getByRole('article').filter({ hasText: 'Get help from our team' })
+    await expect(subscriptionCard.getByText('Free', { exact: true })).toBeVisible()
+    await expect(subscriptionCard.getByRole('listitem')).toHaveText(['Get help from our team', 'Priority'])
+    await test.step('show only issued portal invoices on the subscription overview', async () => {
+      const invoice = {
+        date: new Date().toISOString(),
+        currency: 'EUR',
+        total: 1500,
+        tax: 260,
+        paid: 1500,
+        refunded: 0,
+        credited: 0,
+        status: 'paid'
+      }
+      for (const [prefix, number, url] of [
+        ['pi_', 'PORTAL-001', '/invoices/' + suffix],
+        ['pi_two_', 'PORTAL-002', '/invoices/two-' + suffix],
+        ['in_', 'STRIPE-001', 'https://invoice.stripe.com/example'],
+        ['pi_test_', 'TEST', null]
+      ] as const) {
+        const id = prefix + suffix
+        await pool.query(
+          `INSERT INTO products.subscription_invoice (id,subscription_id,remote,data,created_at)
+           SELECT $1,id,$1,$2,now() FROM products.subscription WHERE organization_id=$3`,
+          [id, { ...invoice, id, number, url }, customer]
+        )
+      }
+      await page.reload()
+      await expect(subscriptionCard.getByRole('link', { name: 'View invoice' })).toHaveCount(0)
+      const history = subscriptionCard.locator('details').filter({ hasText: 'Subscription invoices' })
+      await expect(history.getByRole('link', { name: 'PORTAL-001' })).toHaveAttribute('href', '/invoices/' + suffix)
+      await expect(history.getByRole('link', { name: 'PORTAL-002' })).toHaveAttribute('href', '/invoices/two-' + suffix)
+      await expect(history.getByRole('listitem')).toHaveCount(2)
+      await expect(history).toContainText('Tax €2.60')
+      await history.locator('summary').click()
+      await expect(history.getByRole('link')).toHaveCount(0)
+    })
     await test.step('review a pinned yearly trial through the external catalog and organization switcher', async () => {
       const paidCopy = { ...copy, title: paid }
       const paidProduct = {
@@ -1037,6 +1073,10 @@ test('subscription publication, client access, cancellation and tenant boundarie
     }
     await pool.query(
       'DELETE FROM products.subscription_event WHERE subscription_id IN (SELECT id FROM products.subscription WHERE organization_id=$1)',
+      [customer]
+    )
+    await pool.query(
+      'DELETE FROM products.subscription_invoice WHERE subscription_id IN (SELECT id FROM products.subscription WHERE organization_id=$1)',
       [customer]
     )
     await pool.query('DELETE FROM products.subscription WHERE organization_id=$1', [customer])

@@ -7,7 +7,7 @@ import { getStore } from '../../../utils/access'
 import { offers } from '../../../utils/subscription-offers'
 import { rows } from '../../../utils/database'
 import type { Subscription } from '../../../../shared/agreement'
-import type { SubscriptionAccount } from '../../../../shared/subscription-account'
+import type { AccountPlan, SubscriptionAccount } from '../../../../shared/subscription-account'
 
 export default defineEventHandler(async (event): Promise<SubscriptionAccount> => {
   const { organizationId, session } = await manager(event)
@@ -18,8 +18,11 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
     [organizationId]
   )
 
-  const current = await rows<Subscription & { failed: boolean }>(
-    `SELECT ${projection},billing_error IS NOT NULL AS failed FROM products.subscription WHERE organization_id=$1 AND mode=$2 ORDER BY family`,
+  const current = await rows<Subscription & { failed: boolean; invoices: AccountPlan['invoices'] }>(
+    `SELECT ${projection},billing_error IS NOT NULL AS failed,
+     COALESCE((SELECT jsonb_agg(i.data ORDER BY i.created_at DESC) FROM products.subscription_invoice i
+       WHERE i.subscription_id=s.id AND i.data->>'url' LIKE '/invoices/%'), '[]') AS invoices
+     FROM products.subscription s WHERE organization_id=$1 AND mode=$2 ORDER BY family`,
     [organizationId, store.mode]
   )
   const locale = getQuery(event).locale === 'nl' ? 'nl' : 'en'
@@ -72,7 +75,7 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
           family,
           revision,
           data: safe,
-          invoiceId: billing?.portal?.invoiceId,
+          invoices: record.invoices,
           failed,
           rights,
           benefits: subscriptionBenefits({ rights, rightLabels }, locale),
