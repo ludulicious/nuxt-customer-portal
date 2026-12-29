@@ -11,7 +11,7 @@ import { rows, transaction } from './database'
 import { developmentSandboxEffectsEnabled } from './development'
 import { storeOrigin } from './store-origin'
 import { subscriptionCustomer, type CheckoutBuyer } from './subscription-customer'
-import { conflict } from './subscription-ledger'
+import { conflict, type SubscriptionChange } from './subscription-ledger'
 
 const providerId = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
 const live = (mode: Store['mode']) => mode === 'live'
@@ -344,10 +344,6 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
     status: 'paid',
     url: document ? '/invoices/' + document.id : null
   }
-  await tx.query(
-    'INSERT INTO products.subscription_invoice(id,subscription_id,remote,data,created_at) VALUES($1,$2,$3,$4,$5)',
-    [intent.id, record.id, intent.id, receipt, receipt.date]
-  )
   delete profile.intent
   delete profile.action
   delete billing.setup
@@ -357,7 +353,15 @@ async function paid(tx: PoolClient, record: Subscription, intent: Stripe.Payment
   profile.anchor = anchor
   profile.method = method
   profile.invoiceId = document?.id
-  return { terms, start, end, billing, status: 'active', trialUsed: data.trialUsed } satisfies Agreement
+  return {
+    terms,
+    start,
+    end,
+    billing,
+    status: 'active',
+    trialUsed: data.trialUsed,
+    payment: { id: intent.id, receipt }
+  } satisfies SubscriptionChange
 }
 
 async function initialPayment(stripe: Stripe, tx: PoolClient, record: Subscription) {
@@ -403,7 +407,7 @@ export async function collectPayment(
   tx: PoolClient,
   record: Subscription,
   now = Date.now()
-): Promise<Agreement | null> {
+): Promise<SubscriptionChange | null> {
   const data = record.data
   const billing = data.billing!
   const profile = billing.portal!
@@ -501,9 +505,17 @@ export async function collectPayment(
 
 export async function creditPayment(stripe: Stripe, payment: string, mode: Store['mode']) {
   return transaction(async (tx) => {
-    const [item] = await rows<{ data: BillingInvoice; client: string; subscription: string }>(
-      `SELECT i.data,s.organization_id AS client,s.id AS subscription FROM products.subscription_invoice i
-       JOIN products.subscription s ON s.id=i.subscription_id WHERE i.id=$1 AND s.mode=$2 FOR UPDATE OF i`,
+    const [item] = await rows<{
+      data: BillingInvoice
+      client: string
+      subscription: string
+      profile: PortalBilling
+      title: string
+    }>(
+      `SELECT e.receipt AS data,s.organization_id AS client,s.id AS subscription,
+        e.current_state#>'{billing,portal}' AS profile, e.current_state#>>'{terms,title}' AS title
+       FROM products.subscription_event e
+       JOIN products.subscription s ON s.id=e.subscription_id WHERE e.payment_id=$1 AND s.mode=$2 FOR UPDATE OF e`,
       [payment, mode],
       tx
     )
@@ -528,15 +540,8 @@ export async function creditPayment(stripe: Stripe, payment: string, mode: Store
       return true
     }
     if (receipt.url) {
-      const [event] = await rows<{ profile: PortalBilling; title: string }>(
-        `SELECT current_state->'billing'->'portal' AS profile,current_state->'terms'->>'title' AS title
-         FROM products.subscription_event WHERE subscription_id=$1 AND current_state->'billing'->'portal'->>'invoiceId'=$2
-         ORDER BY revision LIMIT 1`,
-        [item.subscription, receipt.id],
-        tx
-      )
       const invoice = orderIntegration().subscriptionInvoice
-      if (!event || !invoice) {
+      if (!item.profile || !invoice) {
         conflict()
       }
       const total = receipt.refunded - refunded
@@ -545,9 +550,9 @@ export async function creditPayment(stripe: Stripe, payment: string, mode: Store
         Math.round((receipt.tax * refunded) / receipt.total)
       await invoice(tx, {
         clientId: item.client,
-        profile: event.profile,
+        profile: item.profile,
         payment,
-        title: event.title,
+        title: item.title,
         currency: receipt.currency,
         net: total - tax,
         tax,
@@ -558,7 +563,7 @@ export async function creditPayment(stripe: Stripe, payment: string, mode: Store
       receipt.credited = refunded
     }
     receipt.refunded = refunded
-    await tx.query('UPDATE products.subscription_invoice SET data=$2 WHERE id=$1', [payment, receipt])
+    await tx.query('UPDATE products.subscription_event SET receipt=$2 WHERE payment_id=$1', [payment, receipt])
     return true
   })
 }

@@ -1,4 +1,4 @@
-import type { Agreement, Terms } from './agreement'
+import type { Agreement } from './agreement'
 
 export interface BillingInvoice {
   id: string
@@ -12,23 +12,6 @@ export interface BillingInvoice {
   credited: number
   status: string
   url: string | null
-}
-export function matchesPrice(
-  terms: Terms,
-  price: {
-    unit_amount: number | null
-    currency: string
-    recurring: { interval: string; interval_count?: number } | null
-    tax_behavior?: string | null
-  }
-) {
-  return (
-    terms.amount === price.unit_amount &&
-    terms.currency === price.currency.toUpperCase() &&
-    terms.interval === price.recurring?.interval &&
-    (price.recurring?.interval_count ?? 1) === 1 &&
-    (!price.tax_behavior || price.tax_behavior === terms.taxBehavior)
-  )
 }
 export function settlement(
   data: Agreement,

@@ -25,7 +25,8 @@ export default defineEventHandler(async (event) => {
   const items = await rows<AdminRow>(
     `SELECT s.id,s.organization_id AS "organizationId",s.mode,s.family,s.revision,s.data #- '{billing,portal}' #- '{billing,customer}' #- '{billing,payer}' AS data,o.name,
  s.billing_error IS NOT NULL AS failed,
- COALESCE((SELECT jsonb_agg(CASE WHEN left(i.id,3)='pi_' AND i.data->>'url' IS NOT NULL THEN jsonb_set(i.data,'{url}',to_jsonb('/admin'||(i.data->>'url'))) ELSE i.data END ORDER BY i.created_at DESC) FROM products.subscription_invoice i WHERE i.subscription_id=s.id),'[]') AS invoices,
+ COALESCE((SELECT jsonb_agg(jsonb_set(i.receipt,'{url}',to_jsonb('/admin'||(i.receipt->>'url'))) ORDER BY i.revision DESC)
+ FROM products.subscription_event i WHERE i.subscription_id=s.id AND i.receipt->>'url' IS NOT NULL),'[]') AS invoices,
  (SELECT jsonb_agg(jsonb_build_object('date',created_at,'reason',reason,'actor',actor,'previous',previous->'terms','current',current_state->'terms','before',previous->>'status','after',current_state->>'status') ORDER BY revision DESC) FROM products.subscription_event WHERE subscription_id=s.id) AS history
  ${from} ORDER BY ${q.sortBy === 'title' ? 'o.name' : 's.updated_at'} ${q.sortDir === 'asc' ? 'ASC' : 'DESC'},s.id LIMIT 20 OFFSET $4`,
     [...args, (q.page - 1) * 20]

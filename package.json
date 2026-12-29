@@ -15,7 +15,7 @@
     "db:doctor": "pnpm portal doctor",
     "db:status": "pnpm portal db status",
     "db:migrate": "pnpm portal db migrate",
-    "stripe:listen": "stripe listen --events invoice.paid,invoice.payment_failed,invoice.finalized,invoice.voided,credit_note.created,credit_note.voided,customer.subscription.updated,customer.subscription.deleted,checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.refunded,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated --forward-to http://localhost:3052/api/store/webhooks/stripe",
+    "stripe:listen": "stripe listen --events payment_intent.succeeded,payment_intent.payment_failed,checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,charge.refunded,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated --forward-to http://localhost:3052/api/store/webhooks/stripe",
     "format": "prettier --write . && eslint . --fix && prettier --write . && eslint .",
     "format:check": "prettier --check . && eslint .",
     "lint": "pnpm -r --if-present lint",

@@ -45,11 +45,14 @@ export async function organizationRights(scope: Scope) {
   const record = await readSubscription(scope)
   return record ? effectiveRights(record.data) : []
 }
+export type SubscriptionChange = Agreement & {
+  payment?: { id: string; receipt: import('../../shared/subscription-billing').BillingInvoice }
+}
 export async function changeSubscription(
   scope: Scope,
   by: Actor,
   reason: string,
-  change: (current: Subscription | undefined, tx: PoolClient, id: string) => Promise<Agreement | null>,
+  change: (current: Subscription | undefined, tx: PoolClient, id: string) => Promise<SubscriptionChange | null>,
   choices: Record<string, string> = {},
   validate = true,
   beforeSave?: (data: Agreement, id: string, current?: Subscription) => Promise<void>,
@@ -62,8 +65,12 @@ export async function changeSubscription(
     ])
     const current = await readSubscription(scope, tx)
     const id = current?.id ?? initialId ?? randomUUID()
-    const after = await change(structuredClone(current), tx, id)
-    if (!after || isDeepStrictEqual(JSON.parse(JSON.stringify(after)), current?.data)) {
+    const result = await change(structuredClone(current), tx, id)
+    if (!result) {
+      return current
+    }
+    const { payment, ...after } = result
+    if (!payment && isDeepStrictEqual(JSON.parse(JSON.stringify(after)), current?.data)) {
       return current
     }
     if (after.terms.family !== family || !reason.trim()) {
@@ -88,8 +95,8 @@ export async function changeSubscription(
       [id, organizationId, mode, family, revision, after]
     )
     await tx.query(
-      'INSERT INTO products.subscription_event(id,subscription_id,revision,actor,reason,previous,current_state,pending) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-      [randomUUID(), id, revision, by, reason, current?.data, after, targets]
+      'INSERT INTO products.subscription_event(id,subscription_id,revision,actor,reason,previous,current_state,pending,payment_id,receipt) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [randomUUID(), id, revision, by, reason, current?.data, after, targets, payment?.id, payment?.receipt]
     )
     return { organizationId, mode, family, id, revision, data: after }
   })

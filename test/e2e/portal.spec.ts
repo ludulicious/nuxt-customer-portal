@@ -726,17 +726,16 @@ test('subscription publication, client access, cancellation and tenant boundarie
         credited: 0,
         status: 'paid'
       }
-      for (const [prefix, number, url] of [
-        ['pi_', 'PORTAL-001', '/invoices/' + suffix],
-        ['pi_two_', 'PORTAL-002', '/invoices/two-' + suffix],
-        ['in_', 'STRIPE-001', 'https://invoice.stripe.com/example'],
-        ['pi_test_', 'TEST', null]
+      for (const [revision, number, url] of [
+        [1, 'PORTAL-001', '/invoices/' + suffix],
+        [2, 'PORTAL-002', '/invoices/two-' + suffix],
+        [3, 'TEST', null]
       ] as const) {
-        const id = prefix + suffix
+        const id = 'pi_' + suffix + revision
         await pool.query(
-          `INSERT INTO products.subscription_invoice (id,subscription_id,remote,data,created_at)
-           SELECT $1,id,$1,$2,now() FROM products.subscription WHERE organization_id=$3`,
-          [id, { ...invoice, id, number, url }, customer]
+          `UPDATE products.subscription_event SET payment_id=$1, receipt=$2
+           WHERE subscription_id=(SELECT id FROM products.subscription WHERE organization_id=$3) AND revision=$4`,
+          [id, { ...invoice, id, number, url }, customer, revision]
         )
       }
       await page.reload()
@@ -745,6 +744,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
       await expect(history.getByRole('link', { name: 'PORTAL-001' })).toHaveAttribute('href', '/invoices/' + suffix)
       await expect(history.getByRole('link', { name: 'PORTAL-002' })).toHaveAttribute('href', '/invoices/two-' + suffix)
       await expect(history.getByRole('listitem')).toHaveCount(2)
+      await expect(history.getByRole('link')).toHaveText(['PORTAL-002', 'PORTAL-001'])
       await expect(history).toContainText('Tax €2.60')
       await history.locator('summary').click()
       await expect(history.getByRole('link')).toHaveCount(0)
@@ -910,6 +910,8 @@ test('subscription publication, client access, cancellation and tenant boundarie
       await test.step('choose a yearly trial, sign in and confirm within the public checkout', async () => {
         const guest = await browser.newPage(guestOptions)
         try {
+          // A separate browser context does not inherit the suite's cookie preference.
+          await guest.context().addCookies([{ name: 'cookie-consent', value: 'accepted', url: baseURL! }])
           const privateRequests: string[] = []
           guest.on('request', (request) => {
             if (
@@ -1073,10 +1075,6 @@ test('subscription publication, client access, cancellation and tenant boundarie
     }
     await pool.query(
       'DELETE FROM products.subscription_event WHERE subscription_id IN (SELECT id FROM products.subscription WHERE organization_id=$1)',
-      [customer]
-    )
-    await pool.query(
-      'DELETE FROM products.subscription_invoice WHERE subscription_id IN (SELECT id FROM products.subscription WHERE organization_id=$1)',
       [customer]
     )
     await pool.query('DELETE FROM products.subscription WHERE organization_id=$1', [customer])

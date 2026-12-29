@@ -38,7 +38,7 @@ test('manual suspension during grace survives reconciliation and can only be res
 
 test('assignment actions match current state and scheduled billing changes', () => {
   const now = Date.parse(example.start)
-  const billed = { ...example, billing: { checkout: 'test', remote: 'remote' } }
+  const billed = { ...example, billing: { checkout: 'test' } }
   const suspended = lifecycle(billed, 'suspend', now)
   assert.ok(adminActions(billed, now).includes('assign'))
   assert.ok(!adminActions(suspended, now).includes('assign'))

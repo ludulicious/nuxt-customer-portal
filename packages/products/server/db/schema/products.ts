@@ -25,13 +25,6 @@ export const subscriptionNoticeLog = schema.table('subscription_notice', {
   subscriptionId: text('subscription_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
 })
-export const subscriptionInvoice = schema.table('subscription_invoice', {
-  id: text('id').primaryKey(),
-  subscriptionId: text('subscription_id').notNull(),
-  remote: text('remote').notNull(),
-  data: jsonb('data').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull()
-})
 export const subscription = schema.table(
   'subscription',
   {
@@ -61,6 +54,8 @@ export const subscriptionEvent = schema.table(
     reason: text('reason').notNull(),
     previous: jsonb('previous'),
     currentState: jsonb('current_state').notNull(),
+    paymentId: text('payment_id').unique(),
+    receipt: jsonb('receipt'),
     pending: text('pending').array().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull()
   },

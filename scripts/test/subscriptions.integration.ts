@@ -65,8 +65,47 @@ try {
       ].map(async (name) => (await pool.query('SELECT * FROM ' + name + ' ORDER BY id')).rows)
     )
   const snapshot = await legacy()
+  for (const name of await readdir(source)) {
+    if (name.endsWith('.sql') && name >= '0031' && name < '0034') {
+      await copyFile(resolve(source, name), resolve(directory, name))
+    }
+  }
+  assert.ok((await migratePortalDatabase(initial, options)).includes('products/0031_subscriptions.sql'))
+  // The same family can be purchased again after a Stripe Billing cancellation.
+  await pool.query(`
+    INSERT INTO products.subscription(id,organization_id,mode,family,revision,data)
+      VALUES('mixed','other','sandbox','studio',5,'{"billing":{"portal":{"invoiceId":"doc"}}}');
+    INSERT INTO products.subscription_event(id,subscription_id,revision,actor,reason,previous,current_state,pending)
+      SELECT 'revision-'||n,'mixed',n,'{}','Migration fixture',lag(state) OVER (ORDER BY n),state,'{}'
+      FROM (VALUES
+        (1,'{"billing":{"checkout":"old"}}'::jsonb),
+        (2,'{"billing":{"remote":"sub_old"}}'),
+        (3,'{"status":"cancelled"}'),
+        (4,'{"billing":{"portal":{"invoiceId":"doc"}}}'),
+        (5,'{"billing":{"portal":{"invoiceId":"doc"}}}')
+      ) AS revisions(n,state);
+    INSERT INTO products.subscription_invoice(id,subscription_id,remote,data,created_at) VALUES
+      ('in_old','mixed','sub_old','{"id":"in_old"}',now()),
+      ('pi_keep','mixed','pi_keep','{"id":"doc","url":"/invoices/doc"}',now());
+  `)
+  await pool.query("UPDATE products.subscription SET mode='live' WHERE id='mixed'")
+  await assert.rejects(migratePortalDatabase(config, options), /live Stripe Billing/)
+  assert.equal((await pool.query('SELECT id FROM products.subscription_invoice')).rowCount, 2)
+  await pool.query("UPDATE products.subscription SET mode='sandbox' WHERE id='mixed'")
   const migrated = await migratePortalDatabase(config, options)
-  assert.ok(migrated.includes('products/0031_subscriptions.sql'))
+  assert.ok(migrated.includes('products/0034_portal_subscription_payments.sql'))
+  assert.equal((await pool.query("SELECT to_regclass('products.subscription_invoice') AS old")).rows[0].old, null)
+  assert.deepEqual(
+    (
+      await pool.query(`
+    SELECT revision, payment_id, receipt->>'id' AS invoice, previous IS NULL AS initial
+    FROM products.subscription_event WHERE subscription_id='mixed' ORDER BY revision`)
+    ).rows,
+    [
+      { revision: 4, payment_id: 'pi_keep', invoice: 'doc', initial: true },
+      { revision: 5, payment_id: null, invoice: null, initial: false }
+    ]
+  )
   assert.deepEqual(await legacy(), snapshot)
   assert.deepEqual(await migratePortalDatabase(config, options), [])
   const scope = { organizationId: 'customer', mode: 'sandbox' as const, family: 'care' }
@@ -179,184 +218,6 @@ try {
   assert.equal((await lookup({ email: 'different@example.test' })).id, 'cus_new')
   assert.equal((await lookup({}, 'live')).id, 'cus_new')
   assert.equal((await lookup({}, 'sandbox', 'USD')).id, 'cus_new')
-  for (const interval of ['month', 'year'] as const) {
-    const paidScope = { ...scope, family: interval }
-    const paidTerms = {
-      ...terms,
-      interval,
-      family: interval,
-      amount: interval === 'month' ? 1200 : 12000,
-      trialDays: 31
-    }
-    const pending = await ledger.changeSubscription(paidScope, ledger.system, 'Pending checkout', async () => ({
-      terms: paidTerms,
-      status: 'pending',
-      trialUsed: false,
-      start: new Date().toISOString(),
-      end: null,
-      billing: { checkout: 'cs_' + interval }
-    }))
-    const start = Math.floor(Date.now() / 1000) - 60
-    const end = start + 31 * 86400
-    const remoteId = 'sub_' + interval
-    const item = {
-      current_period_start: start,
-      current_period_end: end,
-      quantity: 1,
-      price: { id: 'price', unit_amount: paidTerms.amount, currency: 'eur', recurring: { interval } }
-    }
-    const invoice = {
-      id: 'in_' + interval,
-      created: start,
-      status: 'paid',
-      currency: 'eur',
-      amount_paid: paidTerms.amount,
-      total: paidTerms.amount,
-      amount_remaining: 0,
-      total_taxes: [{ amount: 200 }],
-      pre_payment_credit_notes_amount: 0,
-      post_payment_credit_notes_amount: 0,
-      parent: { subscription_details: { subscription: remoteId } },
-      lines: { data: [{ period: { end }, pricing: { price_details: { price: 'price' } } }] }
-    }
-    const remote = {
-      id: remoteId,
-      status: 'trialing',
-      customer: 'cus',
-      metadata: { portalAgreement: pending!.id },
-      livemode: false,
-      default_payment_method: 'pm',
-      trial_start: start,
-      trial_end: end,
-      items: { data: [item] },
-      latest_invoice: null as typeof invoice | null,
-      ended_at: 0
-    }
-    let stops = 0
-    const fixture = {
-      checkout: {
-        sessions: {
-          retrieve: async () => ({
-            metadata: { ...remote.metadata, version: '1' },
-            livemode: false,
-            status: 'complete',
-            subscription: remoteId,
-            customer: 'cus'
-          })
-        }
-      },
-      subscriptions: {
-        retrieve: async () => remote,
-        update: async (id: string, change: unknown) => {
-          assert.equal(id, remoteId)
-          assert.deepEqual(change, { cancel_at_period_end: true })
-          stops++
-        }
-      },
-      invoices: { retrieve: async () => invoice }
-    }
-    const sync = () =>
-      reconcileBilling(pending!, undefined, fixture as unknown as Parameters<typeof reconcileBilling>[2])
-    remote.default_payment_method = ''
-    await assert.rejects(sync())
-    assert.deepEqual(await ledger.organizationRights(paidScope), [])
-    remote.default_payment_method = 'pm'
-    await sync()
-    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'trialing')
-    remote.status = 'active'
-    remote.latest_invoice = { ...invoice, parent: { subscription_details: { subscription: 'different' } } }
-    await assert.rejects(sync(), /Invoice does not belong/)
-    assert.equal(
-      (await pool.query('SELECT id FROM products.subscription_invoice WHERE subscription_id=$1', [pending!.id]))
-        .rowCount,
-      0
-    )
-    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'trialing')
-    remote.latest_invoice = invoice
-    await Promise.all([sync(), sync()])
-    const active = await ledger.readSubscription(paidScope)
-    assert.equal(active!.data.status, 'active')
-    assert.equal(active!.revision, 3)
-    assert.equal(active!.data.trialUsed, true)
-    remote.status = 'trialing'
-    await assert.rejects(sync(), /Trial already used/)
-    assert.equal((await ledger.readSubscription(paidScope))!.revision, active!.revision)
-    remote.status = 'active'
-    invoice.post_payment_credit_notes_amount = 100
-    await sync()
-    assert.equal(
-      (
-        await pool.query(
-          "SELECT data->>'credited' AS amount FROM products.subscription_invoice WHERE subscription_id=$1",
-          [pending!.id]
-        )
-      ).rows[0].amount,
-      '100'
-    )
-    remote.status = 'past_due'
-    remote.latest_invoice = {
-      ...invoice,
-      id: invoice.id + 'renew',
-      status: 'open',
-      amount_remaining: paidTerms.amount,
-      amount_paid: 0
-    }
-    await sync()
-    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'past_due')
-    remote.status = 'active'
-    remote.latest_invoice.status = 'paid'
-    remote.latest_invoice.amount_paid = paidTerms.amount
-    remote.latest_invoice.amount_remaining = 0
-    await sync()
-    await reconcileBilling(pending!, invoice.id, fixture as unknown as Parameters<typeof reconcileBilling>[2])
-    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'active')
-    assert.equal(
-      (
-        await pool.query('SELECT count(*)::int AS count FROM products.subscription_invoice WHERE subscription_id=$1', [
-          pending!.id
-        ])
-      ).rows[0].count,
-      2
-    )
-    await ledger.changeSubscription(paidScope, ledger.system, 'End trial or paid period', async (current) => ({
-      ...current!.data,
-      scheduled: { at: new Date(end * 1000).toISOString(), terms: { ...terms, family: interval }, choices: {} }
-    }))
-    remote.status = 'canceled'
-    remote.ended_at = end
-    await sync()
-    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'free')
-    await sync()
-    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'free')
-    assert.equal(stops, 0)
-    const single = await ledger.changeSubscription(paidScope, ledger.system, 'One paid period', async () => ({
-      ...pending!.data,
-      trialUsed: true,
-      terms: {
-        ...paidTerms,
-        renew: false,
-        fallback: 'free',
-        fallbackTerms: { ...terms, family: interval }
-      },
-      billing: { checkout: 'cs_single_' + interval }
-    }))
-    remote.status = 'active'
-    remote.ended_at = 0
-    remote.trial_start = 0
-    await reconcileBilling(single!, undefined, fixture as unknown as Parameters<typeof reconcileBilling>[2])
-    assert.equal(stops, 1)
-    assert.equal((await ledger.readSubscription(paidScope))!.data.status, 'active')
-    remote.status = 'canceled'
-    remote.ended_at = end
-    await reconcileBilling(single!, undefined, fixture as unknown as Parameters<typeof reconcileBilling>[2])
-    const fallback = await ledger.readSubscription(paidScope)
-    assert.equal(fallback!.data.status, 'free')
-    assert.equal(fallback!.data.trialUsed, true)
-    assert.equal(fallback!.data.billing, undefined)
-  }
-  console.log(
-    'Simulated Stripe monthly and annual checkout, trial, missing card, renewal, credit, delayed invoices, failure, recovery and fallback passed'
-  )
   // Portal-managed agreements use only payment APIs. No Stripe Billing fixtures
   // are installed here, so any accidental subscription/invoice call fails.
   Object.assign(globalThis, {
@@ -456,8 +317,8 @@ try {
         return charge
       }
     }
-  } as unknown as NonNullable<Parameters<typeof reconcileBilling>[2]>
-  const check = async () => reconcileBilling(local!, undefined, provider)
+  } as unknown as NonNullable<Parameters<typeof reconcileBilling>[1]>
+  const check = async () => reconcileBilling(local!, provider)
   const currentLocal = async () => (await ledger.readSubscription(portalScope))!.data
   const invoices = async () =>
     (
@@ -487,6 +348,15 @@ try {
   assert.equal(confirms, 1)
   assert.equal(creates, 1)
   assert.equal((await invoices()).length, 3)
+  const payments = await pool.query(
+    `SELECT receipt->>'credited' AS credited, receipt->>'total' AS total
+     FROM products.subscription_event WHERE subscription_id=$1 AND payment_id IS NOT NULL ORDER BY revision`,
+    [local!.id]
+  )
+  assert.deepEqual(payments.rows, [
+    { credited: '750', total: '1500' },
+    { credited: '0', total: '1500' }
+  ])
   decline = true
   await due()
   await check()

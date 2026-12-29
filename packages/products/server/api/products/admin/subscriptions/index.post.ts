@@ -90,7 +90,7 @@ export default defineEventHandler(async (event) => {
     true,
     async (next, _id, current) => {
       if (current) {
-        await updateBilling(scope, current, next)
+        updateBilling(current, next)
       }
     }
   )

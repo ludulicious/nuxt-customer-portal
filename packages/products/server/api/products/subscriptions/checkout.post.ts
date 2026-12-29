@@ -61,10 +61,9 @@ export default defineEventHandler(async (event) => {
         if (
           checkout.status !== 'open' ||
           !checkout.url ||
-          checkout.mode !== (current.data.billing.portal ? (input.trialDays ? 'setup' : 'payment') : 'subscription') ||
+          checkout.mode !== (input.trialDays ? 'setup' : 'payment') ||
           checkout.livemode !== (store.mode === 'live') ||
-          (current.data.billing.portal ? checkout.metadata?.portalPayment : checkout.metadata?.portalAgreement) !==
-            current.id ||
+          checkout.metadata?.portalPayment !== current.id ||
           checkout.metadata?.version !== input.version
         ) {
           conflict()

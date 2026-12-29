@@ -6,7 +6,7 @@
 
 - The subscription overview shows each plan’s price, next payment and included benefits. Customer invoice lists now show only invoices issued by the portal (#294).
 
-- The portal now manages new subscriptions and renewals. Stripe processes card payments. The existing invoice module issues paid invoices, PDFs and credit notes. Existing Stripe Billing agreements keep their original schedule (#292).
+- The portal now manages new subscriptions and renewals. Stripe processes card payments. The existing invoice module issues paid invoices, PDFs and credit notes. Migration 0034 removes old sandbox Stripe Billing history and the separate subscription invoice table. It stops if live Stripe Billing data remains (#292).
 - Trial periods run in the portal. Customers can save a card without an initial charge, pay an outstanding balance or review an upgrade before paying (#293, #294).
 - Checkout shows the total including VAT and requests permission for automatic payments. Customers can open each paid invoice from its subscription (#295).
 
@@ -24,8 +24,8 @@
 - Providers can publish free, monthly and yearly plans, set trial and fallback terms, manage organization agreements and report recurring revenue by currency.
 - The product editor remembers monthly and annual prices separately and lists eligible free fallback plans. Public subscription pages show product images, descriptions, trial terms and tax treatment.
 - Providers can restore access during a payment grace period and customize rights on free assignments. Subscription actions now reflect the current status. The portal loads membership roles together when switching organizations.
-- Client managers can review and change plans, manage payment methods and see Stripe invoices. The external Store API supports opt-in subscription listings. Extensions can report usage and receive lifecycle events.
-- Apply Products migrations 0031–0033 and configure Stripe Billing webhooks before accepting payments. See the [subscription guide](docs/subscriptions.md) for setup and testing.
+- Client managers can review and change plans, manage payment methods and see portal invoices. The external Store API supports opt-in subscription listings. Extensions can report usage and receive lifecycle events.
+- Apply Products migrations 0031–0034 and configure Stripe payment webhooks before accepting payments. See the [subscription guide](docs/subscriptions.md) for setup and testing.
 
 ### Portal
 

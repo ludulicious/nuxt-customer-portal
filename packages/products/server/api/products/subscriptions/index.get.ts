@@ -20,8 +20,8 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
 
   const current = await rows<Subscription & { failed: boolean; invoices: AccountPlan['invoices'] }>(
     `SELECT ${projection},billing_error IS NOT NULL AS failed,
-     COALESCE((SELECT jsonb_agg(i.data ORDER BY i.created_at DESC) FROM products.subscription_invoice i
-       WHERE i.subscription_id=s.id AND i.data->>'url' LIKE '/invoices/%'), '[]') AS invoices
+     COALESCE((SELECT jsonb_agg(i.receipt ORDER BY i.revision DESC) FROM products.subscription_event i
+       WHERE i.subscription_id=s.id AND i.receipt->>'url' IS NOT NULL), '[]') AS invoices
      FROM products.subscription s WHERE organization_id=$1 AND mode=$2 ORDER BY family`,
     [organizationId, store.mode]
   )
@@ -82,12 +82,11 @@ export default defineEventHandler(async (event): Promise<SubscriptionAccount> =>
           usage: await subscriptionUsage(record),
           awaitingPayment: (data.status === 'pending' && !!billing?.checkout) || !!billing?.portal?.action,
           canPay:
-            !!billing?.remote ||
-            (!!billing?.portal &&
-              billing.payer === session.user.id &&
-              !data.suspendedFrom &&
-              !billing.portal.intent &&
-              data.status !== 'pending')
+            !!billing?.portal &&
+            billing.payer === session.user.id &&
+            !data.suspendedFrom &&
+            !billing.portal.intent &&
+            data.status !== 'pending'
         }
       })
     )

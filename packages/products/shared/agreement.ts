@@ -51,7 +51,6 @@ export interface Agreement {
     setup?: string
     checkout: string
     payer?: string
-    remote?: string
     customer?: string
   }
   upgrade?: Terms
