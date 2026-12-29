@@ -3,11 +3,26 @@ import assert from 'node:assert/strict'
 import { emptyProduct, productSchema } from '../shared/validation'
 import { productValidationMessage } from '../shared/validation-messages'
 import { resolveCheckoutReturnUrl } from '../shared/checkout-query'
-import { changeIntervals, newPlan, planPrices } from '../shared/subscriptions'
+import { changeIntervals, newPlan, planPrices, recoverySchedule } from '../shared/subscriptions'
 
 const plan = { ...newPlan(), family: 'maintenance' }
 const data = { ...emptyProduct(), type: 'subscription', slug: 'care', subscription: plan }
 data.content.en.title = 'Care'
+test('payment retries and notices use separate days strictly inside the grace period', () => {
+  assert.equal(plan.graceDays, 7)
+  assert.deepEqual(recoverySchedule(plan), { retryDays: [2, 4], paymentReminderDays: [4, 6] })
+  assert.deepEqual(recoverySchedule({ graceDays: 3 }), { retryDays: [2], paymentReminderDays: [] })
+  assert.deepEqual(recoverySchedule({ graceDays: 0 }), { retryDays: [], paymentReminderDays: [] })
+  const custom = { ...plan, retryDays: [], paymentReminderDays: [5, 1] }
+  const saved = productSchema.parse({ ...data, subscription: custom })
+  assert.deepEqual(recoverySchedule(saved.subscription!), { retryDays: [], paymentReminderDays: [1, 5] })
+  for (const field of ['retryDays', 'paymentReminderDays']) {
+    for (const days of [[1, 1], [0], [1.5], [7], [9]]) {
+      assert.equal(productSchema.safeParse({ ...data, subscription: { ...plan, [field]: days } }).success, false)
+    }
+  }
+})
+
 test('plans support one or both intervals in minor units', () => {
   const both = { ...plan, intervals: 'both' as const, annual: { EUR: 9900 } }
   assert.ok(productSchema.safeParse(data).success)

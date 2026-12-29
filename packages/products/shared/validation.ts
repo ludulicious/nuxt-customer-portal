@@ -91,6 +91,12 @@ const validateProduct = (v: z.infer<ReturnType<typeof z.object<typeof productSha
         fail('reminderDays')
       }
       if (!v.isFree) {
+        for (const field of ['retryDays', 'paymentReminderDays'] as const) {
+          const days = plan[field] ?? []
+          if (new Set(days).size !== days.length || days.some((day) => day >= plan.graceDays)) {
+            fail(field)
+          }
+        }
         if (!v.prices.length) {
           fail('intervals')
         }

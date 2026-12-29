@@ -12,6 +12,9 @@ export function productValidationMessage(issue: z.ZodIssue, value: unknown) {
     params
   })
   if (path[0] === 'subscription') {
+    if (path[1] === 'retryDays' || path[1] === 'paymentReminderDays') {
+      return result('recoveryDays')
+    }
     if (field === 'family') {
       return result(typeof input === 'string' && input.trim() ? 'family' : 'required')
     }

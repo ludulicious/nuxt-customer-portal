@@ -603,16 +603,20 @@ test('subscription publication, client access, cancellation and tenant boundarie
     const fallbacks = '/api/products/admin/fallbacks'
     expect(await (await page.request.get(fallbacks)).json()).toContainEqual({ id, slug: family, family, title: family })
     // Serve fixture bytes without provisioning an external media bucket.
-    await page.route(
-      (url) =>
-        url.pathname === '/api/store/media/' + family ||
-        url.pathname === '/api/products/admin/products/' + id + '/images/' + family,
-      (route) =>
-        route.fulfill({
-          contentType: 'image/svg+xml',
-          body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15"/></svg>'
-        })
-    )
+    const serveTestImages = (target: typeof page) =>
+      target.route(
+        (url) =>
+          url.pathname === '/api/store/media/' + family ||
+          url.pathname === '/api/store/media/' + paid ||
+          url.pathname === '/api/products/admin/products/' + paid + '/images/' + paid ||
+          url.pathname === '/api/products/admin/products/' + id + '/images/' + family,
+        (route) =>
+          route.fulfill({
+            contentType: 'image/svg+xml',
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="15"/></svg>'
+          })
+      )
+    await serveTestImages(page)
     await test.step('save a customer description separately from the access code', async () => {
       await page.goto('/admin/products/' + id)
       await page.getByRole('button', { name: 'Edit product information' }).click()
@@ -760,6 +764,10 @@ test('subscription publication, client access, cancellation and tenant boundarie
         ...product,
         slug: paid,
         status: 'published',
+        imageIds: [paid],
+        thumbnailImageId: paid,
+        galleryImageIds: [paid],
+        detailImageIds: [paid],
         isFree: false,
         content: { en: paidCopy, nl: paidCopy },
         subscription: {
@@ -780,7 +788,30 @@ test('subscription publication, client access, cancellation and tenant boundarie
         "INSERT INTO products.price(id,product_id,currency,amount,tax_behavior) VALUES($1,$1,'EUR',1200,'inclusive')",
         [paid]
       )
+      await pool.query(
+        `INSERT INTO products.asset(id,product_id,name,content_type,size,visibility,object_key,ready,media_id,media_variant,image_purpose)
+         VALUES($1,$1,'test.png','image/png',100,'public',$1,true,$2,'image','detail')`,
+        [paid, family]
+      )
       await switchTo(provider)
+      await test.step('configure separate payment retry and reminder days on the paid product', async () => {
+        await page.goto('/admin/products/' + paid)
+        await page.getByRole('button', { name: 'Edit prices' }).click()
+        for (const [label, day] of [
+          ['Try the payment again', 'Day 1'],
+          ['Send payment reminders', 'Day 3']
+        ] as const) {
+          await page.getByRole('button', { name: label, exact: true }).click({ timeout: 5000 })
+          await page.getByRole('option', { name: day, exact: true }).click()
+          await page.keyboard.press('Escape')
+          await expect(page.getByRole('option', { name: day, exact: true })).toHaveCount(0)
+        }
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(page.getByRole('button', { name: 'Edit prices' })).toBeVisible()
+        const { rows } = await pool.query('SELECT data FROM products.product WHERE id=$1', [paid])
+        expect(rows[0].data.subscription.retryDays.sort()).toEqual([1, 2, 4])
+        expect(rows[0].data.subscription.paymentReminderDays.sort()).toEqual([3, 4, 6])
+      })
       const token = await page.request.post('/api/admin/api-keys', {
         data: { name: paid, scopes: ['products.catalog:read'] }
       })
@@ -807,6 +838,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
       }
       await test.step('register and verify a new customer without leaving the selected offer', async () => {
         const guest = await browser.newPage(guestOptions)
+        await serveTestImages(guest)
         const email = 'subscriber-' + suffix + '@example.test'
         const endpoint = '/api/store/checkout/subscription-client'
         const company = info.project.name === 'portal-mobile'
@@ -914,6 +946,7 @@ test('subscription publication, client access, cancellation and tenant boundarie
       })
       await test.step('choose a yearly trial, sign in and confirm within the public checkout', async () => {
         const guest = await browser.newPage(guestOptions)
+        await serveTestImages(guest)
         try {
           // A separate browser context does not inherit the suite's cookie preference.
           await guest.context().addCookies([{ name: 'cookie-consent', value: 'accepted', url: baseURL! }])

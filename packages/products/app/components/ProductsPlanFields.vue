@@ -1,10 +1,27 @@
 <script setup lang="ts">
-import { changeIntervals, type FallbackPlan, type Plan } from '../../shared/subscriptions'
+import { changeIntervals, recoverySchedule, type FallbackPlan, type Plan } from '../../shared/subscriptions'
 import { currencyScale } from '../../shared/money'
 
 const plan = defineModel<Plan>({ required: true })
 const props = defineProps<{ productId?: string; free: boolean; prices: { currency: string; amount: number }[] }>()
 const { t } = useI18n()
+const schedule = computed(() => recoverySchedule(plan.value))
+const dayOptions = computed(() =>
+  Array.from({ length: Math.min(60, plan.value.graceDays) - 1 }, (_, index) => ({
+    value: index + 1,
+    label: t('products.recoveryDay', { day: index + 1 })
+  }))
+)
+watch(
+  () => plan.value.graceDays,
+  () => {
+    for (const field of ['retryDays', 'paymentReminderDays'] as const) {
+      if (plan.value[field]) {
+        plan.value[field] = schedule.value[field]
+      }
+    }
+  }
+)
 const api = useProducts()
 const fallbacks = ref<FallbackPlan[]>([])
 const loading = ref(true)
@@ -95,8 +112,29 @@ watch(rights, (v) => {
         :key="key"
         :name="'subscription.' + key"
         :label="t(`products.${key}`)"
-        ><UInputNumber v-model="plan[key]" :min="0"
+        ><UInputNumber v-model="plan[key]" :min="0" :max="key === 'graceDays' ? 60 : undefined"
       /></UFormField>
+      <fieldset v-if="plan.graceDays > 1" class="space-y-3">
+        <legend class="font-medium">{{ t('products.paymentRecovery') }}</legend>
+        <p class="text-sm text-muted">{{ t('products.recoveryHelp') }}</p>
+        <UFormField
+          v-for="field in ['retryDays', 'paymentReminderDays'] as const"
+          :key="field"
+          :name="'subscription.' + field"
+          :label="t(`products.${field}`)"
+        >
+          <USelectMenu
+            :aria-label="t(`products.${field}`)"
+            :model-value="schedule[field]"
+            :items="dayOptions"
+            value-key="value"
+            multiple
+            class="w-full"
+            :placeholder="t('products.recoveryNone')"
+            @update:model-value="plan[field] = $event"
+          />
+        </UFormField>
+      </fieldset>
       <USwitch v-if="plan.trialDays" v-model="plan.requireCard" :label="t('products.requireCard')" />
       <UFormField
         name="subscription.fallback"

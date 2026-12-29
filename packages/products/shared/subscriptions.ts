@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Product } from './types'
 
 const amounts = z.record(z.string().regex(/^[A-Z]{3}$/), z.number().int().positive().max(99999999))
+const days = z.array(z.number().int().positive()).max(59).optional()
 
 export const planSchema = z.object({
   family: z
@@ -19,9 +20,20 @@ export const planSchema = z.object({
   changes: z.boolean(),
   fallback: z.string().trim().max(120),
   graceDays: z.number().int().min(0).max(60),
+  retryDays: days,
+  paymentReminderDays: days,
   options: z.record(z.string().max(80), z.string().max(500)).optional()
 })
 export type Plan = z.infer<typeof planSchema>
+
+export function recoverySchedule(plan: Pick<Plan, 'graceDays' | 'retryDays' | 'paymentReminderDays'>) {
+  const beforeDeadline = (values: number[]) =>
+    values.filter((day) => day > 0 && day < plan.graceDays).sort((a, b) => a - b)
+  return {
+    retryDays: beforeDeadline(plan.retryDays ?? [2, 4]),
+    paymentReminderDays: beforeDeadline(plan.paymentReminderDays ?? [4, 6])
+  }
+}
 export interface FallbackPlan {
   id: string
   slug: string
@@ -67,7 +79,7 @@ export function newPlan(): Plan {
     renew: true,
     changes: true,
     fallback: '',
-    graceDays: 3
+    graceDays: 7
   }
 }
 
