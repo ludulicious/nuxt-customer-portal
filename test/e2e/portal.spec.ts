@@ -476,6 +476,8 @@ test('subscription publication, client access, cancellation and tenant boundarie
   baseURL
 }, info) => {
   test.skip(info.project.name.startsWith('demo'))
+  // This journey spans catalogue setup, checkout, customer actions, renewals and reporting.
+  test.slow()
   const connectionString = process.env.E2E_DATABASE_URL!
   expect(new URL(connectionString).pathname).toMatch(/_e2e$/)
   const pool = new Pool({ connectionString })
@@ -486,6 +488,8 @@ test('subscription publication, client access, cancellation and tenant boundarie
     origin: baseURL!,
     'x-forwarded-for': info.project.name === 'portal-mobile' ? '192.0.2.72' : '192.0.2.71'
   }
+  // Keep browser session checks in the same test client bucket as the API requests.
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': headers['x-forwarded-for'] })
   const switchTo = async (organizationId: string) => {
     const response = await page.request.post('/api/auth/organization/set-active', { headers, data: { organizationId } })
     expect(response.ok(), await response.text()).toBeTruthy()
@@ -1196,7 +1200,8 @@ test('subscription publication, client access, cancellation and tenant boundarie
           ['notice-' + suffix, missed.end, customer]
         )
         await switchTo(provider)
-        await page.goto('/admin/products/subscriptions')
+        await page.goto('/admin/products/subscriptions?search=' + encodeURIComponent(customer))
+        await expect(page.getByRole('button', { name: new RegExp(customer + ' .*Starter') })).toBeVisible()
         await page.getByRole('button', { name: 'Renewals', exact: true }).click()
         const renewal = page.getByRole('button', { name: /Renewal for / })
         await renewal.click()
